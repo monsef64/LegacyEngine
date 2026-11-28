@@ -14,3 +14,7 @@ add_library(legacy_scripting STATIC
 target_include_directories(legacy_scripting PUBLIC src PRIVATE
   ${angelscript_SOURCE_DIR}/sdk/add_on/scriptstdstring)
 target_link_libraries(legacy_scripting PUBLIC angelscript)
+
+# Compile-only editor diagnostics using exactly the runtime's native bindings.
+add_executable(LegacyScriptCheck src/scripting/angel_check.cpp)
+target_link_libraries(LegacyScriptCheck PRIVATE legacy_scripting)

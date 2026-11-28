@@ -348,6 +348,33 @@ struct AngelRuntime::Impl {
             e.module = nullptr;
         }
     }
+    static void validateCallbacks(asIScriptModule* module) {
+        for (asUINT i = 0; i < module->GetFunctionCount(); ++i) {
+            auto* f = module->GetFunctionByIndex(i);
+            std::string name = f->GetName();
+            if (name == "onStart" || name == "onUpdate" || name == "onFixedUpdate" ||
+                name == "onDestroy" || name == "onAwake") {
+                throw std::runtime_error("Rename built-in callback " + name + " to " +
+                                         name.substr(2));
+            }
+            if (name == "Awake" || name == "Start" || name == "Destroy" || name == "Update" ||
+                name == "FixedUpdate") {
+                const bool delta = name == "Update" || name == "FixedUpdate";
+                if (f->GetReturnTypeId() != asTYPEID_VOID ||
+                    f->GetParamCount() != (delta ? 1u : 0u)) {
+                    throw std::runtime_error("Invalid lifecycle callback signature: " + name);
+                }
+                if (delta) {
+                    int type = 0;
+                    asDWORD flags = 0;
+                    f->GetParam(0, &type, &flags);
+                    if (type != asTYPEID_FLOAT || flags != asTM_NONE) {
+                        throw std::runtime_error("Callback delta must be float by value");
+                    }
+                }
+            }
+        }
+    }
     void load(Entry& entry) {
         try {
             const auto file = assets->resolve(entry.path);
@@ -388,33 +415,7 @@ struct AngelRuntime::Impl {
             int index = entry.module->GetGlobalVarIndexByName("self");
             *static_cast<Object**>(entry.module->GetAddressOfGlobalVar(index)) =
                 new Object{1, world, entry.entity};
-            // Only the documented lifecycle signatures are accepted (no silent misspellings by
-            // overload).
-            for (asUINT i = 0; i < entry.module->GetFunctionCount(); ++i) {
-                auto* f = entry.module->GetFunctionByIndex(i);
-                std::string name = f->GetName();
-                if (name == "onStart" || name == "onUpdate" || name == "onFixedUpdate" ||
-                    name == "onDestroy" || name == "onAwake") {
-                    throw std::runtime_error("Rename built-in callback " + name + " to " +
-                                             name.substr(2));
-                }
-                if (name == "Awake" || name == "Start" || name == "Destroy" || name == "Update" ||
-                    name == "FixedUpdate") {
-                    const bool delta = name == "Update" || name == "FixedUpdate";
-                    if (f->GetReturnTypeId() != asTYPEID_VOID ||
-                        f->GetParamCount() != (delta ? 1u : 0u)) {
-                        throw std::runtime_error("Invalid lifecycle callback signature: " + name);
-                    }
-                    if (delta) {
-                        int type = 0;
-                        asDWORD flags = 0;
-                        f->GetParam(0, &type, &flags);
-                        if (type != asTYPEID_FLOAT || flags != asTM_NONE) {
-                            throw std::runtime_error("Callback delta must be float by value");
-                        }
-                    }
-                }
-            }
+            validateCallbacks(entry.module);
             call(entry, "void Awake()");
         } catch (const std::exception& e) {
             entry.failed = true;
@@ -512,4 +513,32 @@ void AngelRuntime::stop() {
 
 void AngelRuntime::setInputQuery(std::function<bool(const std::string&, int)> query) {
     impl_->inputQuery = std::move(query);
+}
+
+std::vector<AngelRuntime::Diagnostic> AngelRuntime::checkSource(const std::string& source) {
+    std::vector<Diagnostic> diagnostics;
+    if (source.size() > 64 * 1024) {
+        diagnostics.push_back({1, 1, 0, "Script exceeds the 64 KiB source limit"});
+        return diagnostics;
+    }
+    try {
+        Impl compiler;
+        auto message = +[](const asSMessageInfo* info, void* data) {
+            auto& result = *static_cast<std::vector<Diagnostic>*>(data);
+            const int severity = info->type == asMSGTYPE_ERROR ? 0 :
+                                 info->type == asMSGTYPE_WARNING ? 1 : 2;
+            result.push_back({info->row, info->col, severity, info->message});
+        };
+        checked(compiler.engine->SetMessageCallback(asFUNCTION(message), &diagnostics, asCALL_CDECL));
+        auto* module = compiler.engine->GetModule("check", asGM_ALWAYS_CREATE);
+        checked(module->AddScriptSection("engine self", "GameObject@ self;"));
+        checked(module->AddScriptSection("source", source.data(), source.size()));
+        if (module->Build() >= 0) {
+            Impl::validateCallbacks(module);
+        }
+        // asEP_INIT_GLOBAL_VARS_AFTER_BUILD is false. Never ResetGlobalVars here.
+    } catch (const std::exception& error) {
+        diagnostics.push_back({1, 1, 0, error.what()});
+    }
+    return diagnostics;
 }

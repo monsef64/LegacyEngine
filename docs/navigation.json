@@ -97,7 +97,11 @@
   },
   {
     "file": "vscode.md",
-    "title": "Editing AngelScript"
+    "title": "VS Code AngelScript"
+  },
+  {
+    "file": "zed.md",
+    "title": "Zed AngelScript"
   },
   {
     "file": "json.md",

@@ -8,7 +8,7 @@ Start with [Learn AngelScript](learn-angelscript.md) for language basics and pra
 1. In Assets, open **Create > AngelScript (.as)** to create a spinning-object example,
    or import `data/examples/angelscript/Spin.as` from the repository.
 2. Edit the `.as` file in your preferred external text editor. Use the Assets
-   **Open file location** action to locate it. There is no internal code editor yet.
+   **Open file location** action to locate it. There is no internal code editor. [VS Code support](vscode.md) provides external editing assistance.
 3. Select a GameObject with a Transform. In Inspector choose **Add Component >
    AngelScript**, then choose the `.as` asset with its asset picker.
 4. Press Play. The source compiles automatically; `print()` output and compiler/runtime

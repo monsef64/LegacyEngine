@@ -1,0 +1,65 @@
+{
+  "Awake": {
+    "prefix": "asAwake",
+    "body": [
+      "void Awake()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Runs once after self assignment on first active load."
+  },
+  "Start": {
+    "prefix": "asStart",
+    "body": [
+      "void Start()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Runs once after Awake, before the first update."
+  },
+  "Update": {
+    "prefix": "asUpdate",
+    "body": [
+      "void Update(float dt)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Runs each playing frame; dt is simulation seconds."
+  },
+  "FixedUpdate": {
+    "prefix": "asFixedUpdate",
+    "body": [
+      "void FixedUpdate(float dt)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Runs before a fixed physics step."
+  },
+  "Destroy": {
+    "prefix": "asDestroy",
+    "body": [
+      "void Destroy()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Runs on attachment teardown unless it failed."
+  },
+  "Movement": {
+    "prefix": "asMovement",
+    "body": [
+      "float speed = ${1:3.0f};",
+      "",
+      "void Update(float dt)",
+      "{",
+      "    if (Input::isButtonDown(\"${2:MoveRight}\"))",
+      "        self.translate(speed * dt, 0.0f, 0.0f);",
+      "}"
+    ],
+    "description": "Named input movement; define the action first."
+  }
+}

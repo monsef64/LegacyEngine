@@ -48,6 +48,7 @@ the source tree. Repository-source links point to the revision used for the buil
 ## Editor and runtime workflows
 
 - [Learn AngelScript](learn-angelscript.md): language basics and runnable lessons.
+- [VS Code support](vscode.md) and [Zed support](zed.md): completion, snippets and native compiler diagnostics.
 - [AngelScript integration](scripting.md): attach, run, save and export scripts.
 - [AngelScript API reference](scripting-reference.md): exact bound declarations.
 - [Named input and native audio](audio-input.md).
