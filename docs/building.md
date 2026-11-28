@@ -5,7 +5,7 @@ GLAD, Roboto/Font Awesome fonts, miniaudio, simdjson, nlohmann/json and stb_imag
 are included under `third_party/`.
 
 On Debian/Ubuntu, install the window/audio/OpenGL development dependencies used
-in [the engine workflow](../.github/workflows/release.yml). Then:
+in [Linux Build](../.github/workflows/linux.yml). Then:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -99,8 +99,9 @@ After these workflow changes land on `main`, eligible pushes to `main` automatic
 build all packages and publish a development **prerelease** named
 `v<VERSION>-dev.<12-character-commit>`. Feature branches and PRs only produce
 Actions artifacts. Development prereleases do not replace the latest stable release.
-The Release workflow waits for Linux, both Windows MinGW-w64 variants,
-documentation. A failed/cancelled build prevents publication.
+The Release workflow calls the separate **Windows Build**, **Linux Build**,
+**VSC Extension** and **Zed Extension** workflows, waiting for both Windows
+MinGW-w64 variants, Linux/documentation and both extension packages. A failed/cancelled build prevents publication.
 A draft release is used during upload and is published only once all assets are attached.
 
 The complete release includes:
@@ -109,6 +110,8 @@ The complete release includes:
 - Windows x64 `.zip`;
 - experimental Windows 7 SP1 x64 `.zip`;
 - offline documentation `.zip`;
+- VS Code AngelScript `.vsix`;
+- Zed AngelScript sources/WASM adapter `.zip`;
 - `SHA256SUMS.txt` for the downloadable files.
 
 Push a SemVer tag such as `v1.2.3` for a stable release, or `v1.3.0-rc.1` for an RC
