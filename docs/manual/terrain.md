@@ -23,8 +23,8 @@ No automated tests are included or run for this feature.
    ±10000m elevation. New Flat replaces the current terrain grid.
 6. Save the terrain explicitly, or save the project, level or prefab. New assets
    go to `Assets/Terrains/Terrain-N.terrain`. They contain all heights, normalized
-   four-channel paint weights, layer references and settings in CBOR + Zstandard
-   (`TERZ0001` header). Scenes reference the asset, not embedded height arrays.
+   four-channel paint weights, layer references and settings in uncompressed JSON.
+   Older `TERZ0001` CBOR/Zstandard terrain assets remain readable. Scenes reference the asset, not embedded height arrays.
 
 Brush units and height are terrain-local; use unit Transform scale for metre-based
 editing. This is a single-valued heightfield: cliffs can be steep, but overhangs,
@@ -99,7 +99,6 @@ vertical walls and caves require separate meshes.
 Linux compilation does not validate GLSL, Windows/MinGW execution or these visual
 and physics checks. Existing manual performance/particle guides remain applicable.
 
-
 ## Built-in brush shape grid
 
 Terrain tools includes 15 procedurally generated brush masks with grayscale
@@ -127,3 +126,9 @@ Manual checks (no automated tests added/run):
 - Undo/redo one stroke with each tool and verify collision updates on release.
   Brush selection is an editor session setting; authored heights/paint are saved
   in the terrain asset as before.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

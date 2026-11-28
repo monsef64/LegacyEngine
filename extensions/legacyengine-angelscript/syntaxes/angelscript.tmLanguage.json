@@ -1,0 +1,78 @@
+{
+  "scopeName": "source.legacyengine-angelscript",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "name": "string.quoted.double.angelscript",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.angelscript",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.angelscript",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "match": "\\\\.",
+          "name": "constant.character.escape.angelscript"
+        }
+      ]
+    },
+    {
+      "name": "keyword.control.angelscript",
+      "match": "\\b(if|else|for|while|do|switch|case|default|break|continue|return|try|catch|throw)\\b"
+    },
+    {
+      "name": "storage.type.angelscript",
+      "match": "\\b(void|bool|int\\d*|uint\\d*|float|double|string|Vector3|GameObject|auto|class|interface|enum|typedef|funcdef|namespace)\\b"
+    },
+    {
+      "name": "storage.modifier.angelscript",
+      "match": "\\b(const|private|protected|shared|external|abstract|final|override|in|out|inout|property)\\b"
+    },
+    {
+      "name": "constant.language.angelscript",
+      "match": "\\b(true|false|null)\\b"
+    },
+    {
+      "name": "constant.numeric.angelscript",
+      "match": "\\b(?:0[xX][\\da-fA-F]+|\\d+(?:\\.\\d*)?(?:[eE][+-]?\\d+)?[fF]?)\\b"
+    },
+    {
+      "name": "variable.language.angelscript",
+      "match": "\\bself\\b"
+    },
+    {
+      "name": "entity.name.function.angelscript",
+      "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()"
+    },
+    {
+      "name": "keyword.operator.angelscript",
+      "match": "::|[+*/%=!<>@&|^-]|\\b(?:is|and|or|not|xor)\\b"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.angelscript",
+          "begin": "//",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.angelscript",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    }
+  }
+}

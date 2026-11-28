@@ -46,32 +46,8 @@ a texture atlas and set columns/rows/frame rate. Animation starts at the top-lef
 and loops cells. Frame rate zero freezes the first cell. Disable the switch to
 show the full texture again without losing grid settings.
 
-Lua: `ps.useSpriteSheet = true` (or false). Settings persist and participate in
-component clipboard/reset, duplicate/prefab copy and undo. Older scene data with
-an explicit multi-cell grid migrates to enabled; ordinary old/new single sprites
-remain disabled. No project format version bump is needed: particle settings are
-backward-compatible optional JSON fields.
+## Current scripting scope
 
-## Manual verification — no automated tests added/run
-
-1. Compare a fixed scene/camera before and after using the Profiler and Task
-   Manager: empty Edit, many emitters, baked scene and multiple cookies. Compare
-   working frame time separately from Present waiting. Record CPU/GPU models,
-   resolution, VSync, light/shadow settings and active viewports.
-2. With VSync off test foreground 60/120/240/0 caps, background/minimize and
-   detached Game focus; check CPU utilization and input responsiveness. With
-   VSync on test 60/120/144 Hz displays for accidental half-refresh pacing.
-3. Edit a saved scene and immediately Open Project/Open Recent or Quit (before
-   the 200ms title refresh). Verify Save/Discard/Cancel, undo back to saved state,
-   autosave, external script and animation dirty states.
-4. Move/reorder cookie lights; update/delete/restore image contents, clear/reassign
-   cookie, rename/move assets and switch projects with identical paths. Check
-   that atlas reuse does not retain another light's or old image's pixels.
-5. Vary raycast thickness at different viewport sizes, DPI scales, perspective/
-   orthographic views and near-plane crossings. Verify saved settings after
-   restart and unaffected collision query results/other wireframes.
-6. Toggle particle sheets, change rows/columns/frame rate, freeze at zero, switch
-   presets, save/reload old and new scenes, copy/paste/reset and undo/redo; use Lua
-   and verify runtime particles are still excluded from history snapshots.
-7. Manually validate MinGW-w64 compilation and shader execution/visual quality on
-   Windows. Headless Linux compilation does not validate these or prove smooth FPS.
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

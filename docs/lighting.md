@@ -1,4 +1,5 @@
 # Dynamic lighting and shadows
+
 Use **Create > Light > Directional Light / Point Light / Spot Light**, or add a
 light component in the Inspector. All three update from their owning Transform
 and component settings every frame, in both Scene and Game views. Directional and
@@ -20,25 +21,6 @@ Choose **Shadow resolution** (256, 512, 1024 or 2048) in the same project settin
 Settings persist in `Settings/Rendering.json` and support undo/redo; older projects
 use CSM at 1024 by default.
 Lights survive save/load, duplication, undo/redo and Play/Stop restoration.
-
-```lua
-local lamp = GameObject.new("Moving spotlight")
-lamp:setPosition(0, 6, 3)
-lamp:setRotation(-65, 0, 0)
-local light = lamp:addComponent(SpotLight)
-light.intensity = 4
-light.range = 25
-light.innerAngle = 20
-light.outerAngle = 35
-light:setShadowQuality(2) -- 0 Off, 1 Low (quarter), 2 Medium (half), 3 High (full)
-light:setColor(1, 0.8, 0.6)
-light:setIntensity(4)
-light:setRange(25)
-light:setSpotAngles(20, 35)
-light:setEnabled(true)
-light:setShadows(true)
--- Move/rotate lamp or change light properties from onUpdate for dynamic lighting.
-```
 
 The renderer uses a bounded OpenGL 3.3 forward-lighting path rather than introducing
 a second rendering framework. Its cost controls are:
@@ -86,3 +68,9 @@ Existing projects default to Soft. Cascade transitions still blend in Hard mode;
 Soft is filtered shadow mapping, not physically sized area-light penumbrae.
 Backface culling is already enabled for solid meshes, including mirrored-winding
 handling; no additional culling system is required.
+
+## AngelScript availability
+
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).

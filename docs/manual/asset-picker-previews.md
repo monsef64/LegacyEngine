@@ -42,3 +42,9 @@ No automated tests were added/run. Linux compilation cannot validate GUI/GL outp
 6. Try corrupt/deleted assets and an asset type without visual support; errors
    must not prevent selection or crash the editor. Check Windows/MinGW and GL
    memory/performance manually with a large asset library.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

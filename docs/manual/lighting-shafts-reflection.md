@@ -19,11 +19,6 @@ light being added twice; atlas files remain available for undo and saved scenes.
 
 ## Light modes — editor only
 
-Each light component has **Mode: Dynamic / Static** independent of Transform
-Static. New lights default to Dynamic. Mode and internal bake linkage are **not
-exposed to Lua**, by design; existing scripting of light color/intensity/etc.
-continues to work.
-
 - Dynamic: realtime direct lighting/shadows.
 - Static, not baked: also realtime, until a successful bake is accepted.
 - Static, baked: baked diffuse on receivers assigned to that light's accepted
@@ -109,43 +104,8 @@ profile texture to return to live procedural shading. Custom project image
 profiles may also be selected. Missing/pending images use procedural fallback.
 Texture assets remain after undo so other saved objects do not lose references.
 
-LightShafts supports save/load, prefabs, subtree duplication, component
-copy/paste/Reset, undo, asset remapping, script exports and Lua properties:
+## Current scripting scope
 
-```lua
-local shaft = self:addComponent(LightShafts)
-shaft.direction = {0, -1, 0}
-shaft.height = 12
-shaft.endWidth = 4
-shaft.density = 0.25
-shaft.color = {1, 0.9, 0.7}
--- Assign whole vector tables; reads return copies.
-```
-
-## Manual validation (no automated tests added or run)
-
-1. Create children from toolbar/context menus, including under rotated/scaled and
-   collapsed parents, root creation, prefab editing and Play-disabled creation.
-   Undo/redo child creation and verify duplication still copies full hierarchies.
-2. Copy/paste/reset individual component values on different objects; check type
-   mismatch disabling, undo, and absence of copied transient particle/laser data.
-3. Set Dynamic/Static light modes; verify unbaked Static fallback, baked diffuse
-   without doubling, streaming fallback and unbaked objects. Add/duplicate lights
-   after a bake; switch modes and undo; clear assignments and save/reload. Verify
-   Lua cannot read/write Mode or bake membership.
-4. Bake hard/soft sun, spot and point shadows at multiple source sizes/sample
-   counts, including cookies and concave/imported geometry. New output should
-   contain direct PNG atlases and no new indirect atlas. Compare moving dynamic
-   caster overlays with and without spare shadow layers and CSM enabled.
-5. Inspect the PNGs with an independent viewer: dimensions, RGB orientation,
-   shadow gradients and file sizes. Compare old TGA loading. Exercise cancellation,
-   source/project changes during a bake, ray-budget errors and save/reload.
-6. Check Diffuse Reflection against asymmetric cubemap/HDR skies, rotated objects,
-   specular 0/1, material copy/overrides, missing skies, sky transitions and Lua.
-7. Check LightShafts from multiple camera angles, viewport/docking setups and
-   near/far distances. Move/rotate/resize, duplicate, hide and disable shafts.
-   Compare procedural and baked profiles, clear/move/rename/remove profile assets,
-   switch projects, exercise Undo/Reset/exported references and Lua range errors.
-8. Check Windows MinGW-w64 compilation, actual shader execution/visual quality,
-   GL state restoration with transparency/particles/lasers, and frame times.
-   Linux headless compile/link validation is not visual or performance validation.
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

@@ -11,6 +11,7 @@ on:
       - 'src/**'
       - 'third_party/**'
       - 'CMakeLists.txt'
+      - 'cmake/**'
       - 'VERSION'
       - 'tools/release_version.py'
       - 'docs/**'
@@ -25,6 +26,7 @@ on:
       - 'src/**'
       - 'third_party/**'
       - 'CMakeLists.txt'
+      - 'cmake/**'
       - 'VERSION'
       - 'tools/release_version.py'
       - 'docs/**'
@@ -40,7 +42,62 @@ on:
         required: false
         type: string
         default: ''
-      publish:
+      vscode:
+    name: Package AngelScript VS Code extension
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extensions/legacyengine-angelscript/package-lock.json
+      - name: Package VSIX
+        working-directory: extensions/legacyengine-angelscript
+        run: |
+          npm ci --ignore-scripts
+          npm run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacyengine-angelscript
+          path: extensions/legacyengine-angelscript/*.vsix
+          if-no-files-found: error
+
+  zed:
+    name: Build and package Zed AngelScript extension
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - name: Synchronize metadata and build adapter
+        run: |
+          python3 tools/sync_angelscript_editors.py
+          cargo build --manifest-path extensions/zed-legacyengine-angelscript/Cargo.toml --release --target wasm32-wasip1
+          cp extensions/zed-legacyengine-angelscript/target/wasm32-wasip1/release/zed_legacyengine_angelscript.wasm extensions/zed-legacyengine-angelscript/extension.wasm
+      - name: Package extension sources and adapter
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('extensions/zed-legacyengine-angelscript')
+          with ZipFile('legacyengine-zed-angelscript.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file() and not set(path.relative_to(root).parts) & {'target', '.git', 'grammars'}:
+                      archive.write(path, Path(root.name) / path.relative_to(root))
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacyengine-zed-angelscript
+          path: legacyengine-zed-angelscript.zip
+          if-no-files-found: error
+
+  publish:
         description: 'Publish GitHub Release (listed on the repository Releases page)'
         required: true
         type: boolean
@@ -196,17 +253,15 @@ jobs:
           package=LegacyEngine-$ENGINE_VERSION-linux-x86_64
 
           mkdir -p "$package"
-          cp build/LegacyEngine build/LegacyPlayer "$package/"
+          cp build/LegacyEngine build/LegacyPlayer build/LegacyScriptCheck "$package/"
           # Keep symbols in build/ for diagnosis, not in the shipped executable.
-          strip --strip-unneeded "$package/LegacyEngine" "$package/LegacyPlayer"
+          strip --strip-unneeded "$package/LegacyEngine" "$package/LegacyPlayer" "$package/LegacyScriptCheck"
           cmake -DPLAYER="$package/LegacyPlayer" -P cmake/player_template.cmake
           cp LICENSE "$package/"
           cp -r build/docs "$package/docs"
           test -s "$package/docs/scripting-reference.html"
-          cp -r scripts "$package/"
           python3 tools/collect_licenses.py build
           cp -r data "$package/"
-          cp .luarc.json "$package/"
           test -s "$package/data/license/SDL3.txt"
           test -s "$package/data/license/assimp.txt"
           tar -czf "$package.tar.gz" "$package"
@@ -221,44 +276,6 @@ jobs:
           if-no-files-found: error
 
 
-  vsix:
-    name: Build LegacyScript VSIX
-    needs: version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: extensions/legacyscript
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: extensions/legacyscript/package-lock.json
-      - name: Install extension dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Generate API and package VSIX
-        run: npm run generate && npm run package
-      - name: Upload separate installable VSIX file
-        uses: actions/upload-artifact@v4
-        with:
-          name: legacyscript-vsix
-          path: extensions/legacyscript/legacyscript.vsix
-          if-no-files-found: error
-
-      - name: Package Sublime Text support
-        working-directory: .
-        run: |
-          python3 -m zipfile -c LegacyScript-SublimeText4.zip extensions/sublime-legacyscript
-      - uses: actions/upload-artifact@v4
-        with:
-          name: legacyscript-sublime
-          path: LegacyScript-SublimeText4.zip
-          if-no-files-found: error
-
   windows:
     name: Windows packages
     needs: version
@@ -268,7 +285,7 @@ jobs:
 
   publish:
     name: Publish complete GitHub Release
-    needs: [version, linux, windows, vsix]
+    needs: [version, linux, windows, vscode, zed]
     if: needs.version.outputs.tag != ''
     runs-on: ubuntu-24.04
     permissions:
@@ -292,12 +309,10 @@ jobs:
           mkdir release-assets
           # Documentation is uploaded as a directory; recreate its standalone zip.
           python3 -m zipfile -c release-assets/legacyengine-docs.zip release-artifacts/legacyengine-docs/*
-          find release-artifacts -type f \( -name '*.tar.gz' -o -name 'LegacyEngine-*.zip' -o -name '*.vsix' -o -name 'LegacyScript-SublimeText4.zip' \) -exec cp {} release-assets/ \;
+          find release-artifacts -type f \( -name '*.tar.gz' -o -name 'LegacyEngine-*.zip' -o -name '*.vsix' -o -name 'legacyengine-zed-angelscript.zip' \) -exec cp {} release-assets/ \;
           test -s "release-assets/LegacyEngine-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz"
           test -s "release-assets/LegacyEngine-${{ needs.version.outputs.version }}-Windows-x64.zip"
           test -s "release-assets/LegacyEngine-${{ needs.version.outputs.version }}-Windows7-x64-experimental.zip"
-          test -s release-assets/legacyscript.vsix
-          test -s release-assets/LegacyScript-SublimeText4.zip
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
       - name: Publish after all builds succeeded
         shell: bash

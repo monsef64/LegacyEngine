@@ -30,7 +30,7 @@ F11 toggles fullscreen.
 ## Packaging and encryption limitations
 
 Project assets/settings, the chosen scene and engine runtime data are packed into
-**user-sized authenticated encrypted chunks**, with an encrypted manifest and a fresh
+**user-sized Zstandard-compressed, authenticated encrypted chunks**, with an encrypted manifest and a fresh
 per-export key/identifier. The player authenticates package contents before use.
 Plaintext license notices are also supplied as `GameName_Data/LICENSES.txt`; keep
 them in your distribution. Current package limits include 2 GiB total plaintext.
@@ -58,7 +58,6 @@ cmake -DPLAYER=/path/to/LegacyPlayer -P cmake/player_template.cmake
 Do not strip or modify an already exported executable: its package key/footer is
 part of the export. See the [manual checklist](../docs/manual/export-scripts-previews.md).
 
-
 Export folders must be outside the source Assets tree; `Project/Builds/Game` is a
 suitable destination. A different Windows drive is also supported. Existing output
 is never overwritten. Current player templates are required for adjustable chunks;
@@ -75,25 +74,28 @@ initialization failure caused by looking for loose `data/shaders` in an encrypte
 export. Missing/invalid graphics drivers or unsupported OpenGL contexts can still
 cause renderer initialization errors; inspect the player log for the failing stage.
 
-## Only referenced project assets are packaged
+## Scene, level and prefab dependencies are packaged
 
-Exports collect a dependency closure from the exported scene and every level in
-`Assets/Levels/levels.json` (registered levels are runtime-addressable roots).
+Exports collect a dependency closure from the scene and every registered level.
+Every project `.prefab` is also a dependency root, including its component-referenced
+`.as` scripts and discovered native assets. Keeping unused prefabs can increase
+package size; move development-only prefabs outside Assets when they must not ship.
+This packaging behavior does not imply an AngelScript spawn binding.
+
 Referenced materials, model containers, animations, prefabs, terrain layers,
-foliage, images, audio, lightmaps and RML/RCSS dependencies are followed recursively.
-Unused files and unregistered, unreferenced levels are left out. Packed model
+foliage, images, audio, lightmaps and script dependencies are followed recursively.
+Other unreferenced files and unregistered, unreferenced levels are left out. Packed model
 members travel with their model container; exports do not rewrite those containers
 or remove individual embedded members. Engine runtime resources and project
 Settings are retained separately from this Assets filtering.
 
-Literal paths in included scripts and UI are detected, including relative UI/CSS
-paths. An exporter cannot infer a path constructed at runtime, such as
-`"Textures/" .. name .. ".png"`. Declare these dependencies explicitly in
-`Settings/ExportAssets.json` before exporting:
+Referenced `.as` sources ship with the package and compile in the standalone
+player. Explicitly declare additional assets that are not discoverable from native
+scene/component references in `Settings/ExportAssets.json`:
 
 ```json
 {
-  "include": ["Textures/RuntimeChoices/", "Prefabs/Spawnable.prefab"]
+  "include": ["Textures/RuntimeChoices/"]
 }
 ```
 
@@ -104,3 +106,65 @@ Keep this list specific instead of including all of Assets. Test every level,
 spawn path and UI screen in the exported player, especially when paths are built
 from save data, downloaded configuration or script variables. Referenced symlinks
 are rejected; dependency cycles are handled without packaging duplicate files.
+
+## Remembered export information
+
+The Export Game window stores its fields per project in `Settings/Export.json`:
+game name, company, version, description, copyright, icon, output folder,
+start-scene selection, chunk size and Debug Mode. Edits save automatically
+(after a short typing delay or when editing ends), including when the window is
+closed. You do not need to export successfully just to retain this information.
+Project Save/Save As also carries the export fields to the destination project.
+Opening another project loads its own settings rather than retaining the previous
+project's metadata.
+
+Each time Export Game opens, **Native player template** is reset to
+`LegacyPlayer` (`LegacyPlayer.exe` on Windows) beside the running editor. Old saved
+player paths are ignored and new ones are not persisted. You can browse for a
+different template for the current opening (for example, another target OS), but
+reopening the window or switching projects restores the local template.
+Icon/output paths remain machine-local: check them when moving a project between
+machines or operating systems. Existing output folders still cannot be
+overwritten; choose a fresh destination for another export. `Current Scene` stays
+a relative selection, not a frozen scene name. A file chooser opened for an old
+project cannot overwrite the newly opened project's fields when its result arrives.
+
+`Export.json` is editor-only and is excluded from the exported runtime package so
+local workstation paths are not shipped. Runtime settings and the explicit
+`Settings/ExportAssets.json` dependency list keep their existing behavior.
+
+## Compression policy
+
+Editor saves/imports keep mesh/model/terrain assets as uncompressed compact JSON;
+older Zstandard/zlib assets remain readable and are rewritten uncompressed only
+when saved/reimported. Export does not modify source assets. Exported package
+chunks use Zstandard level 3 before authenticated encryption, including assets,
+settings and engine data. Chunk size and the 2 GiB limit describe **expanded**
+data; disk size depends on content (already-compressed images may not shrink).
+The LegacyGame2 manifest records the codec. The updated player still reads old
+LegacyGame1 packages, but new exports require an updated native player template.
+Compressed frame size/content and expanded chunk lengths are bounded and checked.
+
+Project loading also avoids an intermediate JSON serialization/reparse and transfers
+fully staged ECS pools instead of cloning them twice. These remove redundant work;
+no fixed load-time speedup is promised without measuring a representative project.
+
+## Debug Mode and exported console
+
+**File > Export Game > Debug Mode** is off by default and is saved per project
+in `Settings/Export.json`. Enable it to include a read-only runtime log console
+in the exported game. Use an updated native player template when exporting.
+
+Press the backtick/grave key (the physical key below Escape on a US keyboard) to
+show or hide it; Escape or its close button also closes it. The game keeps
+simulating while the console is visible, but gameplay input is suppressed and
+the cursor is released. It shows SDL/engine and script log output, with Clear
+and Auto-scroll controls. Log retention is bounded to 512 messages, each capped
+at 8192 bytes; this is not a persistent log file or a crash reporter.
+
+Prefab packaging changes only affect **new exports made with the updated editor**.
+Rebuild/install the player template with the editor, then export to a fresh output
+folder. Updating the editor/player alone does not add files to an existing game
+package. If spawning still fails, enable Debug Mode, open the player's backtick
+console, and copy the error containing the prefab path. Spawn paths are relative
+to Assets (`Prefabs/Crate.prefab`, not `Assets/Prefabs/Crate.prefab`).

@@ -1,33 +1,18 @@
 # Editor workflow
-- **File:** native Open/Save/Save As; Quit is the last entry. Save before quitting.
-- **Create:** empty GameObject, Camera, Audio Source, Skybox or a primitive (including Plane). The same menu
-  is available by right-clicking empty Hierarchy space.
-- **Edit:** Undo/Redo, copy/paste, duplicate and parenting operations.
-- **Windows:** panel visibility and layout reset.
-- **Project → Input Settings:** add or rename an action using its name textbox.
-  Each row has **three binding buttons**, accepting a keyboard key, mouse button,
-  or gamepad button. Right-click a slot to clear it; Remove deletes the row.
-  Enter commits a renamed action. Escape cancels capture.
-- **Settings → Editor Settings:** Legacy Dark, Grey, or Classic Light theme and internal/external code editor.
-- **Help:** repository link and About.
 
-Right-click an Inspector component header to remove it. Transform removal is
-blocked while a Camera/AudioListener depends on it. Audio transport is script-only.
-Double-click folders in Assets, use **Up one folder** to return, and right-click
-empty space for **New Folder** or script/text creation. List/Grid icons are at the
-bottom-right. Asset types use embedded **Font Awesome Free** icons. PNG, JPEG,
-BMP and TGA textures display small aspect-preserving previews. Thumbnails are
-stored as 64×64 RGBA in **`<project>/.cache/thumbnails/`**, outside `Assets/`.
-The cache checks source size/modification time, regenerates stale/corrupt entries,
-and can be deleted safely. Only visible items request thumbnails; each frame loads
-up to four entries and decodes at most one uncached image. GPU entries are bounded
-to 256; source files are limited to 32 MiB / 16 megapixels. WebP is not supported.
-Hover WAV/MP3 assets for Play/Stop preview, independent of Play mode.
+Use File for project/level operations and game export; Edit for undo/redo and
+object copy/duplicate operations; Create or the Hierarchy context menu for native
+objects; Windows for panel visibility/reset; Project for input, layers and rendering.
+Editor Settings contains themes, grid and file-picker preferences. Zenity is the
+default file picker, with ImGui available as an alternative/fallback.
 
-Rename a Hierarchy GameObject with **F2** or a double-click. In Assets, use **F2**
-or right-click **Rename**. Both open a small popup at the mouse; Enter confirms
-and Escape cancels. Double-click a script to open that file in VS Code when the
-external editor setting is enabled.
+Floating windows drag only from title bars. The default dock layout places Hierarchy
+left, Inspector right, Scene/Game in the center and Assets/Console below. Console
+is read-only and supports Clear/Copy. There is no internal code editor.
+
+Create `.as` assets in Assets, edit externally, then attach via Add Component >
+AngelScript and its asset picker. The Assets context action can attach a selected
+`.as` asset to the selected object. See [Learn AngelScript](learn-angelscript.md).
 
 Scene navigation: hold **right mouse** to look and move with WASD/QE. The cursor
 is hidden during look and restored on release or focus loss. Shift moves faster;
@@ -61,13 +46,7 @@ body/lens icons and these lines are Scene-only, unlit and never shadow casters;
 they never appear in Game. Like the audio-range sphere, camera gizmos use world
 units rather than inheriting arbitrary object scale.
 
-The internal code editor uses one syntax-colored text layer while retaining
-native caret, selection, scrolling, completion and undo. UI text uses embedded
-18 px Roboto with antialiased rasterization and matching icon sizing (previously
-16 px); framebuffer-density support remains enabled for high-DPI displays.
-
-
-Assets is the selected bottom tab on startup. **Script Editor** and **Console**
+Assets is the selected bottom tab on startup. **Console**
 remain available from the window menu. File rename edits the base name and keeps
 its original extension automatically; folder rename still edits the full name.
 
@@ -88,7 +67,7 @@ top-lit glossy buttons inspired by the older editor. Select it under
 
 The default workspace follows the classic editor arrangement: Hierarchy at the
 upper left, Scene and Game as central tabs, a full-height Inspector on the right,
-and Assets/Console/Script Editor tabs across the bottom left and center. Assets
+and Assets/Console tabs across the bottom left and center. Assets
 is initially selected. **Windows > Reset layout** restores this arrangement.
 The updated default uses a new dockspace identifier so older saved layouts do
 not hide the change; subsequent custom arrangements are still saved normally.
@@ -119,12 +98,6 @@ physics, saved scene content and scripts. In **Settings > Editor Settings > Scen
 Grid**, adjust visibility, XZ/XY/YZ plane, X/Y/Z position, cell count, spacing and
 color. These preferences persist with editor settings. User-created planes remain
 available through Create.
-
-**File > New Level...** and **File > Save Level** provide direct level actions.
-Project Save/Save As saves the current level and pending script document along
-with project assets. The default bottom tab order is **Assets, Script Editor,
-Console**; use **Windows > Reset layout** to restore it. Assets also has an
-icon-only **New Folder** button with a tooltip.
 
 ImGui conflict highlighting and red recovery tooltips are disabled in the engine
 viewport. Recoverable UI errors are still sent to the engine log rather than
@@ -165,13 +138,6 @@ Move/Rotate/Scale controls now sit in their own bar directly below the Scene tab
 above the viewport image: the bar is not part of camera rendering or picking.
 Asset icons reserve explicit pixel space and textures offer large hover previews.
 
-### Deleting a hierarchy
-
-Deleting a parent GameObject removes **all children and grandchildren**, including
-inactive objects. Undo restores the complete subtree and its components; redo
-removes it again. To retain a child, unparent it before deleting the parent.
-Scripting `destroyGameObject`, `destroy` and `object:destroy()` use the same rule.
-
 ### Copy and paste component values
 
 Right-click a component header (expanded or collapsed) and choose **Copy values**.
@@ -179,13 +145,6 @@ Right-click the matching component on another GameObject and choose **Paste valu
 to replace all its values. Paste is disabled for different component types or an
 empty clipboard. The target must already have that component; other components,
 object identity, activity and parenting are unchanged. Paste supports Undo/Redo.
-
-The clipboard holds a value snapshot, so later edits to or deletion of the source
-do not change it. Copying another component replaces the clipboard. Transform
-copies the displayed parent-local pose for children (world pose for roots), so
-pasting makes the destination Inspector values match without reparenting it.
-Use within the same project: asset handles and script object references are copied
-as-is, not cloned or remapped. AudioSource copies its full state as well as settings.
 
 ### Hierarchy groups and folding
 
@@ -208,13 +167,6 @@ up-arrow button (hover for “Up one folder”). Create menus include Character
 Controller and FPS Camera; see [first-person setup](first-person.md).
 
 ### Inspector order and filtered asset menus
-
-Drag a component header onto another component header **on the same GameObject**
-to place it before that component. This changes display order only (not script or
-physics execution order), supports Undo/Redo, and persists with scenes/prefabs.
-Component dragging onto exported fields still assigns component references.
-Script Explorer files now drag as Assets too, so drop them onto Hierarchy objects
-or Inspector script slots just like files from Assets.
 
 Material, texture, cubemap/HDR, audio and script slots open filtered popup menus
 showing only supported files, grouped into their Assets folder hierarchy. Exported
@@ -257,37 +209,6 @@ object name, layer and unlabeled Active checkbox on a single row. Scene editing
 always uses freecam controls; the old toolbar toggle has been removed (Game
 FPSCamera movement settings are unchanged). Layers and Rendering are available
 directly from Project, without a Project Settings submenu.
-
-### Creating scripts in Script Explorer
-
-Use **New Script** in Script Editor's explorer to create and open an empty `.lua`
-asset beside the current script, or in Assets when no script is open. Right-click
-an explorer folder and choose **New LegacyScript (.lua)** to create one there;
-right-click empty explorer space to create one at the Assets root. Filenames
-start at `NewScript.lua` and use numbered suffixes to avoid overwriting files.
-The current document is saved before switching. The tree refreshes automatically.
-
-Hover a script filename for its full path and available actions. Select/open a
-script and press **F2**, or right-click a file and choose **Rename**. Enter confirms
-and Escape cancels. The extension is preserved and existing files are not
-overwritten. **Duplicate** creates a numbered copy in the same folder. **Delete**
-asks for confirmation, sends the file to Trash and supports editor Undo/Redo;
-references to deleted files remain missing until restored or reassigned.
-
-Drag script files onto an explorer folder (including empty folders) to move them;
-drop onto the **Assets** heading to move back to the root. The same payload still
-works on script assignment targets in Inspector/Hierarchy. Rename/move reuses the
-Asset Browser's project-reference remapping, including scene attachments and
-saved asset references, and keeps the currently edited script open. Dirty document
-contents are saved before file operations. File management is disabled during
-Play. Create folders through Assets; folder renaming/deletion remains there.
-
-Manual checks: rename with F2/right-click, cancel, reject duplicate/invalid names;
-duplicate unsaved text; move into an empty/nested folder and back to Assets;
-verify attached scripts and reopened levels/prefabs retain paths; delete/cancel,
-undo/redo deletion, and verify Play disables file operations. These interactive
-checks are pending; no automated tests were added or run.
-
 
 See [static 3D model import](models.md) for Assimp format choices, baked model
 assets, model placement and the current static-only limitations.
@@ -412,7 +333,6 @@ with `.lemesh` backward compatibility. See the
 [terrain foliage and mesh guide](../docs/manual/terrain-foliage-and-mesh-assets.md)
 (repository) for usage, limits and manual checks.
 
-
 ### Alphabetical creation/component menus
 
 The **Create** menu (including Hierarchy context menus) and Inspector **Add
@@ -421,36 +341,17 @@ component names are retained. Hierarchy objects keep their existing entity order
 the earlier **A-Z Order** Hierarchy toggle has been removed. For Vehicle objects,
 the context menu still offers **Create wheel meshes**; see [vehicles](vehicles.md).
 
-
 ### TPS, environment lighting and Scene interaction follow-up
-
-See [TPS camera and environment lighting](third-person-and-environment.md) for
-third-person camera setup/Lua, optional sky-colored ambient light, steering
-stability, terrain surface edges, expanded Scene picking, middle-drag navigation,
-near-camera creation, field Reset value controls and uncapped defaults.
-Existing saved FPS caps/VSync preferences remain respected.
-
 
 See [Mesh LOD and baked occlusion](lod-and-occlusion.md) for the MeshRenderer
 **Generate LODs** action and **Windows > Occlusion Culling** bake workflow.
 
-
-[Terrain chunks and Navigation](navigation.md) documents smaller camera-culled
-terrain pieces, the Recast/Detour bake window and scriptable Navmesh Agents.
-
 ### Sublime Text 4
 
-**Editor Settings > Code editor** now offers **Internal**, **VS Code**, and
-**Sublime Text 4**. The selection persists across launches. In external mode,
-double-click a LegacyScript asset to open it in the selected editor. Install the
-`code` or `subl` launcher in PATH; standard Windows application locations are
-also detected (and the standard macOS Sublime application is recognized).
-Install native Sublime syntax highlighting, API/member completions and hover help
-by copying `extensions/sublime-legacyscript` into Sublime's Packages directory as
-`LegacyScript`. See that folder's README for installation details and limitations.
-The existing Animation player and cross-fades remain; the recently introduced
-Animator/AnimatorSheet state-machine system and its asset creation/editor UI have
-been removed. Old serialized Animator components are ignored when loading a scene.
+The Animation clip player and cross-fades remain. The new controller-backed
+[Animator state machine](animator.md) uses `.controller` assets and is available
+through Add Component > Animator and Windows > Animator. Old removed
+Animator/AnimatorSheet settings are not migrated into this new controller format.
 
 ### Focus suspension, primitives and terrain tabs
 
@@ -459,10 +360,10 @@ loop stops simulation, scripting, rendering and autosave work and blocks waiting
 for a window event. Audio output is suspended without resetting playback state.
 Focus recovery resets frame timing so no catch-up simulation runs. A focused
 external Game window continues normal gameplay. Input capture is released on focus
-loss. Asset importing is an explicit exception: OS file/folder drops and completed
-native import-dialog selections are accepted while unfocused, and queued imports
-continue to completion. Pending imports/dialogs use a low-frequency timed event
-wait; an idle engine still blocks normally. Thumbnail GPU updates wait until
+loss. Asset importing is an explicit exception: OS file/folder drops are accepted
+while unfocused, and queued imports continue to completion. Pending imports use
+a low-frequency timed event wait; an idle engine still blocks normally. ImGui
+file pickers pause with the editor when unfocused. Thumbnail GPU updates wait until
 rendering resumes. Gameplay, rendering, scripting and autosave remain suspended;
 this is main-loop suspension, not unsafe suspension of every process thread.
 
@@ -488,12 +389,6 @@ physics collisions and trigger events are enabled; unchecked means the pair is
 ignored. The diagonal controls collisions within the same layer. The rule applies
 symmetrically, including terrain colliders and stationary trigger overlaps.
 
-Settings are saved in the project's `Settings/Layers.json`. Existing projects
-without a matrix default to all pairs enabled. Removing/reusing a layer resets its
-pair rules. Collision rules are edited outside Play mode. Raycast/overlap query
-masks remain separate: a disabled physics pair does not globally hide objects from
-picking, camera obstruction queries or scripted queries.
-
 ### Manual verification checklist
 
 - Create cube/sphere/capsule/cone/plane; ensure no automatic RigidBody, then add one
@@ -512,7 +407,6 @@ picking, camera obstruction queries or scripted queries.
 - Bake a static terrain and mesh scene; check terrain occluders and chunk bounds in
   the selected-camera debug overlay. Sculpt/move the terrain: bake must bypass
   until rebaked. Terrain shadow casters should remain correct.
-
 
 ## Folder import, orbit capture and mesh-part selection
 
@@ -565,21 +459,6 @@ GPU memory usage is device-wide, not an attribution to LegacyEngine, and is show
 only when the OpenGL driver supports `GL_NVX_gpu_memory_info`. Unsupported drivers
 show unavailable rather than an estimated number. Pause sampling freezes these values.
 
-### Manual performance and batch-edit checks
-
-- Select objects with different positions, including a selected parent and child.
-  Change only X; confirm Y/Z remain unchanged and local coordinates are preserved.
-- Batch-toggle Active / Static, assign a layer, and undo/redo. Repeat in Play,
-  then Stop and verify the authored scene is restored.
-- Edit an attached script externally: exported fields should refresh within about
-  half a second without resetting already assigned Inspector values.
-- Change a shared material through Inspector and confirm immediate persistence;
-  switch projects to confirm cached values do not leak between projects.
-- Open Profiler, exercise the scene, pause sampling, and verify metrics freeze.
-  Confirm unsupported GPU drivers show an unavailable label.
-- Move the camera away from terrain; confirm no missing chunks when returning.
-  Terrain detail and silhouettes should be unchanged (no new automatic LOD).
-
 ### When Bake level does not start
 
 The Lighting window now reports missing prerequisites when **Bake level** is clicked,
@@ -612,13 +491,6 @@ are stored in the same packed model container as other new model imports.
 
 ## Texture quality and packed model containers
 
-Project Settings > Rendering selects **Full / Half / Quarter / Eighth** texture
-resolution. This reduces uploaded material image dimensions (including normal maps)
-before mipmap generation; it does not modify source files. Light cookies and scripted
-GUI images remain full resolution. `getTextureQuality()` returns 0..3;
-`setTextureQuality(quality)` overrides it during Play only, including from `onStart`.
-Stop restores the project value; the runtime override is never serialized.
-
 New model imports store meshes, animation clips, materials and encoded textures in
 one `.mesh` container, not a generated asset folder. Expand its arrow in either
 Asset Browser layout to select or drag individual subassets. References such as
@@ -642,7 +514,6 @@ occluded objects. It does not change authored Active flags. Preview overlays are
 hidden so editor helpers do not obscure the retained visible geometry, except
 for the selected camera frustum lines, which remain visible for orientation.
 
-
 ### Terrain tools and folder deletion
 
 Selecting a Terrain no longer opens Terrain tools automatically. Use **Open terrain
@@ -654,7 +525,6 @@ If that fails, the Assets browser offers a separate **Permanently delete** warni
 with Cancel. Permanent deletion includes all folder contents and cannot be undone;
 it is never attempted silently. Scene references remain missing until reassigned.
 
-
 ### Skybox loading and HDR storage
 
 Skybox image decoding and ambient-color sampling run on the shared worker pool.
@@ -663,29 +533,15 @@ are checked at most once a second per skybox renderer. Project/asset changes dis
 stale jobs before they can upload. Crossfades wait for the requested textures to be
 ready. Until an image loads, the ordinary tinted fallback remains visible.
 
-For an HDR panorama, enable **Compress HDR (RGB9_E5)** in the Skybox Inspector.
-This packs GPU HDR storage into 4 bytes/pixel instead of RGB16F's 6 (about one-third
-less base-level texture memory). It trades color precision for memory/bandwidth,
-particularly for very differently sized RGB channels. It is not BC6H and does not
-rewrite/compress the original `.hdr` file on disk. Set `sky.hdrCompression` in Lua
-for a Play-time change. Old projects default to uncompressed RGB16F. The setting
-is included in scene/prefab serialization, undo and Stop rollback.
+HDR panoramas always use packed RGB9_E5 GPU storage (4 bytes/pixel rather than
+RGB16F's 6). This reduces base-level texture storage by about one-third at the
+cost of precision, especially for differently sized RGB channels. It is not BC6H
+and does not modify the original `.hdr` file. There is no Compress checkbox or
+runtime compression toggle; older serialized flags are consumed for compatibility.
 
 The shader reconstructs sky rays at the fullscreen triangle vertices rather than
 doing inverse-matrix transforms for every fragment. Performance gains depend on
 scene, image size, hardware and resolution; they have not been benchmarked here.
-
-### Vehicle center of mass
-
-Vehicle settings include `centerOfMassX`, `centerOfMassY`, and `centerOfMassZ`
-(default zero, −10 to 10 local metres, scaled with the chassis Transform).
-Negative Y lowers the center of mass. The physical collision surface stays in
-place: this changes Jolt's mass frame rather than shifting the collider or
-locking rotation. Changing an offset rebuilds the chassis body on the next
-physics synchronization. Settings persist with the Vehicle, support multi-edit
-and Lua, and default to zero in older projects. Anti-roll strength has been
-removed; old saved keys are ignored. Wheel spring/damper suspension and
-center-of-mass tuning remain available without a hard upright lock.
 
 ### Prefab studio lighting and animation view modes
 
@@ -707,7 +563,6 @@ the default cache location, even before opening their browser folder. Inventory
 and CPU work run in workers; GPU previews are serviced incrementally on focused
 editor frames. Large imports may need several frames to finish warming.
 
-
 ### Decals and preview responsiveness
 
 Use **Add Component > Decal** for box-projected image marks on opaque receivers;
@@ -720,3 +575,111 @@ polled without waiting; cache serialization and writes run on workers with bound
 backpressure. These changes remove synchronous GPU readback/disk writes from the
 normal preview save path. Very large prefab/model decoding and GPU uploads can
 still have costs; desktop performance needs manual verification on target hardware.
+
+### Header switch sizing and asset hover details
+
+Component header Enabled switches use the current font/style measurements, stay
+right-aligned inside the header, and are vertically centered. On narrow Inspector
+panels the label hides (hover the checkbox for **Enabled**) and long component names
+are clipped before the control. Clicking the switch does not also collapse the
+component. Only components that already support enabled/active state get a switch.
+
+Asset-browser hover details wait on the **current asset** for 1.5 seconds. Moving
+to another asset, changing projects, or leaving/re-entering the browser resets
+that delay. Shared detail-preview slots no longer return the previous asset's
+image, waveform or text while a new asset is waiting for the preview-generation
+budget; an empty/loading preview is preferable to unrelated information.
+
+### Orthographic transform dragging
+
+The level editor uses a gizmo-specific orthographic ray projection: it preserves
+the rendered screen positions while placing the drag ray's near origin in front
+of the active handle. This avoids reflected ray/plane intersections that could
+send a transform to very large positive/negative coordinates. The orthographic
+view, picking rays, scene Camera components and saved projection settings remain
+unchanged. The gizmo's virtual camera anchor stays fixed for the duration of the
+gesture. World/Local axes, snapping, hierarchy edits and undo retain their normal
+behavior.
+
+### Loading feedback inside Game
+
+Startup/Play preloading shows only centered `Loading..` text over the Game view,
+not a full-editor loading screen or progress bar. In a separate Game window and
+in exported games, the text is centered in that window. Level transitions show
+the same text in the rendered Game surface while staged assets load. Dependency
+preloading remains enabled; scripts still start only after required assets are ready.
+
+### Saving added prefab children and keeping instance assignments
+
+On a linked prefab instance (or one of its children), **Inspector > Save to Prefab**
+writes the instance root and its full current child hierarchy to the linked
+`.prefab` file and refreshes linked instances/saved levels. Use this explicitly
+when you want instance-added children to become part of the reusable asset.
+In Prefab Mode, **Save Prefab** also includes children added through model drops.
+Prefab asset writes are file saves, not undoable scene-only edits.
+
+## File and folder picker
+
+**Editor Settings > File picker** selects **Zenity** (default on Linux) or the
+built-in **ImGui** picker. This editor-wide preference is remembered across
+restarts and applies to the startup launcher, Project Open/Save, asset file/folder
+import, archive extraction destinations and export browse buttons. Changes apply
+to new requests; an already-open dialog keeps its backend. On Windows/macOS the
+Zenity/native option uses the platform's native picker instead.
+
+Install `zenity` on Linux to use that backend. If it is missing or unsupported by
+SDL, the request falls back to ImGui with an explanation; cancellation is not an
+error and does not trigger fallback. The ImGui option needs no external dialog
+program or portal. Native dialogs provide their own navigation and selection UI.
+The following controls describe the ImGui option:
+
+- Enter an absolute directory (or a path relative to the current directory) and
+  press Enter. Use Up, Refresh, or double-click a folder to navigate. Windows
+  drive buttons allow switching drives; Linux mount paths can be entered directly.
+- Select a file, or enter a filename/path. Choose a file-type filter as needed.
+  File/folder imports support Ctrl+click multi-selection. Folder pickers can
+  select the current directory when nothing is selected.
+- To make a folder, enter its name and click Create folder using name.
+- Project Save adds `.legacy` if no extension is given, and asks before replacing
+  an existing file. Cancel or close the picker to leave the request unchanged.
+- Invalid paths and permission errors stay in the picker for correction.
+
+### Responsive Inspector fields
+
+Vector labels sit above equally sized X/Y/Z fields. Very narrow Inspectors stack
+the axes vertically; the layout is recalculated from the current panel/font size
+without saved table widths. Multi-object vector fields use the same layout.
+Color labels also sit above a full-width control; at very narrow widths use its
+swatch to open the full color picker instead of cramped numeric inputs. Existing
+whole-value copy/paste/reset and undo behavior is preserved.
+
+The Hierarchy's Create/Create child toolbar button is removed. Use the main
+Create menu or Hierarchy right-click menus to create objects.
+
+### Project launcher and load barrier
+
+Normal startup opens a dedicated project launcher instead of an untitled editor.
+Use **New Project** (plus icon), **Open Project** (folder icon), or a recent-project
+card. New projects need a new file in their own project folder; existing Assets
+and Settings are protected from accidental reuse. Both picker modes support
+folder creation and cancellation without leaving the launcher.
+
+The editor is revealed only after its saved current scene and referenced assets
+have been prepared. A Loading screen replaces progressive first-open object and
+texture appearance. A failed startup open stays in the launcher; a failed later
+open keeps the previous editor world. Newly assigned scene assets also complete
+their first-use loading before drawing; very large assignments can pause a frame.
+Manual verification steps are recorded in `docs/manual/asset-streaming-and-cpu.md`
+in the source repository.
+
+### Window dragging and pacing
+
+Floating editor windows can only be moved by dragging their title bars, not empty
+content areas. Docking and controls inside windows remain interactive.
+
+The editor's non-Play loop and level view run at up to 60 FPS. The Game follows
+project VSync (on by default for new settings) and runtime pacing. Scene rendering
+stays capped at 60 Hz during Play. The embedded Game shares the editor's frame
+loop, so ImGui input/layout processing follows Game cadence while playing; this
+is not a separate threaded 60 Hz UI loop. The former editor FPS-limit slider is
+removed; old preference files still load.

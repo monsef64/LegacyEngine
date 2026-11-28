@@ -1,9 +1,11 @@
 #pragma once
 #include "animation/animation_clip.hpp"
+#include "animation/animator_controller.hpp"
 #include "animation/bone_attachment_system.hpp"
 #include "assets/cubemap.hpp"
 #include "assets/texture_preview.hpp"
 #include "audio/audio_clip.hpp"
+#include "editor/animator_requests.hpp"
 #include "editor/asset_picker.hpp"
 #include "editor/asset_preview_ui.hpp"
 #include "editor/component_clipboard.hpp"
@@ -17,15 +19,18 @@
 #include "materials/material_io.hpp"
 #include "models/mesh_lod.hpp"
 #include "models/model_asset.hpp"
+#include "particles/particle_io.hpp"
 #include "project/layers.hpp"
 #include "scene/scene_camera.hpp"
-#include "scripting/script_exports.hpp"
+
 #include <ImGuizmo.h>
+#include <SDL3/SDL_log.h>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <imgui_internal.h>
 #include <map>
 
 // Keep file I/O and declaration parsing out of the per-frame Inspector path.
@@ -39,67 +44,6 @@ inline std::string inspectorError(const std::exception& error) {
         return "Asset unavailable. Check its assignment in the asset picker.";
     }
     return error.what();
-}
-inline void syncInspectorScriptExports(const AssetManager& assets,
-                                       const std::string& path,
-                                       std::vector<ScriptField>& fields) {
-    struct Entry {
-        std::chrono::steady_clock::time_point checked{};
-        std::filesystem::file_time_type stamp{};
-        std::vector<ScriptField> declarations;
-        std::string error;
-        bool loaded = false;
-    };
-    static std::map<std::string, Entry> cache;
-    const auto file = assets.resolve(path);
-    const auto key = file.generic_string();
-    if (!cache.count(key) && cache.size() >= 128) {
-        cache.clear();
-    }
-    auto& entry = cache[key];
-    const auto now = std::chrono::steady_clock::now();
-    if (!entry.loaded || now - entry.checked >= std::chrono::milliseconds(500)) {
-        entry.checked = now;
-        try {
-            std::error_code ec;
-            const auto stamp = std::filesystem::last_write_time(assetContainerPath(file), ec);
-            if (ec) {
-                throw std::runtime_error(
-                    "Script asset is missing or inaccessible. Reassign it with the asset picker.");
-            }
-            if (!entry.loaded || stamp != entry.stamp || !entry.error.empty()) {
-                std::vector<ScriptField> declarations;
-                syncScriptExports(assets.readScript(path), declarations);
-                entry.declarations = std::move(declarations);
-                entry.stamp = stamp;
-                entry.error.clear();
-            }
-        } catch (const std::exception& error) {
-            entry.error = inspectorError(error);
-        }
-        entry.loaded = true;
-    }
-    if (!entry.error.empty()) {
-        throw std::runtime_error(entry.error);
-    }
-    bool matches = fields.size() == entry.declarations.size();
-    for (std::size_t i = 0; matches && i < fields.size(); ++i) {
-        matches = fields[i].name == entry.declarations[i].name &&
-                  fields[i].type == entry.declarations[i].type;
-    }
-    if (matches) {
-        return;
-    }
-    auto next = entry.declarations;
-    for (auto& field : next) {
-        for (const auto& old : fields) {
-            if (field.name == old.name && field.type == old.type) {
-                field = old;
-                break;
-            }
-        }
-    }
-    fields = std::move(next);
 }
 
 inline void drawWaterSettings(River& r) {
@@ -127,37 +71,25 @@ inline bool editVector(const char* label,
     EditorValues::setDefaultObject(v, resetValues, sizeof(v));
     bool changed = false;
     const char* axes[]{"X", "Y", "Z"};
-    const bool narrow = ImGui::GetContentRegionAvail().x < 340;
-    if (narrow) {
-        ImGui::TextUnformatted(label);
-        changed |= EditorValues::context(v, 3, minimum, maximum, "Vector values");
-    }
+    const float available = std::max(1.f, ImGui::GetContentRegionAvail().x);
+    const bool narrow =
+        available < 3.f * (ImGui::GetFrameHeight() * 3.5f + ImGui::GetStyle().ItemSpacing.x);
+    ImGui::TextUnformatted(label);
+    changed |= EditorValues::context(v, 3, minimum, maximum, "Vector values");
     if (ImGui::BeginTable("##Vector",
-                          narrow ? 2 : 4,
-                          ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoHostExtendX)) {
+                          narrow ? 2 : 3,
+                          ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings,
+                          ImVec2(available, 0))) {
         if (narrow) {
-            ImGui::TableSetupColumn("Axis", ImGuiTableColumnFlags_WidthFixed, 18);
+            ImGui::TableSetupColumn(
+                "Axis", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("X").x);
             ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
-        } else {
-            ImGui::TableSetupColumn("Label",
-                                    ImGuiTableColumnFlags_WidthFixed,
-                                    std::min(100.f, ImGui::GetContentRegionAvail().x * .25f));
-            for (int i = 0; i < 3; ++i) {
-                ImGui::TableSetupColumn(axes[i], ImGuiTableColumnFlags_WidthStretch);
-            }
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(label);
-            changed |= EditorValues::context(v, 3, minimum, maximum, "Vector values");
         }
         for (int i = 0; i < 3; ++i) {
-            if (narrow) {
+            if (narrow || i == 0) {
                 ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-            } else {
-                ImGui::TableSetColumnIndex(i + 1);
             }
+            ImGui::TableSetColumnIndex(narrow ? 0 : i);
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(axes[i]);
             if (narrow) {
@@ -166,7 +98,7 @@ inline bool editVector(const char* label,
                 ImGui::SameLine();
             }
             ImGui::PushID(i);
-            ImGui::SetNextItemWidth(std::max(12.f, ImGui::GetContentRegionAvail().x));
+            ImGui::SetNextItemWidth(-1.f);
             changed |= EditorValues::DragFloat(
                 "##axis", &v[i], speed, minimum, maximum, "%.3f", ImGuiSliderFlags_AlwaysClamp);
             ImGui::PopID();
@@ -342,6 +274,10 @@ inline void drawParticleSettings(ParticleSystem& p, const AssetManager* assets) 
     }
 }
 
+template <class T, class = void> struct InspectorHasEnabled : std::false_type {};
+template <class T>
+struct InspectorHasEnabled<T, std::void_t<decltype(std::declval<T&>().enabled)>> : std::true_type {
+};
 template <class T>
 inline bool
 componentHeader(World& world, Entity entity, const char* name, const T& defaults = T{}) {
@@ -360,9 +296,48 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                           : !std::strcmp(name, "TPSCamera")     ? "TPS"
                           : !std::strcmp(name, "FPSCamera")     ? "FPS"
                                                                 : name;
-    const std::string title = std::string(display) + "###" + name;
-    const bool open = ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+    constexpr bool hasSwitch = InspectorHasEnabled<T>::value || std::is_same_v<T, Camera>;
+    // Reserve a measured control region. A hidden header label lets us clip the
+    // visible title rather than drawing long names underneath the switch.
+    const std::string title = std::string(hasSwitch ? "" : display) + "###" + name;
+    const auto headerPadding = ImGui::GetStyle().FramePadding;
+    const float checkPadding = std::max(0.f, headerPadding.y * .5f);
+    const float checkSize = ImGui::GetFontSize() + checkPadding * 2;
+    const float textWidth = ImGui::CalcTextSize("Enabled").x;
+    const auto start = ImGui::GetCursorScreenPos();
+    const float outerExtend = std::trunc(ImGui::GetStyle().WindowPadding.x * .5f);
+    const float width = ImGui::GetContentRegionAvail().x + 2 * outerExtend;
+    const bool switchLabel = width > ImGui::GetFontSize() * 6 + checkSize + textWidth +
+                                         ImGui::GetStyle().ItemInnerSpacing.x + headerPadding.x * 2;
+    const float switchWidth =
+        checkSize + (switchLabel ? ImGui::GetStyle().ItemInnerSpacing.x + textWidth : 0.f);
+    const bool overSwitch =
+        hasSwitch && ImGui::IsMouseHoveringRect(
+                         {std::max(start.x - outerExtend,
+                                   start.x - outerExtend + width - headerPadding.x - switchWidth),
+                          start.y},
+                         {start.x - outerExtend + width, start.y + ImGui::GetFrameHeight()});
+    // Exclude this region from the collapse button, including a click on the
+    // very first hovered frame (AllowOverlap alone can toggle both controls).
+    if (overSwitch) {
+        ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
+    }
+    const bool open = ImGui::CollapsingHeader(
+        title.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+    if (overSwitch) {
+        ImGui::PopItemFlag();
+    }
     const auto header = ImGui::GetItemRectMin(), end = ImGui::GetItemRectMax();
+    const float switchX = std::max(header.x, end.x - headerPadding.x - switchWidth);
+    if constexpr (hasSwitch) {
+        const ImVec2 textStart(header.x + outerExtend + ImGui::GetFontSize() + headerPadding.x * 3,
+                               header.y + headerPadding.y);
+        const float right = std::max(textStart.x, switchX - ImGui::GetStyle().ItemSpacing.x);
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->PushClipRect(textStart, ImVec2(right, end.y), true);
+        draw->AddText(textStart, ImGui::GetColorU32(ImGuiCol_Text), display);
+        draw->PopClipRect();
+    }
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(header.x, header.y + 3),
                                               ImVec2(header.x + 3, end.y - 3),
                                               ImGui::GetColorU32(ImGuiCol_CheckMark),
@@ -429,9 +404,7 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
         if constexpr (std::is_same_v<T, MeshRenderer>) {
             type = 3;
         }
-        if constexpr (std::is_same_v<T, LuaScript>) {
-            type = 5;
-        }
+
         if constexpr (std::is_same_v<T, Camera>) {
             type = 6;
         }
@@ -477,16 +450,20 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
         if constexpr (std::is_same_v<T, Water>) {
             type = 26;
         }
+        if constexpr (std::is_same_v<T, Recoil>) {
+            type = 34;
+        }
         if constexpr (std::is_same_v<T, Decal>) {
             type = 33;
         }
-        if constexpr (std::is_same_v<T, UI>) {
-            type = 32;
-        }
+
         if constexpr (std::is_same_v<T, NavMeshObstacle>) {
             type = 30;
         }
 
+        if constexpr (std::is_same_v<T, Animator>) {
+            type = 31;
+        }
         if constexpr (std::is_same_v<T, NavMeshAgent>) {
             type = 29;
         }
@@ -528,7 +505,7 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                                 "Collider",
                                 "MeshRenderer",
                                 "ObjectName",
-                                "LegacyScripts",
+                                "Retired component",
                                 "Camera",
                                 "AudioSource",
                                 "AudioListener",
@@ -554,10 +531,12 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                                 "TPSCamera",
                                 "NavMeshAgent",
                                 "NavMeshObstacle",
-                                "RemovedAnimator",
-                                "UI",
-                                "Decal"};
-            for (int i = 0; i < 34; ++i) {
+                                "Animator",
+                                "", // Reserved removed component slot
+
+                                "Decal",
+                                "Recoil"};
+            for (int i = 0; i < 35; ++i) {
                 if (!std::strcmp(name, names[i])) {
                     target = i;
                 }
@@ -595,6 +574,11 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
         ImGui::EndDragDropTarget();
     }
     if (remove) {
+        if constexpr (std::is_same_v<T, Animator>) {
+            if (auto* animation = world.tryGet<Animation>(entity)) {
+                animation->request(AnimationAction::Stop);
+            }
+        }
         if constexpr (std::is_base_of_v<LightSettings, T>) {
             detachLightBake(world, world.get<T>(entity));
         }
@@ -602,125 +586,39 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
         world.remove<T>(entity);
         return false;
     }
-    return open;
-}
-inline void drawScriptExports(World& world,
-                              std::vector<ScriptField>& fields,
-                              const AssetManager* assets = nullptr) {
-    const char* componentTypes[]{"Transform",
-                                 "RigidBody",
-                                 "Collider",
-                                 "MeshRenderer",
-                                 "ObjectName",
-                                 "LuaScript",
-                                 "Camera",
-                                 "AudioSource",
-                                 "AudioListener",
-                                 "DirectionalLight",
-                                 "PointLight",
-                                 "SpotLight",
-                                 "Skybox",
-                                 "CharacterController",
-                                 "FPSCamera",
-                                 "Raycast",
-                                 "Animation",
-                                 "ParticleSystem",
-                                 "Laser",
-                                 "LightShafts",
-                                 "Terrain",
-                                 "CameraEffects",
-                                 "Fog",
-                                 "CloudSystem",
-                                 "River",
-                                 "Vehicle",
-                                 "Water",
-                                 "BoneAttachment",
-                                 "TPSCamera",
-                                 "NavMeshAgent",
-                                 "NavMeshObstacle",
-                                 "RemovedAnimator",
-                                 "UI",
-                                 "Decal"};
-    for (auto& field : fields) {
-        ImGui::PushID(field.name.c_str());
-        ImGui::Text("%s (%s)", field.name.c_str(), field.type.c_str());
-        if (field.type == "number") {
-            EditorValues::DragFloat("##value",
-                                    &field.number,
-                                    .1f,
-                                    -1000000,
-                                    1000000,
-                                    "%.3f",
-                                    ImGuiSliderFlags_AlwaysClamp);
-        } else if (field.type == "boolean") {
-            EditorValues::Checkbox("##value", &field.boolean);
-        } else if (field.type == "string") {
-            char value[4097];
-            std::snprintf(value, sizeof(value), "%s", field.text.c_str());
-            if (EditorValues::InputText("##value", value, sizeof(value))) {
-                field.text = value;
+    // Overlay the existing runtime switch on the header, even while collapsed.
+    if constexpr (hasSwitch) {
+        const auto cursor = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos(
+            {switchX, header.y + std::max(0.f, (end.y - header.y - checkSize) * .5f)});
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(checkPadding, checkPadding));
+        ImGui::PushClipRect(header, end, true);
+        ImGui::PushID(name);
+        const char* switchText = switchLabel ? "Enabled" : "##Enabled";
+        if constexpr (std::is_same_v<T, Camera>) {
+            auto& camera = world.get<T>(entity);
+            bool enabled = camera.active;
+            if (EditorValues::Checkbox(switchText, &enabled)) {
+                if (enabled) {
+                    activateCamera(world, entity);
+                } else {
+                    camera.active = false;
+                }
             }
         } else {
-            const bool asset = exportAssetType(field.type);
-            const auto* name = world.tryGet<ObjectName>(field.entity);
-            const std::string value = asset
-                                          ? (field.text.empty() ? "None (drop asset)" : field.text)
-                                      : exportHasComponent(world, field.entity, field.type)
-                                          ? (name ? name->value : "GameObject")
-                                          : "None (drop object / component)";
-            if (asset) {
-                assetPicker("##Asset", field.text, assets, [&](const std::string& path) {
-                    return field.type == "AudioClip" ? audioAsset(path)
-                           : field.type == "Texture"
-                               ? (materialTexturePath(path) || skyboxHDRPath(path))
-                               : true;
-                });
-            } else {
-                ImGui::Button(value.c_str(),
-                              ImVec2(std::max(40.0f, ImGui::GetContentRegionAvail().x - 36), 0));
-            }
-            if (ImGui::BeginDragDropTarget()) {
-                if (asset) {
-                    if (auto* p = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                        std::string path = static_cast<const char*>(p->Data);
-                        if ((field.type != "AudioClip" || audioAsset(path)) &&
-                            (field.type != "Texture" ||
-                             (!path.empty() &&
-                              (materialTexturePath(path) || skyboxHDRPath(path))))) {
-                            field.text = path;
-                        }
-                    }
-                } else {
-                    if (auto* p = ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
-                        Entity target = *static_cast<const Entity*>(p->Data);
-                        if (exportHasComponent(world, target, field.type)) {
-                            field.entity = target;
-                        }
-                    }
-                    if (auto* p = ImGui::AcceptDragDropPayload("EDITOR_COMPONENT")) {
-                        auto target = *static_cast<const EditorComponentPayload*>(p->Data);
-                        if (target.type >= 0 && target.type < 34 &&
-                            (field.type == "GameObject" ||
-                             field.type == componentTypes[target.type]) &&
-                            exportHasComponent(world, target.entity, field.type)) {
-                            field.entity = target.entity;
-                        }
-                    }
-                }
-                ImGui::EndDragDropTarget();
-            }
-            ImGui::SameLine();
-            if (ImGui::SmallButton("X")) {
-                field.entity = {};
-                field.text.clear();
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Clear assignment");
-            }
+            EditorValues::Checkbox(switchText, &world.get<T>(entity).enabled);
+        }
+        if (!switchLabel && ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("Enabled");
         }
         ImGui::PopID();
+        ImGui::PopClipRect();
+        ImGui::PopStyleVar();
+        ImGui::SetCursorScreenPos(cursor);
     }
+    return open;
 }
+
 inline void drawMaterialAssetInspector(const AssetManager& assets, const std::string& path) {
     ImGui::TextWrapped("Material: %s", path.c_str());
     ImGui::Separator();
@@ -977,7 +875,8 @@ inline void drawInspector(World& world,
                           const AssetManager* assets = nullptr,
                           int meshCount = 4,
                           const std::string& selectedAsset = {},
-                          bool runtime = false) {
+                          bool runtime = false,
+                          Entity* savePrefabRequest = nullptr) {
     if (dockedEditor && !panelOpen[1]) {
         return;
     }
@@ -1029,53 +928,180 @@ inline void drawInspector(World& world,
                 }
                 ImGui::EndCombo();
             }
+            Entity prefabRoot = selected;
+            for (std::size_t depth = 0; depth < world.entities().size() && world.alive(prefabRoot);
+                 ++depth) {
+                if (const auto* link = world.tryGet<PrefabInstance>(prefabRoot)) {
+                    ImGui::TextWrapped("Prefab: %s", link->asset.c_str());
+                    ImGui::BeginDisabled(runtime || !savePrefabRequest);
+                    if (ImGui::Button("Save to Prefab") && savePrefabRequest) {
+                        *savePrefabRequest = prefabRoot;
+                    }
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip(
+                            "Save this instance and all its children to the linked prefab asset.");
+                    }
+                    break;
+                }
+                prefabRoot = getParent(world, prefabRoot);
+            }
             ImGui::Separator();
             auto ordered = world.has<InspectorOrder>(selected)
                                ? world.get<InspectorOrder>(selected).types
-                               : std::vector<int>{0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,
-                                                  5,  13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-                                                  23, 24, 25, 26, 27, 28, 29, 30, 32, 33};
-            for (int id : {0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,  13, 14, 15, 16,
-                           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33}) {
+                               : std::vector<int>{0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,
+                                                  13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+                                                  25, 26, 27, 28, 29, 30, 31, 32, 33, 34};
+            for (int id : {0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,  13, 14, 15, 16, 17,
+                           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34}) {
                 if (std::find(ordered.begin(), ordered.end(), id) == ordered.end()) {
                     ordered.push_back(id);
                 }
             }
             for (int componentID : ordered) {
+                if (componentID == 31) {
+                    if (auto* a = world.tryGet<Animator>(selected);
+                        a && componentHeader<Animator>(world, selected, "Animator")) {
+                        assetPicker("Controller", a->controller, assets, [](const std::string& p) {
+                            return Animators::controllerAsset(p);
+                        });
+                        if (ImGui::BeginDragDropTarget()) {
+                            if (const auto* p = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
+                                const std::string path = static_cast<const char*>(p->Data);
+                                if (Animators::controllerAsset(path)) {
+                                    a->controller = path;
+                                }
+                            }
+                            ImGui::EndDragDropTarget();
+                        }
+                        EditorValues::Checkbox("Play on start", &a->playOnStart);
+                        if (ImGui::Button(a->controller.empty() ? "Create controller"
+                                                                : "Edit controller")) {
+                            animatorOpenRequested = true;
+                            animatorRequestedPath = a->controller;
+                            animatorRequestedOwner = selected;
+                        }
+                        const auto* state = a->definition
+                                                ? Animators::findState(*a->definition, a->state)
+                                                : nullptr;
+                        ImGui::Text("State: %s", state ? state->name.c_str() : "None");
+                        if (!a->error.empty()) {
+                            ImGui::TextWrapped("%s", a->error.c_str());
+                        }
+                        ImGui::TextWrapped(
+                            "State-machine controller. Add .leanim states, link transitions and edit fade/conditions in the controller graph. Animator owns this object's Animation playback during Play.");
+                    }
+                }
+
+                if (componentID == 34) {
+                    if (auto* c = world.tryGet<Recoil>(selected);
+                        c && componentHeader<Recoil>(world, selected, "Recoil")) {
+                        for (const auto& f : Recoils::fields) {
+                            EditorValues::DragFloat(f.name,
+                                                    &(c->*(f.member)),
+                                                    .01f,
+                                                    f.low,
+                                                    f.high,
+                                                    "%.3f",
+                                                    ImGuiSliderFlags_AlwaysClamp);
+                        }
+                        EditorValues::Checkbox("Play on start", &c->playOnStart);
+                        EditorValues::Checkbox("Sequence loop", &c->sequenceLoop);
+                        c->burstCount = std::clamp(c->burstCount, 0, 100000);
+                        EditorValues::InputInt("Burst count (0 = repeat)", &c->burstCount);
+                        c->burstCount = std::clamp(c->burstCount, 0, 100000);
+                        EditorValues::InputInt("Random seed", &c->seed);
+                        c->seed = std::max(0, c->seed);
+                        for (std::size_t i = 0; i < c->sequence.size(); ++i) {
+                            ImGui::PushID(int(i));
+                            auto& k = c->sequence[i];
+                            EditorValues::DragFloat("Time",
+                                                    &k.time,
+                                                    .01f,
+                                                    0,
+                                                    3600,
+                                                    "%.3f",
+                                                    ImGuiSliderFlags_AlwaysClamp);
+                            EditorValues::DragFloat("Strength",
+                                                    &k.strength,
+                                                    .01f,
+                                                    0,
+                                                    10,
+                                                    "%.3f",
+                                                    ImGuiSliderFlags_AlwaysClamp);
+                            if (ImGui::SmallButton("Remove key")) {
+                                c->sequence.erase(c->sequence.begin() + i);
+                                ImGui::PopID();
+                                break;
+                            }
+                            ImGui::PopID();
+                        }
+                        if (c->sequence.size() < 256 && ImGui::Button("Add sequence key")) {
+                            c->sequence.push_back(
+                                {c->sequence.empty() ? 0 : c->sequence.back().time + c->interval,
+                                 1});
+                        }
+                        std::stable_sort(
+                            c->sequence.begin(),
+                            c->sequence.end(),
+                            [](const auto& a, const auto& b) { return a.time < b.time; });
+                        if (ImGui::Button("Trigger")) {
+                            c->trigger();
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Start burst")) {
+                            c->start();
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Play sequence")) {
+                            c->startSequence();
+                        }
+                        if (ImGui::Button("Stop firing")) {
+                            c->stop();
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Reset recoil")) {
+                            c->reset();
+                        }
+                    }
+                }
+
                 if (componentID == 33) {
                     if (auto* d = world.tryGet<Decal>(selected);
                         d && componentHeader<Decal>(world, selected, "Decal")) {
                         auto edited = *d;
                         EditorValues::bindDefaults(edited);
-                        EditorValues::Checkbox("Enabled", &edited.enabled);
+
                         assetPicker("Texture", edited.texture, assets, [](const std::string& path) {
                             return materialTexturePath(path);
                         });
-                        ImGui::ColorEdit3("Tint", &edited.color.x);
+                        EditorValues::ColorEdit3("Tint", &edited.color.x);
                         EditorValues::SliderFloat("Opacity", &edited.opacity, 0, 1);
                         EditorValues::DragFloat("Width", &edited.width, .01f, .001f, 1000);
                         EditorValues::DragFloat("Height", &edited.height, .01f, .001f, 1000);
                         EditorValues::DragFloat(
                             "Projection depth", &edited.depth, .01f, .001f, 1000);
                         ImGui::InputInt("Sorting order", &edited.sortingOrder);
+                        if (ImGui::TreeNode("Receiver layers")) {
+                            for (int i = 0; i < 32; ++i) {
+                                if (!LayerSettings::names[i].empty()) {
+                                    bool receive = (edited.layerMask & (1u << i)) != 0;
+                                    if (ImGui::Checkbox(LayerSettings::names[i].c_str(),
+                                                        &receive)) {
+                                        if (receive) {
+                                            edited.layerMask |= 1u << i;
+                                        } else {
+                                            edited.layerMask &= ~(1u << i);
+                                        }
+                                    }
+                                }
+                            }
+                            ImGui::TreePop();
+                        }
                         try {
                             *d = Decals::parse(Decals::settings(edited));
                         } catch (...) {
                         }
-                    }
-                }
-                if (componentID == 32) {
-                    if (auto* g = world.tryGet<UI>(selected);
-                        g && componentHeader<UI>(world, selected, "UI")) {
-                        EditorValues::Checkbox("Enabled", &g->enabled);
-                        assetPicker("RML asset", g->rml, assets, [](const std::string& file) {
-                            return AssetManager::extension(file) == ".rml";
-                        });
-                        assetPicker("RCSS asset", g->rcss, assets, [](const std::string& file) {
-                            return AssetManager::extension(file) == ".rcss";
-                        });
-                        ImGui::TextWrapped(
-                            "Assign both assets to show this UI in Game during Play. Paths may be anywhere in Assets. Scripts: self:getComponent(UI), or export a UI reference.");
                     }
                 }
 
@@ -1199,6 +1225,7 @@ inline void drawInspector(World& world,
                         }
                         ImGui::EndCombo();
                     }
+                    EditorValues::Checkbox("Cast shadow", &r->castShadow);
                     if (assets) {
                         static std::string materialError;
                         try {
@@ -1520,14 +1547,6 @@ inline void drawInspector(World& world,
                     componentHeader<Camera>(world, selected, "Camera")) {
                     Camera edited = *camera;
                     EditorValues::bindDefaults(edited);
-                    bool active = camera->active;
-                    if (EditorValues::Checkbox("Active camera", &active)) {
-                        if (active) {
-                            activateCamera(world, selected);
-                        } else {
-                            camera->active = false;
-                        }
-                    }
                     edited.active = camera->active;
                     EditorValues::Checkbox("Orthographic", &edited.orthographic);
                     EditorValues::DragFloat(
@@ -1565,7 +1584,7 @@ inline void drawInspector(World& world,
                         auto edited = *component;
                         EditorValues::bindDefaults(edited);
                         auto* c = &edited;
-                        EditorValues::Checkbox("Enabled", &c->enabled);
+
                         EditorValues::Checkbox("Volumetric", &c->volumetric);
                         EditorValues::ColorEdit3("Color", &c->color.x);
                         editVector("Size", c->size, .1f, .1f, 10000);
@@ -1587,7 +1606,6 @@ inline void drawInspector(World& world,
                         v && componentHeader<Vehicle>(world, selected, "Vehicle")) {
                         auto edited = *v;
                         EditorValues::bindDefaults(edited);
-                        EditorValues::Checkbox("Enabled", &edited.enabled);
 
                         ImGui::TextWrapped(
                             "Four-wheel spring/damper suspension supports the chassis. Center-of-mass offsets tune balance without locking pitch or roll; slopes, jumps and flips remain free.");
@@ -1609,7 +1627,7 @@ inline void drawInspector(World& world,
                 if (componentID == 27) {
                     if (auto* b = world.tryGet<BoneAttachment>(selected);
                         b && componentHeader<BoneAttachment>(world, selected, "BoneAttachment")) {
-                        EditorValues::Checkbox("Enabled", &b->enabled);
+
                         const auto* label = world.tryGet<ObjectName>(b->source);
                         if (ImGui::BeginCombo("Animated model",
                                               label ? label->value.c_str() : "Select model")) {
@@ -1663,7 +1681,7 @@ inline void drawInspector(World& world,
                 if (componentID == 26) {
                     if (auto* w = world.tryGet<Water>(selected);
                         w && componentHeader<Water>(world, selected, "Water")) {
-                        EditorValues::Checkbox("Enabled", &w->enabled);
+
                         if (assets) {
                             assetPicker("Water mesh (optional)",
                                         w->mesh,
@@ -1689,7 +1707,7 @@ inline void drawInspector(World& world,
                         auto edited = *component;
                         EditorValues::bindDefaults(edited);
                         auto* r = &edited;
-                        EditorValues::Checkbox("Enabled", &r->enabled);
+
                         EditorValues::Checkbox("Edit curve in Scene", &r->editCurve);
                         drawWaterSettings(*r);
                         EditorValues::ColorEdit3("Water color", &r->color.x);
@@ -1734,7 +1752,7 @@ inline void drawInspector(World& world,
                         f && componentHeader<Fog>(world, selected, "Fog")) {
                         auto edited = *f;
                         EditorValues::bindDefaults(edited);
-                        EditorValues::Checkbox("Enabled", &edited.enabled);
+
                         EditorValues::ColorEdit3("Color", &edited.color.x);
                         EditorValues::DragFloat("Density", &edited.density, .001f, 0, 10);
                         EditorValues::DragFloat(
@@ -1754,7 +1772,7 @@ inline void drawInspector(World& world,
                         if (!world.has<Camera>(selected)) {
                             ImGui::TextWrapped("Add Camera to this object to use effects.");
                         }
-                        EditorValues::Checkbox("Enabled", &fx->enabled);
+
                         const int first[]{0, 2, 6, 7, 10, 11, 12, 13, 13, 15, 17};
                         const int last[]{2, 6, 7, 10, 11, 12, 13, 13, 15, 17, 19};
                         for (int i = 1; i < int(CameraFx::boolFields.size()); ++i) {
@@ -1792,8 +1810,20 @@ inline void drawInspector(World& world,
                     if (auto* terrain = world.tryGet<Terrain>(selected);
                         terrain && componentHeader<Terrain>(world, selected, "Terrain")) {
                         ImGui::TextWrapped("%s",
-                                           terrain->asset.empty() ? "Unsaved terrain"
-                                                                  : terrain->asset.c_str());
+                                           terrain->asset.empty()
+                                               ? "Unsaved terrain"
+                                               : std::filesystem::path(terrain->asset)
+                                                     .filename()
+                                                     .string()
+                                                     .c_str());
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip(
+                                "%s",
+                                std::filesystem::path(terrain->asset).filename().string().c_str());
+                            if (ImGui::IsItemHovered() && !terrain->asset.empty()) {
+                                ImGui::SetTooltip("%s", terrain->asset.c_str());
+                            }
+                        }
                         if (ImGui::Button("Open terrain tools")) {
                             Terrains::openTools = true;
                         }
@@ -1804,7 +1834,7 @@ inline void drawInspector(World& world,
                         shaft && componentHeader<LightShafts>(world, selected, "LightShafts")) {
                         auto edited = *shaft;
                         EditorValues::bindDefaults(edited);
-                        EditorValues::Checkbox("Enabled", &edited.enabled);
+
                         editVector("Local direction", edited.direction);
                         EditorValues::ColorEdit3("Shaft color", &edited.color.x);
                         EditorValues::DragFloat("Height", &edited.height, .1f, .01f, 1000);
@@ -1851,7 +1881,7 @@ inline void drawInspector(World& world,
                         laser && componentHeader<Laser>(world, selected, "Laser")) {
                         LaserSettings edited = *laser;
                         EditorValues::bindDefaults(edited);
-                        EditorValues::Checkbox("Enabled", &edited.enabled);
+
                         EditorValues::ColorEdit3("Beam color", &edited.color.x);
                         EditorValues::DragFloat("Beam intensity", &edited.intensity, .05f, 0, 100);
                         EditorValues::DragFloat("Beam range", &edited.range, .1f, .01f, 10000);
@@ -1888,7 +1918,7 @@ inline void drawInspector(World& world,
                                         : edited.bake.empty()
                                             ? "Not baked: realtime fallback"
                                             : "Baked snapshot (rebake after edits)");
-                    EditorValues::Checkbox("Enabled", &edited.enabled);
+
                     EditorValues::ColorEdit3("Color", &edited.color.x);
                     EditorValues::DragFloat("Intensity", &edited.intensity, .05f, 0, 1000);
                     if (kind != 0) {
@@ -1947,7 +1977,7 @@ inline void drawInspector(World& world,
                     componentID == 30 && o &&
                     componentHeader<NavMeshObstacle>(world, selected, "NavMeshObstacle")) {
                     auto edited = *o;
-                    EditorValues::Checkbox("Enabled", &edited.enabled);
+
                     editVector("Size", edited.size, .05f, .01f, 10000);
                     editVector("Center", edited.center);
                     try {
@@ -1961,13 +1991,24 @@ inline void drawInspector(World& world,
                 if (auto* a = world.tryGet<NavMeshAgent>(selected);
                     componentID == 29 && a &&
                     componentHeader<NavMeshAgent>(world, selected, "NavMeshAgent")) {
-                    EditorValues::Checkbox("Enabled", &a->enabled);
+
                     EditorValues::SliderFloat("Speed", &a->speed, 0, 100);
+                    EditorValues::DragFloat("Height offset",
+                                            &a->heightOffset,
+                                            .01f,
+                                            -1000,
+                                            1000,
+                                            "%.3f",
+                                            ImGuiSliderFlags_AlwaysClamp);
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip(
+                            "Pivot height above the navmesh in world units. For a centered model, use half its height.");
+                    }
                     EditorValues::Checkbox("Rotate toward movement", &a->updateRotation);
                     EditorValues::SliderFloat("Angular speed", &a->angularSpeed, 0, 3600);
                     EditorValues::SliderFloat("Stopping distance", &a->stoppingDistance, .01f, 10);
                     ImGui::TextWrapped(
-                        "Bake in Windows > Navigation. Transform origin is the agent's feet. Script: agent:setDestination(x,y,z). NavMeshObstacle boxes support bounded dynamic detours.");
+                        "Bake in Windows > Navigation. Height offset lifts a centered model above its navigation surface. NavMeshObstacle boxes support bounded dynamic detours.");
                     ImGui::Text("Status: %s", a->status.c_str());
                     if (runtime) {
                         ImGui::Checkbox("Stopped", &a->stopped);
@@ -1983,7 +2024,7 @@ inline void drawInspector(World& world,
                 if (auto* c = world.tryGet<TPSCamera>(selected);
                     componentID == 28 && c &&
                     componentHeader<TPSCamera>(world, selected, "TPSCamera")) {
-                    EditorValues::Checkbox("Enabled", &c->enabled);
+
                     const auto* name = world.tryGet<ObjectName>(c->target);
                     ImGui::Button(name ? name->value.c_str()
                                        : "Drop follow target (empty = parent)");
@@ -2040,7 +2081,7 @@ inline void drawInspector(World& world,
                 if (auto* sky = world.tryGet<Skybox>(selected);
                     componentID == 12 && sky &&
                     componentHeader<Skybox>(world, selected, "Skybox")) {
-                    EditorValues::Checkbox("Skybox enabled", &sky->enabled);
+
                     EditorValues::Combo("Skybox type", &sky->type, "Cubemap asset\0HDR panorama\0");
                     EditorValues::ColorEdit3("Skybox color", &sky->color.x);
                     EditorValues::Checkbox("Affect environment", &sky->affectEnvironment);
@@ -2066,7 +2107,7 @@ inline void drawInspector(World& world,
                     };
                     if (sky->type == 1) {
                         slot("HDR panorama", sky->hdr, true);
-                        EditorValues::Checkbox("Compress HDR (RGB9_E5)", &sky->hdrCompression);
+
                         ImGui::TextDisabled(
                             "Packed GPU HDR: 4 bytes/pixel instead of 6; reduced precision, source unchanged.");
                     } else {
@@ -2085,7 +2126,7 @@ inline void drawInspector(World& world,
                 if (auto* listener = world.tryGet<AudioListener>(selected);
                     componentID == 8 && listener &&
                     componentHeader<AudioListener>(world, selected, "AudioListener")) {
-                    EditorValues::Checkbox("Listener enabled", &listener->enabled);
+
                     ImGui::TextWrapped(
                         "Receives audio at this object's world position. With multiple enabled listeners, the lowest entity ID is used.");
                 }
@@ -2126,66 +2167,7 @@ inline void drawInspector(World& world,
                                            : a->state == AudioSource::State::Paused ? "Paused"
                                                                                     : "Stopped");
                 }
-                if (auto* scripts = world.tryGet<LuaScript>(selected);
-                    componentID == 5 && scripts &&
-                    componentHeader<LuaScript>(world, selected, "LegacyScripts")) {
-                    int remove = -1;
-                    auto row = [&](std::string& path,
-                                   bool& enabled,
-                                   std::vector<ScriptField>& fields,
-                                   int index) {
-                        ImGui::PushID(index);
-                        ImGui::SeparatorText(("Script " + std::to_string(index + 1)).c_str());
-                        if (ImGui::BeginPopupContextItem("Script actions")) {
-                            if (ImGui::MenuItem("Remove script")) {
-                                remove = index;
-                            }
-                            ImGui::EndPopup();
-                        }
-                        EditorValues::Checkbox("Enabled", &enabled);
-                        assetPicker("Script", path, assets, [](const std::string& file) {
-                            return AssetManager::script(file);
-                        });
-                        if (ImGui::BeginDragDropTarget()) {
-                            if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                                std::string file = static_cast<const char*>(payload->Data);
-                                if (AssetManager::script(file)) {
-                                    path = file;
-                                }
-                            }
-                            ImGui::EndDragDropTarget();
-                        }
-                        if (assets && !path.empty()) {
-                            try {
-                                syncInspectorScriptExports(*assets, path, fields);
-                            } catch (const std::exception& error) {
-                                ImGui::TextWrapped("%s", inspectorError(error).c_str());
-                            }
-                        }
-                        drawScriptExports(world, fields, assets);
-                        ImGui::PopID();
-                    };
-                    row(scripts->path, scripts->enabled, scripts->fields, 0);
-                    for (std::size_t i = 0; i < scripts->additional.size(); ++i) {
-                        row(scripts->additional[i].path,
-                            scripts->additional[i].enabled,
-                            scripts->additional[i].fields,
-                            static_cast<int>(i + 1));
-                    }
-                    if (remove == 0) {
-                        if (scripts->additional.empty()) {
-                            world.remove<LuaScript>(selected);
-                        } else {
-                            auto next = scripts->additional.front();
-                            scripts->path = next.path;
-                            scripts->enabled = next.enabled;
-                            scripts->fields = next.fields;
-                            scripts->additional.erase(scripts->additional.begin());
-                        }
-                    } else if (remove > 0) {
-                        scripts->additional.erase(scripts->additional.begin() + remove - 1);
-                    }
-                }
+
                 if (auto* c = world.tryGet<CharacterController>(selected);
                     componentID == 13 && c &&
                     componentHeader<CharacterController>(world, selected, "CharacterController")) {
@@ -2278,7 +2260,8 @@ inline void drawInspector(World& world,
                 }
             }
             if (auto* a = world.tryGet<Animation>(selected);
-                a && componentHeader<Animation>(world, selected, "Animation")) {
+                a && !world.has<Animator>(selected) &&
+                componentHeader<Animation>(world, selected, "Animation")) {
                 assetPicker("Animation clip", a->clip, assets, [](const std::string& path) {
                     return animationAsset(path);
                 });
@@ -2329,10 +2312,36 @@ inline void drawInspector(World& world,
                 ImGui::TextDisabled(
                     "Author .leanim clips in Windows > Animation. Runtime controls require Play mode.");
             }
+            // A window-wide fallback lets scripts be attached without first
+            // creating an empty component. Specific field targets take priority.
+
+            if (auto* script = world.tryGet<AngelScript>(selected)) {
+                ImGui::PushID("AngelScript");
+                EditorValues::Checkbox("##Enabled", &script->enabled);
+                ImGui::SameLine();
+                if (ImGui::CollapsingHeader("AngelScript", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    assetPicker("Script (.as)", script->path, assets, [](const std::string& path) {
+                        return AssetManager::extension(path) == ".as";
+                    });
+                    ImGui::TextDisabled(
+                        "Lifecycle: Awake, Start, Update(float), FixedUpdate(float), Destroy");
+                    if (ImGui::Button("Remove script")) {
+                        world.remove<AngelScript>(selected);
+                    }
+                }
+                ImGui::PopID();
+            }
             if (ImGui::Button("Add Component")) {
                 ImGui::OpenPopup("AddComponent");
             }
             if (ImGui::BeginPopup("AddComponent")) {
+                if (!world.has<AngelScript>(selected) && ImGui::MenuItem("AngelScript")) {
+                    world.add(selected, AngelScript{});
+                }
+
+                if (!world.has<Animator>(selected) && ImGui::MenuItem("Animator")) {
+                    world.add(selected, Animator{});
+                }
                 if (!world.has<Animation>(selected) && ImGui::MenuItem("Animation")) {
                     world.add(selected, Animation{});
                 }
@@ -2354,13 +2363,15 @@ inline void drawInspector(World& world,
                     }
                     world.add(selected, BoneAttachment{});
                 }
-                if (!world.has<UI>(selected) && ImGui::MenuItem("UI")) {
-                    world.add(selected, UI{});
-                }
+
                 if (!world.has<CameraEffects>(selected) && ImGui::MenuItem("Camera Effects")) {
                     world.add(selected, CameraEffects{});
                 }
-                if (ImGui::BeginMenu("Cameras")) {
+                if (ImGui::BeginMenu("Camera")) {
+                    if (!world.has<Recoil>(selected) && ImGui::MenuItem("Recoil")) {
+                        world.add(selected, Recoil{});
+                    }
+
                     if (!world.has<Camera>(selected) && ImGui::MenuItem("Camera")) {
                         if (!world.has<Transform>(selected)) {
                             world.add(selected, Transform{});
@@ -2455,15 +2466,7 @@ inline void drawInspector(World& world,
                     }
                     world.add(selected, Laser{});
                 }
-                if (ImGui::MenuItem("LegacyScript")) {
-                    if (auto* scripts = world.tryGet<LuaScript>(selected)) {
-                        if (scripts->additional.size() < 63) {
-                            scripts->additional.push_back({});
-                        }
-                    } else {
-                        world.add(selected, LuaScript{});
-                    }
-                }
+
                 if (ImGui::BeginMenu("Lights")) {
                     if (!world.has<DirectionalLight>(selected) &&
                         ImGui::MenuItem("DirectionalLight")) {

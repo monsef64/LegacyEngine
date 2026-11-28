@@ -1,0 +1,276 @@
+{
+  "globals": [
+    {
+      "name": "self",
+      "signature": "GameObject@ self",
+      "doc": "Injected owner handle. Never redeclare it; unavailable during global initialization.",
+      "params": null,
+      "returns": "GameObject"
+    },
+    {
+      "name": "print",
+      "signature": "void print(const string &in text)",
+      "doc": "Bounded Console/log output.",
+      "params": [
+        "const string &in text"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "Vector3",
+      "signature": "Vector3(float x, float y, float z)",
+      "doc": "Value vector; also supports zero and copy construction.",
+      "params": [
+        "float x",
+        "float y",
+        "float z"
+      ],
+      "returns": "Vector3"
+    }
+  ],
+  "callbacks": [
+    {
+      "name": "Awake",
+      "signature": "void Awake()",
+      "doc": "Runs once after self assignment on first active load.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Start",
+      "signature": "void Start()",
+      "doc": "Runs once after Awake, before the first update.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Update",
+      "signature": "void Update (float dt)",
+      "doc": "Runs each playing frame; dt is simulation seconds.",
+      "params": [
+        "float dt"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "FixedUpdate",
+      "signature": "void FixedUpdate (float dt)",
+      "doc": "Runs before a fixed physics step.",
+      "params": [
+        "float dt"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "Destroy",
+      "signature": "void Destroy()",
+      "doc": "Runs on attachment teardown unless it failed.",
+      "params": [],
+      "returns": ""
+    }
+  ],
+  "Input": [
+    {
+      "name": "isButtonDown",
+      "signature": "bool Input::isButtonDown(const string &in name)",
+      "doc": "Named action from Project > Input Settings. Missing/gated actions return false.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isButtonPressed",
+      "signature": "bool Input::isButtonPressed(const string &in name)",
+      "doc": "Named action from Project > Input Settings. Missing/gated actions return false.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isButtonReleased",
+      "signature": "bool Input::isButtonReleased(const string &in name)",
+      "doc": "Named action from Project > Input Settings. Missing/gated actions return false.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    }
+  ],
+  "GameObject": [
+    {
+      "name": "position",
+      "signature": "Vector3 position",
+      "doc": "Stored Transform value. Getter returns a copy; modify then assign back.",
+      "params": null,
+      "returns": "Vector3"
+    },
+    {
+      "name": "scale",
+      "signature": "Vector3 scale",
+      "doc": "Stored Transform value. Getter returns a copy; modify then assign back.",
+      "params": null,
+      "returns": "Vector3"
+    },
+    {
+      "name": "isAlive",
+      "signature": "bool isAlive() const",
+      "doc": "Checks entity generation; handles do not keep native entities alive.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "getName",
+      "signature": "string getName() const",
+      "doc": "Returns the owner name.",
+      "params": [],
+      "returns": "string"
+    },
+    {
+      "name": "setName",
+      "signature": "void setName(const string &in name)",
+      "doc": "At most 1024 bytes; no embedded NUL.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "setActive",
+      "signature": "void setActive(bool enabled)",
+      "doc": "Sets local activity. Inactive hierarchy suspends callbacks.",
+      "params": [
+        "bool enabled"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "translate",
+      "signature": "void translate(float x, float y, float z)",
+      "doc": "Adds directly to stored Transform position; not a physics controller.",
+      "params": [
+        "float x",
+        "float y",
+        "float z"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "rotate",
+      "signature": "void rotate(float x, float y, float z)",
+      "doc": "Local delta in degrees, Y-X-Z composition.",
+      "params": [
+        "float x",
+        "float y",
+        "float z"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "get_position",
+      "signature": "Vector3 get_position() const property",
+      "doc": "Property getter; returns a copy.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "set_position",
+      "signature": "void set_position(const Vector3 &in value) property",
+      "doc": "Property setter; finite bounded values.",
+      "params": [
+        "const Vector3 &in value"
+      ],
+      "returns": ""
+    },
+    {
+      "name": "get_scale",
+      "signature": "Vector3 get_scale() const property",
+      "doc": "Property getter; returns a copy.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "set_scale",
+      "signature": "void set_scale(const Vector3 &in value) property",
+      "doc": "Property setter; finite bounded values.",
+      "params": [
+        "const Vector3 &in value"
+      ],
+      "returns": ""
+    }
+  ],
+  "Vector3": [
+    {
+      "name": "x",
+      "signature": "float x",
+      "doc": "Writable vector component.",
+      "params": null,
+      "returns": "float"
+    },
+    {
+      "name": "y",
+      "signature": "float y",
+      "doc": "Writable vector component.",
+      "params": null,
+      "returns": "float"
+    },
+    {
+      "name": "z",
+      "signature": "float z",
+      "doc": "Writable vector component.",
+      "params": null,
+      "returns": "float"
+    },
+    {
+      "name": "length",
+      "signature": "float length() const",
+      "doc": "Vector length.",
+      "params": [],
+      "returns": "float"
+    },
+    {
+      "name": "normalized",
+      "signature": "Vector3 normalized() const",
+      "doc": "Vector normalized.",
+      "params": [],
+      "returns": "Vector3"
+    }
+  ],
+  "string": [
+    {
+      "name": "length",
+      "signature": "uint length() const",
+      "doc": "AngelScript SDK standard string operation.",
+      "params": [],
+      "returns": "uint"
+    },
+    {
+      "name": "isEmpty",
+      "signature": "bool isEmpty() const",
+      "doc": "AngelScript SDK standard string operation.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "substr",
+      "signature": "string substr(uint start = 0, int count = -1) const",
+      "doc": "AngelScript SDK standard string operation.",
+      "params": [
+        "uint start = 0",
+        "int count = -1"
+      ],
+      "returns": "string"
+    },
+    {
+      "name": "findFirst",
+      "signature": "int findFirst(const string &in text, uint start = 0) const",
+      "doc": "AngelScript SDK standard string operation.",
+      "params": [
+        "const string &in text",
+        "uint start = 0"
+      ],
+      "returns": "int"
+    }
+  ]
+}

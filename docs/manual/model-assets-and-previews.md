@@ -49,15 +49,8 @@ No automated tests were added or run. Performance changes have not been benchmar
   that cache/preview work remains paused when the engine is unfocused, except for
   the separately supported asset-import servicing.
 
-## Vehicle center of mass and anti-roll
+## Current scripting scope
 
-- Existing vehicles must default all three COM offsets to zero. Lower
-  `centerOfMassY` and drive/turn on a slope: chassis collision geometry should stay
-  in place while tipping behavior changes. No automatic rotation lock is added.
-- Check X/Z offsets, scaled/rotated chassis, live offset editing, adding/removing
-  Vehicle, and Stop restoring editor values. Test multi-edit, copy/duplicate,
-  undo/redo, native/JSON save/reopen and Lua setting the three offsets.
-- Compare antiRollStrength zero/nonzero with both wheels grounded, one airborne,
-  jumps and flips. The existing axle support behavior remains separate from COM.
-- Repeat build/desktop/vehicle checks on Windows MinGW-w64 and Linux OpenGL.
-  These interactive checks have not been performed in the sandbox.
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

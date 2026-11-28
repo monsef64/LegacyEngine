@@ -36,10 +36,9 @@ inline void drawWorkspace(const EditorRect& toolbar, bool& reset) {
         ImGui::DockBuilderDockWindow("Scene", center);
         ImGui::DockBuilderDockWindow("Game", center);
         ImGui::DockBuilderDockWindow("Assets", bottom);
-        ImGui::DockBuilderDockWindow("Script Editor", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);
-        const char* bottomTabs[]{"Assets", "Script Editor", "Console"};
-        for (short order = 0; order < 3; ++order) {
+        const char* bottomTabs[]{"Assets", "Console"};
+        for (short order = 0; order < 2; ++order) {
             const auto tabId = ImHashStr(bottomTabs[order]);
             if (auto* window = ImGui::FindWindowByID(tabId)) {
                 window->DockOrder = order;
