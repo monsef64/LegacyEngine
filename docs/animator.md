@@ -54,63 +54,11 @@ Transitions contain:
   `==`/`!=`; Int and Float also support `<`, `>`, `<=`, `>=`. Prefer inequalities for
   Float thresholds rather than relying on exact floating-point equality.
 
-The first matching transition in file/list order wins. Any State is not implicitly
-higher priority; place its transitions earlier when needed. Any State does not
-continually restart its current destination. At most one automatic transition is
-entered per update. Automatic transitions wait for an in-progress fade to finish;
-an explicit scripted `play` or `crossFade` can interrupt it. Empty conditions with
-exit time disabled create an unconditional transition, so avoid accidental cycles.
-New transitions default to exit time 1 to avoid immediately leaving a new state.
+## AngelScript availability
 
-## Scripting
-
-Attach the script to the Animator's GameObject or resolve an Animator through
-`getComponent`, `getComponentInParent`, `getComponentInChildren`, or a
-`global Animator character` Inspector reference. Declare the parameter names/types
-in the controller first. Missing parameters, wrong types, unknown states and invalid
-fade values produce script diagnostics rather than silently creating parameters.
-
-```lua
-local animator
-function onStart()
-    animator = self:getComponent(Animator)
-    animator:setBool("Grounded", true)
-    animator:setInt("Mode", 0)
-    animator:setFloat("Speed", 0)
-end
-
-function onUpdate(dt)
-    if isKeyDown("w") then
-        animator:setFloat("Speed", 4)
-    else
-        animator:setFloat("Speed", 0)
-    end
-end
-
--- Call from your own lifecycle/object callbacks when needed:
--- animator:crossFade("Jump", 0.15)
--- animator:play("Idle")             -- hard cut / restart
--- animator:pause()
--- animator:resume()
--- animator:stop()                   -- stop evaluation; backend's first pose
-```
-
-Additional methods: `getBool(name)`, `getInt(name)`, `getFloat(name)` and
-`hasState(name)`. State methods accept a state's display name or stable ID.
-`crossFade` defaults to 0.2 seconds. Parameter numbers are finite and limited to
-+/-1,000,000; Int values must be integral. Pending commands are bounded to 64.
-
-Writable properties: `controller`, `enabled`, `playOnStart`.
-Read-only properties: `currentState`, `stateTime`, `isPlaying`, `paused`, `error`.
-`isPlaying` means the state machine is running, enabled and unpaused; it may be
-holding a finished nonlooping clip while waiting for a transition. `stateTime`
-measures completed playback samples, including loops, and freezes while paused.
-
-Do not drive the same object's Animation backend directly while Animator owns it.
-The backend is created as needed at runtime and is hidden from Animator's Inspector;
-the existing animation callbacks continue to come from that player. Disabling the
-Animator or its GameObject pauses its backend; re-enabling resumes it. Stop Play and
-level replacement cancel runtime controller state along with the rest of the world.
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).
 
 ## Assets, persistence and compatibility
 
@@ -121,20 +69,10 @@ changes the definition used on the next Play/controller load; it is not live hot
 Parsed controllers use a bounded, metadata-checked cache and immutable definitions;
 per-object parameter values and commands are not shared.
 
-Export/dependency preloading follows `.controller` files and all their referenced
-clips, including model dependencies; controller parsing is warmed on the preload worker.
-The existing level preload budget of 64 distinct clips still applies. Keep controller/clip paths project-relative.
-Rename/copy operations retarget controller references through the normal asset tools.
-Malformed controllers, missing clips and incompatible fades are reported through
-Animator's error field and the existing script/animation diagnostics.
-
 Controller files use `LegacyAnimator`, version 1. Old removed Animator/AnimatorSheet
 settings are not migrated: old scene data is consumed without recreating that old
 system. The new component uses the reserved Animator serialization slot, preserving
 existing scene schema compatibility without reviving AnimatorSheet.
-
-See `data/examples/animator/` for a self-contained controller, three property clips
-and a script exercising Bool/Int/Float conditions and fades.
 
 ## Graph navigation and history
 

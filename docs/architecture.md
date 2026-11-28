@@ -8,15 +8,13 @@
 | `src/scene/` | Editor camera and scene-camera calculations |
 | `src/audio/` | WAV/MP3 decoding, mixing, listener/spatial audio and previews |
 | `src/input/` | Shared keyboard, mouse and gamepad snapshots |
-| `src/scripting/` | Lua sandbox, object/component bindings, input bindings, exports and lifecycle |
+| `src/scripting/` | AngelScript VM lifecycle, safe owner/transform bindings and named input |
 | `src/editor/` | Panels, Inspector, gizmos, settings, theme, history and playback controls |
 | `src/assets/` | Asset resolution, import, storage and copying |
 | `src/levels/` | Project-owned level registry, IO and deferred transitions |
 | `src/project/` | JSON/legacy project formats, settings helpers and project storage |
 | `src/platform/` | Native file dialogs and system Trash integration |
 | `tests/` | Engine/editor regression tests and generated audio fixtures |
-| `extensions/legacyscript/` | VS Code extension and bundled language server |
-| `scripts/definitions/` | Editor-only Lua API/type reference |
 | `third_party/` | Vendored dependencies and licenses |
 
 Includes use subsystem paths such as `physics/physics.hpp`, rooted at `src/`.
@@ -38,7 +36,7 @@ python3 tools/format_code.py --check  # read-only check, also run in Actions
 `legacy_levels` owns level-file IO, registry validation and deferred transitions.
 Its implementation is compiled once in `src/levels/level_system.cpp`, rather than
 being repeated in every consumer of the public header. It links JSON and threading
-support, not Lua or ImGui. The scripting adapter depends on this service, not the
+support, not a scripting VM or ImGui. The application coordinates this service with scripting, not the
 other way around. File formats and frame-boundary transition behavior are unchanged.
 
 `src/core/frustum.hpp` contains reusable view-frustum math, independent of lights

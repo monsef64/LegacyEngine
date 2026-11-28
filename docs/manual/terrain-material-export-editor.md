@@ -58,3 +58,9 @@ repeat exported-player checks on Linux and Windows MinGW-w64.
   of missing entries and referenced symlinks. Unused symlinks must not be traversed.
 - Check Windows/Linux native exports, encryption, chunk settings, icons and
   project Settings still work. Existing output folders must never be overwritten.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

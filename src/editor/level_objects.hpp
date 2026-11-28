@@ -106,7 +106,8 @@ copyLevelObject(World& sourceWorld, Entity source, World& world, bool preservePa
         world.add(copy, Vehicles::parse(Vehicles::settings(*v)));
     }
     component(ObjectName{});
-    component(LuaScript{});
+    component(AngelScript{});
+
     component(Camera{});
     component(CharacterController{});
     component(FPSCamera{});
@@ -204,17 +205,6 @@ copyLevelHierarchy(World& sourceWorld, Entity source, World& world, bool preserv
         }
         if (auto* camera = world.tryGet<Camera>(copies[i])) {
             camera->targetEntity = remap(camera->targetEntity);
-        }
-        if (auto* scripts = world.tryGet<LuaScript>(copies[i])) {
-            auto fields = [&](auto& entries) {
-                for (auto& f : entries) {
-                    f.entity = remap(f.entity);
-                }
-            };
-            fields(scripts->fields);
-            for (auto& extra : scripts->additional) {
-                fields(extra.fields);
-            }
         }
     }
     return copies.front();
@@ -614,12 +604,7 @@ inline bool drawLevelObjects(World& world,
                 ImGui::EndDragDropSource();
             }
             if (ImGui::BeginDragDropTarget()) {
-                if (const auto* asset = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                    if (attachScriptAsset(
-                            world, object.entity, static_cast<const char*>(asset->Data))) {
-                        changed = true;
-                    }
-                }
+
                 if (const auto* payload = ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
                     const Entity child = *static_cast<const Entity*>(payload->Data);
                     reparentDrop(child, object.entity);

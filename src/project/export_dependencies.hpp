@@ -9,8 +9,8 @@
 namespace GameExport {
 // A dependency closure rooted in scenes, registered levels and spawnable prefabs,
 // not a copy of the entire Assets tree.
-// Literal paths in scripts are followed. Constructed non-prefab runtime paths
-// must be declared in Settings/ExportAssets.json: {"include":["Folder/file", "Folder/"]}.
+// Extra non-scene assets can be declared in Settings/ExportAssets.json: {"include":["Folder/file",
+// "Folder/"]}.
 inline std::set<std::string> exportDependencies(const AssetManager& assets,
                                                 const std::string& scene,
                                                 const std::string& startLevel,
@@ -41,6 +41,10 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
     std::set<std::string> used;
     std::deque<std::string> pending;
     auto include = [&](const std::string& key) {
+        const auto extension = AssetManager::extension(key);
+        if (extension == ".lua" || extension == ".ls") {
+            return; // Retired script assets.
+        }
         for (const auto& prefix : linkedDirectories) {
             if (key.rfind(prefix, 0) == 0) {
                 throw std::runtime_error(
@@ -163,9 +167,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
     if (allLevels) {
         include("Levels/levels.json");
         // Prefabs are runtime-addressable by name, just like registered levels.
-        // A script can construct "Prefabs/" .. name .. ".prefab" without a
-        // literal full path in the scene. Ship every project prefab as a root,
-        // then let the normal queue follow its meshes/materials/scripts/etc.
+        // Keep every project prefab as an export root and follow its dependencies.
         // Scene-only preload (allLevels=false) intentionally stays selective.
         for (const auto& entry : inventory) {
             if (AssetManager::extension(entry.first) == ".prefab") {
@@ -236,7 +238,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                           ext == ".lemesh" || ext == ".terrain" || ext == ".prefab" ||
                           ext == ".level" || ext == ".legacy" || ext == ".leanim" ||
                           ext == ".cubemap" || ext == ".controller" || ext == ".gltf";
-        const bool text = ext == ".ls" || ext == ".lua" || ext == ".obj" || ext == ".mtl";
+        const bool text = ext == ".as" || ext == ".obj" || ext == ".mtl";
         if (json) {
             // Engine JSON assets may be compressed model/terrain containers.
             if (ext == ".level" || ext == ".prefab" || ext == ".legacy") {

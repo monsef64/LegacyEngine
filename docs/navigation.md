@@ -61,55 +61,11 @@ Very large/complex bakes, baking cancellation, tiled streaming navmeshes,
 area-cost painting, off-mesh jumps and crowd/local obstacle avoidance are not yet
 implemented. Scene visualization is capped at roughly 100,000 polygon edges.
 
-## NavMeshAgent scripting
+## AngelScript availability
 
-```lua
-function onStart()
-    agent = self:getComponent(NavMeshAgent) or self:addComponent(NavMeshAgent)
-    agent.speed = 3.5
-    agent.stoppingDistance = 0.15
-    agent:setDestination(12, 0, 18)
-    -- Also accepted: agent:setDestination({x=12, y=0, z=18})
-end
-
-function pauseNavigation()
-    agent.stopped = true       -- keep the route
-end
-
-function resumeNavigation()
-    agent.stopped = false
-end
-
-function cancelNavigation()
-    agent:resetPath()
-end
-```
-
-Writable fields: `enabled`, `speed` (0–100 m/s), `stoppingDistance` (0.01–10 m),
-`stopped`, and `destination` (assign a complete world-space vector). Calling
-`setDestination` queues a path request and resumes movement; direct destination
-assignment queues a request but preserves `stopped`. A request is processed on
-the next Play navigation update. `setDestination` is not a synchronous success
-result—inspect status after the update.
-
-Read-only fields: `hasPath`, `pathPending`, `remainingDistance`, `velocity` (copy),
-and `status`. `resetPath()` clears requests, corners, distance and velocity. The
-usual component get/add/remove, hierarchy searches, aliases (`navMeshAgent`) and
-exported component references work. Inspector speed/enabled/stopping distance
-settings persist in scenes/prefabs, duplicate with objects, and participate in
-undo/reset. Paths, destinations and movement state are runtime-only.
-
-Agents use Detour polygon pathfinding and funnel corners. Disconnected/partial or
-buffer-truncated paths are rejected rather than walking through a missing route.
-Each movement step is constrained along the navmesh and samples its surface height.
-Start and destination must be near a walkable polygon; they are projected within
-local baked-profile query extents, so use the correct Y on multi-storey levels.
-Very long paths can exceed the 512-polygon/corner query budget. This is transform
-movement, not a physics controller: do not combine it with RigidBody,
-CharacterController, FPSCamera or TPSCamera movement. It does not automatically
-rotate visuals or animate a walk cycle. Dynamic objects/other agents do not block
-it; implement gameplay reactions separately. Pause stops updates; Stop restores
-all runtime movement and edits to the pre-Play scene.
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).
 
 ## Manual verification
 
@@ -138,67 +94,4 @@ No automated tests are added/run for this workflow.
 
 Agents automatically turn their forward direction toward their navigation movement (enabled by default). `angularSpeed` controls the smooth turn rate in degrees per second. `Vector3(x,y,z)` constructs a vector table for destinations and obstacle sizes:
 
-```lua
-local agent = self:getComponent(NavMeshAgent)
-agent.angularSpeed = 360
-agent:setDestination(Vector3(12, 0, 8))
-
-local obstacle = gate:getComponent(NavMeshObstacle)
-obstacle.size = Vector3(3, 2, 1)
-obstacle.center = Vector3(0, 1, 0)
-obstacle.enabled = true
-```
-
 Add **NavMeshObstacle** before baking so its mesh is excluded from static geometry. Its local box is transformed into a conservative world-axis-aligned box; this can overestimate rotated shapes. Agents route around box corners on existing walkable polygons and stop if no safe route exists. This is not navmesh carving, crowd simulation or physics collision avoidance. Obstacle changes trigger repaths at most five times per second; immediate movement checks prevent crossing a newly blocked segment. Bounded detour searches support up to 32 obstacles; more complex blocked paths fail safely. Spawn agents outside obstacle boxes. Agents must not carry their own obstacle component.
-
-## Manual regression checks for editor fixes
-
-- In focused Play, lock the mouse through scripting or TPS `lockMouse`; move
-  horizontally/vertically and verify FPS/TPS mouselook continues beyond screen
-  edges. Unlock, switch focus, and Stop: capture must release. Also check an
-  external Game window. Scene right-drag navigation must continue to work.
-- Open Navigation and Occlusion Culling on a small display and after restoring
-  saved window layouts; resize them and verify all controls are reachable by scrolling.
-- Inspect flat and sculpted terrain from low angles and below, including internal
-  chunk boundaries. There should be no downward walls, cracks or flattened hills.
-- Bake static occluders, select a camera, and enable the selected-camera overlay;
-  check red/green bounds against the Camera preview, then move the camera and
-  invalidate the bake. Game visibility must not be changed by toggling the overlay.
-- Switch between Internal, VS Code and Sublime in Editor Settings, restart, and
-  verify the selection persists. Open a project/script containing spaces and
-  non-ASCII characters. In Sublime verify `.ls` highlighting, completions and hovers.
-- Open a previously saved scene containing the removed Animator component: other
-  components and the existing Animation player must still load normally.
-
-## Agent callbacks
-
-Attached scripts can define `onNavMeshAgentStatusChanged()` for every status
-change, plus `onNavMeshAgentMoving()`, `onNavMeshAgentArrived()`,
-`onNavMeshAgentBlocked()`, `onNavMeshAgentUnreachable()` and
-`onNavMeshAgentStopped()`. Events fire once when entering that status, not every
-frame. Read the agent's `status` inside the callback. Delivery happens after all
-agents update in both editor Play and exported games.
-
-## Distance to destination
-
-Read `navmesh.distance` on a `NavMeshAgent` reference to get the straight-line
-3D distance from the agent's current Transform position to its requested
-destination, in world units (a floating-point Lua number):
-
-```lua
-local navmesh = self:getComponent(NavMeshAgent)
-if navmesh then
-    local distance = navmesh.distance
-end
-```
-
-This property is read-only and computed when read, even while stopped or when
-no valid route exists. It returns `0` before a destination is set, after
-`resetPath()`, or if the owner has no Transform. It includes the pivot height
-and vertical distance; it is not clamped by stoppingDistance. Use
-`remainingDistance` for the remaining distance along the calculated path.
-
-Manual check: set an agent at (0, 0, 0) and destination to (3, 0, 4);
-`distance` should be 5. Move the agent, stop/resume it, and change the destination
-to verify the value updates immediately. Reset the path to check it returns 0.
-Assignment to `distance` must be rejected as read-only.

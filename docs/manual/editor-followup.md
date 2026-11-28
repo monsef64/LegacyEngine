@@ -9,19 +9,6 @@ physical cursor confinement have not been validated here.
 Laser components and spotlight cookies are implemented; see
 `lasers-and-cookies.md` for usage, limits and manual checks.
 
-## Input
-
-- In docked Game, call `Input.lockCursor()` from Lua. Move vigorously across all
-  four boundaries, resize/redock, unlock and relock. Check FPS look deltas and Lua
-  locked/visible queries. Repeat in detached Game and fullscreen.
-- Hold right mouse in Scene and move vigorously at every viewport edge. Release
-  outside the original viewport, Alt+Tab, open a dialog and hide Scene: no stuck
-  cursor or jumping camera on return. Check orbit/pan modifier shortcuts too.
-- SDL relative mode alone cannot confine to a docked subrectangle. Windows/X11
-  now use a hidden, recentered absolute cursor with synthetic-warp filtering.
-  Wayland retains native relative mode because clients cannot freely warp the
-  pointer. Actual compositor behavior must be checked on target systems.
-
 ## Assets and editor
 
 - Trash a nested folder, undo, redo and restore; verify contents and folder
@@ -53,3 +40,9 @@ Laser components and spotlight cookies are implemented; see
   mismatches. Light/material/geometry edits likewise need an explicit rebake.
   The moved receiver's own baked lighting moves with its UVs and may look stale.
 - Rebake and verify updated direct and indirect shadows in both Scene and Game.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

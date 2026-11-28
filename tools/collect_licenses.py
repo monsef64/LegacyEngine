@@ -40,6 +40,7 @@ for folder, filename, target in [
     ('stb', 'LICENSE', 'stb.txt'), ('monocypher', 'LICENCE.md', 'Monocypher.txt')]:
     copy(ROOT / 'third_party' / folder / filename, target)
 copy(ROOT / 'LICENSE', 'LegacyEngine.txt')
+comments(args.build / '_deps/angelscript-src/sdk/angelscript/include/angelscript.h', 'AngelScript.txt')
 comments(ROOT / 'third_party/glad/include/KHR/khrplatform.h', 'Khronos.txt')
 # simdjson distributes the complete Apache-2.0 text, also referenced by glad.
 copy(ROOT / 'third_party/simdjson/LICENSE', 'Apache-2.0.txt')
@@ -48,8 +49,6 @@ for folder, filename, target in [
     ('imgui', 'LICENSE.txt', 'DearImGui.txt'), ('imguizmo', 'LICENSE', 'ImGuizmo.txt'),
     ('assimp', 'LICENSE', 'assimp.txt'), ('meshoptimizer', 'LICENSE.md', 'meshoptimizer.txt'), ('recastnavigation', 'License.txt', 'RecastNavigation.txt')]:
     copy(args.build / '_deps' / (folder + '-src') / filename, target)
-copy(args.build / '_deps/luajit-src/COPYRIGHT', 'LuaJIT.txt')
-# Lua.txt remains checked in for the adapted Lua UTF-8 library.
 for dependency, subtree in [('assimp', 'contrib'), ('sdl3', 'src')]:
     source = args.build / '_deps' / (dependency + '-src') / subtree
     for path in sorted(source.rglob('*')):

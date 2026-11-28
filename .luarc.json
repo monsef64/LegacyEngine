@@ -1,5 +1,0 @@
-{
-  "runtime.version": "LuaJIT",
-  "workspace.library": ["scripts/definitions"],
-  "workspace.checkThirdParty": false
-}

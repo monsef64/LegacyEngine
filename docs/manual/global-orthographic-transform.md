@@ -2,20 +2,6 @@
 
 No automated tests added or run. Verify Linux/OpenGL desktop and Windows MinGW-w64.
 
-## Global Inspector declarations
-
-- Attach a script with global float speed = 5.0, global int health = 100,
-  global bool ready = true, and global string title = "Player". Check field values,
-  integer Lua values, Inspector edits, save/reload, duplicate, undo and Stop rollback.
-- Assign global Prefab, AnimationClip, Texture, AudioClip, GameObject and Recoil
-  fields using pickers/drop targets. Confirm valid references reach the script.
-- Type global in engine editor/VS Code: find its help/snippet, highlighting,
-  diagnostics, symbol completion and hover. Update the installed VSIX first.
-- Old expose declarations remain readable with saved overrides.
-  Keywords inside strings/block comments, mid-line or as identifier prefixes must
-  not create fields. Errors keep their original source line numbers.
-- Verify bundled recoil/ImGui examples use global and load successfully.
-
 ## Orthographic editor movement
 
 - Select a cube, switch the Scene center cube to orthographic, and drag each
@@ -30,3 +16,9 @@ No automated tests added or run. Verify Linux/OpenGL desktop and Windows MinGW-w
 - Rotate/scale in orthographic and perspective views; projected handles must stay
   aligned with objects. Perspective dragging and collider face editing must retain
   existing behavior. Toggling projection must not alter scene Camera components.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

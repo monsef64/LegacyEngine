@@ -6,7 +6,7 @@ MinGW-w64 with the editor's supported themes/font sizes and display scaling.
 ## Header layout
 
 - Resize Inspector from wide to narrow. Test long titles (CharacterController,
-  DirectionalLight, LegacyScripts), open/closed headers and different font scales.
+  DirectionalLight, AngelScript), open/closed headers and different font scales.
   Checkbox stays inside the header, centered vertically; text must not overlap it.
 - In a narrow panel, only the checkbox is drawn and hover says Enabled. Expand
   again and the label returns. Click the checkbox immediately after moving onto
@@ -47,3 +47,9 @@ MinGW-w64 with the editor's supported themes/font sizes and display scaling.
 - Repeat while importing assets, while background thumbnail generation is busy,
   and after deleting/replacing an asset. Missing-asset errors belong to the
   requested file, never a previously previewed file.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

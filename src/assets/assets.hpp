@@ -21,44 +21,7 @@ class AssetManager {
         }
         return e;
     }
-    static bool script(const std::filesystem::path& p) {
-        return extension(p) == ".ls" || extension(p) == ".lua";
-    }
-    static std::string scriptName(const std::filesystem::path& path) {
-        auto name = path.stem().string();
-        for (auto& c : name) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        return name;
-    }
-    // Project-wide component identifiers, case-insensitive across .lua/.ls.
-    void validateScriptName(const std::string& path, const std::string& ignored = {}) const {
-        if (!script(path)) {
-            return;
-        }
-        const auto name = scriptName(path);
-        if (name.empty()) {
-            throw std::runtime_error("Script component name cannot be empty");
-        }
-        const auto destination = resolve(path);
-        const auto skip = ignored.empty() ? std::filesystem::path{} : resolve(ignored);
-        if (!std::filesystem::exists(root)) {
-            return;
-        }
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
-            if (!entry.is_regular_file() || entry.is_symlink() || !script(entry.path())) {
-                continue;
-            }
-            const auto file = std::filesystem::weakly_canonical(entry.path());
-            if (file == destination || (!skip.empty() && file == skip)) {
-                continue;
-            }
-            if (scriptName(file) == name) {
-                throw std::runtime_error("Script component name already exists in project: " +
-                                         name);
-            }
-        }
-    }
+
     std::filesystem::path resolve(const std::string& relative) const {
         if (root.empty()) {
             throw std::runtime_error("No project asset root is configured");
@@ -160,12 +123,6 @@ class AssetManager {
         }
         std::uintmax_t bytes = 0;
         std::size_t count = 0;
-        std::set<std::string> scriptNames;
-        for (const auto& file : files()) {
-            if (script(file)) {
-                scriptNames.insert(scriptName(file));
-            }
-        }
         auto validate = [&](const auto& file) {
             if (extension(file) == ".blend") {
                 throw std::runtime_error(
@@ -176,10 +133,7 @@ class AssetManager {
                     "Directories containing symbolic links cannot be imported");
             }
             if (std::filesystem::is_regular_file(file)) {
-                if (script(file) && !scriptNames.insert(scriptName(file)).second) {
-                    throw std::runtime_error("Script component name already exists: " +
-                                             scriptName(file));
-                }
+
                 bytes += std::filesystem::file_size(file);
                 if (++count > 10000 || bytes > 1024ull * 1024 * 1024 ||
                     std::filesystem::file_size(file) > 256 * 1024 * 1024) {
@@ -205,42 +159,7 @@ class AssetManager {
         }
         return relative;
     }
-    std::string readScript(const std::string& path) const {
-        auto file = resolve(path);
-        if (extension(file) == ".ls" && !std::filesystem::exists(file)) {
-            auto migrated = std::filesystem::path(path);
-            migrated.replace_extension(".lua");
-            if (std::filesystem::is_regular_file(resolve(migrated.generic_string()))) {
-                file = resolve(migrated.generic_string());
-            }
-        }
-        if (!script(file) || std::filesystem::file_size(file) > 64 * 1024) {
-            throw std::runtime_error("Expected a LegacyScript asset, at most 64 KiB");
-        }
-        std::ifstream in(file, std::ios::binary);
-        if (!in) {
-            throw std::runtime_error("Cannot read LegacyScript asset");
-        }
-        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    }
-    void writeScript(const std::string& path, std::string_view source) {
-        if (!script(path) || source.size() > 64 * 1024) {
-            throw std::runtime_error("Invalid LegacyScript asset");
-        }
-        validateScriptName(path);
-        auto destination = resolve(path);
-        std::filesystem::create_directories(destination.parent_path());
-        auto temp = destination;
-        temp += ".writing-" +
-                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        out.write(source.data(), source.size());
-        out.close();
-        if (!out) {
-            throw std::runtime_error("Cannot save LegacyScript asset");
-        }
-        std::filesystem::rename(temp, destination);
-    }
+
     // Save As copies the asset tree without changing existing project assets.
     // Conflicting content is rejected rather than silently breaking references.
     void copyTo(const std::filesystem::path& destination) const {
@@ -282,34 +201,3 @@ class AssetManager {
         }
     }
 };
-inline bool attachScriptAsset(World& world, Entity entity, const std::string& path) {
-    if (!world.alive(entity) || !AssetManager::script(path)) {
-        return false;
-    }
-    if (std::filesystem::path(path).is_absolute()) {
-        return false;
-    }
-    for (const auto& part : std::filesystem::path(path)) {
-        if (part == "..") {
-            return false;
-        }
-    }
-    if (auto* scripts = world.tryGet<LuaScript>(entity)) {
-        for (const auto& entry : scriptAttachments(*scripts)) {
-            if (entry.path == path) {
-                return true;
-            }
-        }
-        if (scripts->path.empty()) {
-            scripts->path = path;
-            scripts->enabled = true;
-        } else if (scripts->additional.size() < 63) {
-            scripts->additional.push_back({path, true});
-        } else {
-            return false;
-        }
-    } else {
-        world.add(entity, LuaScript{path, true, {}});
-    }
-    return true;
-}

@@ -208,12 +208,6 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         V(RigidBody, angularVelocity);
     }
 
-    H(LuaScript) {
-        B(LuaScript, enabled);
-        S(LuaScript, path);
-        ImGui::TextDisabled(
-            "Additional script attachments and exported references remain per-object.");
-    }
     H(Animation) {
         S(Animation, clip);
         B(Animation, loop);

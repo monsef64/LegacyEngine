@@ -8,21 +8,6 @@ when supported; section garbage collection was already enabled.
 
 ## Checks (not executed in this sandbox)
 
-- Load old project/level files and save/reopen; verify all collider shapes,
-  layers, triggers, body types and physics component fields round-trip.
-- Exercise static/dynamic/kinematic collisions, mesh/terrain/hole collisions,
-  raycasts and sweeps, joints, vehicles, FPS/TPS movement and slopes/steps.
-- Check contact/trigger enter/stay/exit Lua events, scene switching, Play/Stop,
-  runtime rollback, undo/redo, and quit while physics workers are active.
-- Enable editor/Game collider overlays: these must still render using engine
-  wireframes. Verify the engine frame-profiler UI remains functional.
-- Build Release on Windows MinGW-w64 and Linux. Repeat with
-  `LEGACY_PHYSICS_LTO=OFF` if the platform linker cannot handle IPO. No MSVC path
-  or CPU baseline change is introduced.
-- Compare identically stripped standalone players before/after using the same
-  compiler/options. Do not compare the LTO static archive (it contains compiler
-  IR), or interpret whole-player savings as Jolt's isolated on-disk size.
-
 No automated tests were added or run for these changes. Native compilation and
 size measurements do not establish that runtime physics behavior is unchanged.
 
@@ -41,3 +26,9 @@ including this task's first-use loading changes, not an isolated Jolt symbol-siz
 measurement. The launcher is editor-only. Windows and compressed release-package
 sizes were not measured. Both native editor/player targets built successfully;
 these measurements are not runtime physics validation.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

@@ -9,7 +9,7 @@ inline const char* assetIcon(const std::string& path, bool folder = false) {
         return "\xef\x81\xbc"; // folder-open
     }
     auto ext = AssetManager::extension(path);
-    if (ext == ".ls" || ext == ".lua") {
+    if (ext == ".as") {
         return "\xef\x87\x89"; // file-code
     }
     if (ext == ".terrain") {

@@ -22,3 +22,9 @@ No automated tests are added/run.
   not the prior selection's location, without modifying any asset.
 - Check a missing or inaccessible location gives a readable error. On a desktop
   Linux installation, check the file URI opens the default file manager as well.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

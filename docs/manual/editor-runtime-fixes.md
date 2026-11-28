@@ -1,26 +1,5 @@
 # Editor/runtime fixes — manual checks
 
-- During Play, print from attached scripts, Clear the console, and confirm old
-  entries do not return next frame while new messages still appear.
-- Right-click each color widget: only one Copy/Reset/Paste group should appear.
-  Copy RGB, paste into another RGB field; repeat with RGBA where supported.
-- Scene component badges should be absent; transform handles, orientation cube
-  and selected-camera lines should still work.
-- Animator: existing toolbar buttons remain. Right-click background to add an
-  animation state, link from Any State, unselect or reset the view. Drop a clip
-  onto a state created this way. Empty left-click deselects and cancels linking;
-  transition clicks still select edges. Confirm runtime disables graph edits.
-- Attach navigation callbacks listed in navigation.md, move an agent to a valid
-  destination, stop/restart it, and request an unreachable destination. Verify
-  callbacks occur on status changes, not continuously, in Play and player.
-- Create overlapping opaque mesh receivers on two different named layers. Select
-  only one in a Decal's Receiver layers. The excluded foreground receiver must
-  not receive the decal or reveal the projection on a surface behind it. Repeat
-  with terrain/foliage, save/reload and prefab duplication. Existing decals with
-  all layers selected must retain their appearance.
-- Reproduce the reported Lua if/else failure with the user's affected script;
-  no interpreter-condition fix is claimed without that reproduction.
-
 ## Linux startup before window focus
 
 - On a native Wayland session (including a compositor configured not to focus
@@ -107,50 +86,9 @@ on the affected build/system is still required.
 
 ## Removed scripted in-game ImGui
 
-- Open the editor and exercise Inspector, file/folder picker, docked windows and
-  loading overlay: these still use ImGui and must remain available.
-- In a script, verify `GUI` is nil and a function named onGUI is not invoked
-  automatically during Play, Pause/Resume, external Game, or exported gameplay.
-  Existing source is not rewritten; a direct old GUI call should report an
-  ordinary script error without corrupting the editor or another script.
-- Confirm API completion, hover, snippets and the generated reference no longer
-  advertise GUI widgets/constants or an automatic onGUI lifecycle callback.
-- Check keyboard/mouse input, FPS/TPS camera controls, cursor locking, mouse-up
-  release, focus loss, Stop/Play and level transitions without runtime UI capture.
-  Typing in editor inputs must still not drive gameplay.
-- Verify screenshots/brightness and Game fullscreen/external-window presentation
-  still run even though no scripted UI overlay is rendered.
-- Exercise regular lifecycle callbacks, events and task/wait APIs in editor and
-  player. Scripted GUI contexts/scopes/subscribers must no longer be constructed.
-
 These desktop checks have not been run in the sandbox; no automated tests added.
 
 ## Grass assets, Hierarchy, Inspector sizing and export console
-
-- In a clean package, verify no bundled data/terrain/grass sample images or
-  installation button remain. Import a custom grass texture and paint/erase it.
-  Existing projects with copied sample textures must still load/render them.
-- Verify the Hierarchy's Create/Create child button is gone; the main Create
-  menu and Hierarchy right-click creation menus must still work with undo.
-- Resize Inspector slowly from wide to narrow and back, including high-DPI/font
-  scaling and multi-selection. Vector axes should use equal available widths
-  and stack at narrow sizes without stale column sizing. Check values, tabbing,
-  drag edits, whole-vector copy/paste/reset, mixed values and undo/redo.
-- Color controls must fit the available width; narrow layouts use a swatch/popup
-  instead of cramped channels. Check RGB/RGBA, HDR, whole-color clipboard/reset
-  and undo after resizing. No channels may be lost or reset just by resizing.
-- Toggle Debug Mode in Export Game, close/reopen and switch projects; each
-  project's setting must persist independently (default off for old settings).
-- Export with Debug Mode on and off using the new player on Linux and Windows.
-  The backtick key must toggle the console only when enabled, with no repeat
-  flicker. Escape/title-bar close must work. Verify log clear/auto-scroll, script
-  info/warn/error output, long messages, and the bounded history.
-- With FPS/TPS and locked cursor, open/close the console, hold movement keys,
-  click/scroll inside it, alt-tab, resize, toggle fullscreen and switch levels.
-  Gameplay input must be suppressed while open with no stuck keys after close;
-  rendering/simulation/logging continue. Close the game with the console open.
-- Check disabled exports never initialize debug ImGui backends or capture logs,
-  and metadata without debugMode behaves as disabled. No Lua GUI API is restored.
 
 These desktop/export checks have not been executed in the sandbox.
 
@@ -229,3 +167,9 @@ Desktop timing, dragging, and prefab reproduction have not been performed here.
 These runtime/export scenarios have not been executed in the sandbox. This change
 fixes the identified omission of dynamically referenced prefabs from export; an
 unrelated spawn failure still needs its player log or affected prefab to diagnose.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

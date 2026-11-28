@@ -3,20 +3,6 @@
 No automated tests are required for this checklist. Run on a graphics-capable
 Linux desktop and Windows MinGW-w64 build; record platform/build and results.
 
-## Named components and persistence
-- Create Health.ls and a second script using the named-component guide. Verify
-  getScript and getComponent, same/other owners, function results and field writes.
-- Verify missing/disabled scripts return nil on retrieval, retained proxies fail
-  safely after disabling/deleting owners, and Stop/Play resets all runtime edits.
-- Verify locals/tables/handles/reserved members are rejected; a failing script
-  does not crash the editor. Check Console includes source names/errors.
-- Try Health.lua, health.ls in another folder, batch imports and folder renames
-  containing collisions. No silent overwrites or ambiguous script selection.
-- Open an older project with duplicate names; verify a useful error, rename the
-  duplicates and repair attachments, save/reopen and confirm runtime startup.
-- Verify two scripts can resolve each other's globals during onStart (not file
-  scope); confirm cycles are rejected without hanging.
-
 ## Animation
 - Add two named function events, one on the animated object and one child. Save,
   reopen and play; check callbacks fire at their timeline crossings and on loops.
@@ -56,3 +42,9 @@ Linux desktop and Windows MinGW-w64 build; record platform/build and results.
   limitation that forced termination may leave temporary plaintext files.
 
 Mesh combining is intentionally out of scope.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

@@ -25,3 +25,9 @@ No automated tests were added or run for this fix.
   upload/delete thumbnail textures or run gameplay/autosave work.
 - Repeat OS drag/drop and ImGui pickers on Windows MinGW-w64 and Linux. These
   desktop interaction checks have not been performed in the sandbox.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

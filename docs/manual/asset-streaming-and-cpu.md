@@ -71,3 +71,9 @@ contact-map writes and ECS publication remain synchronized.
 8. Build/check Windows MinGW-w64 and ARM64 separately. No automated tests were
    added or run for this change; the smoke-test mode still bypasses the launcher
    for its existing standalone rendering fixture.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

@@ -7,6 +7,7 @@ license remains in the repository/package root `LICENSE`.
 
 | Component | Source/version used by this checkout | Notice |
 | --- | --- | --- |
+| AngelScript | pinned c81df254037524b18cd41a57805cfec76acd05bf, zlib license | AngelScript.txt |
 | Monocypher | 4.0.2, used under BSD-2-Clause | Monocypher.txt |
 | SDL | release-3.4.20 (CMake default) | SDL3.txt |
 | Jolt Physics | v5.3.0 | Jolt.txt |
@@ -15,8 +16,6 @@ license remains in the repository/package root `LICENSE`.
 | Recast Navigation / Detour | v1.6.0 | RecastNavigation.txt |
 | Dear ImGui | v1.92.5-docking | DearImGui.txt |
 | ImGuizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 | ImGuizmo.txt |
-| LuaJIT | 2.1 / 3bfb8fa4ab970b36d42d108ead04e92341c49998 | LuaJIT.txt |
-| Lua UTF-8 computation library (adapted, not the runtime) | v5.4.8 | Lua.txt |
 | glad and generated OpenGL/Khronos headers | glad 2.0.8 | glad.txt, Khronos.txt, Apache-2.0.txt |
 | miniaudio | vendored `third_party/miniaudio` | miniaudio.txt |
 | simdjson | vendored 3.12.3 | simdjson.txt |
@@ -36,7 +35,7 @@ yuv2rgb license. HIDAPI offers a choice of licenses; including its GPL alternati
 text does not mean that alternative has been selected for the engine.
 
 The upstream notice texts are preserved. A few source-embedded license comments
-(Lua, Khronos, pugixml, MiniZip, miniz, Open3DGC, and Assimp's stb_image) are extracted
+(Khronos, pugixml, MiniZip, miniz, Open3DGC, and Assimp's stb_image) are extracted
 without rewriting their terms. Apache-2.0.txt provides the full Apache license text
 also referenced by glad.
 

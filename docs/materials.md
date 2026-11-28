@@ -1,4 +1,5 @@
 # Materials
+
 Create a **Material (.mat)** from the Asset Browser's **Create** context menu,
 then assign it using the **MeshRenderer → Material** dropdown or drag the asset
 onto that slot. An empty slot also offers **Create Material** (seeded with the
@@ -16,36 +17,10 @@ Expand **Material properties** in MeshRenderer to edit the shared asset:
   from the Asset Browser. `None` removes a texture. All built-in solids and the
   plane have UVs. Diffuse and Diffuse Bumped remain opaque; only Diffuse Transparent uses texture alpha.
 
-Inspector edits are saved immediately to the **shared material asset**, affecting
-all users; asset-file edits are not part of scene undo. Script changes are
-**per-MeshRenderer overrides**, so Play/Stop restores the scene without modifying
-material files. Reset overrides to use shared values again. Old projects without
-materials keep their inline colors, checkerboard and specular.
-
-```lua
-global Texture albedo =
-global Texture normals =
-
-function onStart()
-    local mesh = self:getComponent(MeshRenderer)
-    mesh:setMaterial("Stone.mat")
-    mesh:setMaterialColor(0.8, 0.9, 1)
-    mesh:setMaterialTexture(albedo)
-    mesh:setMaterialShader("Diffuse Bumped")
-    mesh:setMaterialNormalMap(normals)
-    mesh:setMaterialNormalStrength(1)
-    mesh:setMaterialTiling(2, 2)
-    mesh:setMaterialSpecular(0.2)
-    -- mesh:resetMaterialOverrides()
-end
-```
-
-`Texture` is **export-only**: assign its asset in the script Inspector. It is a
-project-relative asset reference, not a texture-loading constructor/API. Passing
-`nil` to either texture setter clears that instance's texture. Material scripts
-and `.ls` autocomplete expose all methods above. `mesh.material` also assigns a
-`.mat` path and resets overrides. The older `color`/`specular` fields remain the
-inline fallback when no material is assigned.
+Inspector edits save to the shared material asset and affect its users. Asset-file
+edits are not scene undo operations. Old projects without material assets retain
+inline color, checkerboard and specular settings. Material setters are not exposed
+to AngelScript.
 
 Rendering uses full-resolution textures with mipmaps and repeat wrapping (not
 Asset Browser thumbnails); each image is limited to 32 MiB encoded and
@@ -55,21 +30,9 @@ missing/invalid assets report errors and fall back safely. Large first-use
 texture loads are synchronous. No custom GLSL, height maps, or
 standalone texture-loading scripting API is included.
 
-Asset Browser folders can be renamed with **F2** after selecting them, or with
-**right-click → Rename…**, in either List or Grid view. Renaming a folder keeps
-nested script, audio, exported asset and material references up to date, including
-texture paths stored in `.mat` files. Existing destination names are rejected;
-folder deletion remains unavailable.
-
 ## Texture alpha and lighting
 
 Use the Inspector's Shader dropdown or:
-
-```lua
-local mesh = self:getComponent(MeshRenderer)
-mesh:setMaterialShader("Diffuse Transparent")
-mesh:setMaterialTexture(albedo) -- assigned through a Texture export
-```
 
 All rendered triangle meshes receive enabled directional, point and spot lights
 through their material; an empty GameObject has no visible surface to light.
@@ -102,15 +65,7 @@ Material/texture thumbnails are now 128 × 128, and textures (including `.hdr`
 panoramas) have enlarged hover previews in Assets. HDR thumbnails are LDR
 display approximations; judge exposure in the actual skybox renderer.
 
-
 ## Transparent material opacity and baked normal detail
-
-**Diffuse Transparent** exposes an **Alpha** slider (0..1). The output opacity is
-texture alpha multiplied by this material value, so an untextured surface can also
-be partially transparent. Old materials default to Alpha 1. Asset edits are shared;
-Play-mode instance overrides are discarded on Stop. Scripts can call
-`mesh:setMaterialAlpha(0.5)` on a MeshRenderer; `resetMaterialOverrides()` restores
-the asset values. Other shader types remain opaque regardless of this setting.
 
 Static baked lighting retains mapped-normal diffuse detail by comparing mapped
 lighting with the geometric-normal lighting used by the atlas. This is an
@@ -119,26 +74,12 @@ lightmap format. Project save/load accepts both current PNG and older TGA lightm
 
 ## Stochastic Texture Sampling
 
-Select **Stochastic Texture Sampling** in a material's Shader dropdown (or call
-`mesh:setMaterialShader("Stochastic Texture Sampling")`). This opaque lit shader
-uses the same triangular-lattice stochastic sampling technique as terrain: three
-hashed, quarter-turn rotated/translated samples blend with smooth normalized
-weights to break obvious UV repetition. Explicit texture gradients keep mipmap
-selection stable. Albedo and normal maps share the random transforms; sampled
-normal XY vectors are counter-rotated before blending so lighting remains coherent.
-Color, tiling, normal strength, lighting, shadows, specular and lightmaps continue
-to work. Empty albedo/normal assignments retain the ordinary material fallback.
-
 This is UV-based anti-tiling, not triplanar projection. It does not fix bad mesh UVs
 and costs more texture fetches than Diffuse/Diffuse Bumped. Existing shader choices
 and saved materials keep their behavior; the new shader is a separate opt-in mode.
 
-### Mesh shadow casting
+## AngelScript availability
 
-**MeshRenderer → Cast shadow** (or `mesh.castShadow` in scripts) controls whether
-that mesh casts realtime shadows and direct-light bake shadows. Default is true,
-including older scenes/prefabs. It does not hide the mesh or stop it receiving
-lighting/shadows. Rebake static lighting after changing this setting; existing
-baked shadow pixels cannot be erased by toggling a runtime flag. Terrain shadow
-casting is unaffected. The setting participates in copy/reset, multi-edit, scene
-undo, serialization and Play/Stop rollback.
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).

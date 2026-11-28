@@ -22,7 +22,7 @@
 #include "particles/particle_io.hpp"
 #include "project/layers.hpp"
 #include "scene/scene_camera.hpp"
-#include "scripting/script_exports.hpp"
+
 #include <ImGuizmo.h>
 #include <SDL3/SDL_log.h>
 #include <cctype>
@@ -44,67 +44,6 @@ inline std::string inspectorError(const std::exception& error) {
         return "Asset unavailable. Check its assignment in the asset picker.";
     }
     return error.what();
-}
-inline void syncInspectorScriptExports(const AssetManager& assets,
-                                       const std::string& path,
-                                       std::vector<ScriptField>& fields) {
-    struct Entry {
-        std::chrono::steady_clock::time_point checked{};
-        std::filesystem::file_time_type stamp{};
-        std::vector<ScriptField> declarations;
-        std::string error;
-        bool loaded = false;
-    };
-    static std::map<std::string, Entry> cache;
-    const auto file = assets.resolve(path);
-    const auto key = file.generic_string();
-    if (!cache.count(key) && cache.size() >= 128) {
-        cache.clear();
-    }
-    auto& entry = cache[key];
-    const auto now = std::chrono::steady_clock::now();
-    if (!entry.loaded || now - entry.checked >= std::chrono::milliseconds(500)) {
-        entry.checked = now;
-        try {
-            std::error_code ec;
-            const auto stamp = std::filesystem::last_write_time(assetContainerPath(file), ec);
-            if (ec) {
-                throw std::runtime_error(
-                    "Script asset is missing or inaccessible. Reassign it with the asset picker.");
-            }
-            if (!entry.loaded || stamp != entry.stamp || !entry.error.empty()) {
-                std::vector<ScriptField> declarations;
-                syncScriptExports(assets.readScript(path), declarations);
-                entry.declarations = std::move(declarations);
-                entry.stamp = stamp;
-                entry.error.clear();
-            }
-        } catch (const std::exception& error) {
-            entry.error = inspectorError(error);
-        }
-        entry.loaded = true;
-    }
-    if (!entry.error.empty()) {
-        throw std::runtime_error(entry.error);
-    }
-    bool matches = fields.size() == entry.declarations.size();
-    for (std::size_t i = 0; matches && i < fields.size(); ++i) {
-        matches = fields[i].name == entry.declarations[i].name &&
-                  fields[i].type == entry.declarations[i].type;
-    }
-    if (matches) {
-        return;
-    }
-    auto next = entry.declarations;
-    for (auto& field : next) {
-        for (const auto& old : fields) {
-            if (field.name == old.name && field.type == old.type) {
-                field = old;
-                break;
-            }
-        }
-    }
-    fields = std::move(next);
 }
 
 inline void drawWaterSettings(River& r) {
@@ -465,9 +404,7 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
         if constexpr (std::is_same_v<T, MeshRenderer>) {
             type = 3;
         }
-        if constexpr (std::is_same_v<T, LuaScript>) {
-            type = 5;
-        }
+
         if constexpr (std::is_same_v<T, Camera>) {
             type = 6;
         }
@@ -568,7 +505,7 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                                 "Collider",
                                 "MeshRenderer",
                                 "ObjectName",
-                                "LegacyScripts",
+                                "Retired component",
                                 "Camera",
                                 "AudioSource",
                                 "AudioListener",
@@ -681,137 +618,7 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
     }
     return open;
 }
-inline void drawScriptExports(World& world,
-                              std::vector<ScriptField>& fields,
-                              const AssetManager* assets = nullptr) {
-    const char* componentTypes[]{"Transform",
-                                 "RigidBody",
-                                 "Collider",
-                                 "MeshRenderer",
-                                 "ObjectName",
-                                 "LuaScript",
-                                 "Camera",
-                                 "AudioSource",
-                                 "AudioListener",
-                                 "DirectionalLight",
-                                 "PointLight",
-                                 "SpotLight",
-                                 "Skybox",
-                                 "CharacterController",
-                                 "FPSCamera",
-                                 "Raycast",
-                                 "Animation",
-                                 "ParticleSystem",
-                                 "Laser",
-                                 "LightShafts",
-                                 "Terrain",
-                                 "CameraEffects",
-                                 "Fog",
-                                 "CloudSystem",
-                                 "River",
-                                 "Vehicle",
-                                 "Water",
-                                 "BoneAttachment",
-                                 "TPSCamera",
-                                 "NavMeshAgent",
-                                 "NavMeshObstacle",
-                                 "Animator",
-                                 "", // Reserved removed component slot
 
-                                 "Decal",
-                                 "Recoil"};
-    for (auto& field : fields) {
-        ImGui::PushID(field.name.c_str());
-        ImGui::Text("%s (%s)", field.name.c_str(), field.type.c_str());
-        if (field.type == "int") {
-            int value = int(field.number);
-            if (EditorValues::SliderInt("##value", &value, -1000000, 1000000)) {
-                field.number = float(value);
-            }
-        } else if (field.type == "number") {
-            EditorValues::DragFloat("##value",
-                                    &field.number,
-                                    .1f,
-                                    -1000000,
-                                    1000000,
-                                    "%.3f",
-                                    ImGuiSliderFlags_AlwaysClamp);
-        } else if (field.type == "boolean") {
-            EditorValues::Checkbox("##value", &field.boolean);
-        } else if (field.type == "string") {
-            char value[4097];
-            std::snprintf(value, sizeof(value), "%s", field.text.c_str());
-            if (EditorValues::InputText("##value", value, sizeof(value))) {
-                field.text = value;
-            }
-        } else {
-            const bool asset = exportAssetType(field.type);
-            const auto* name = world.tryGet<ObjectName>(field.entity);
-            const std::string value = asset
-                                          ? (field.text.empty() ? "None (drop asset)" : field.text)
-                                      : exportHasComponent(world, field.entity, field.type)
-                                          ? (name ? name->value : "GameObject")
-                                          : "None (drop object / component)";
-            if (asset) {
-                assetPicker("##Asset", field.text, assets, [&](const std::string& path) {
-                    return field.type == "Prefab" ? AssetManager::extension(path) == ".prefab"
-                           : field.type == "AnimationClip"
-                               ? AssetManager::extension(path) == ".leanim"
-                           : field.type == "AudioClip" ? audioAsset(path)
-                           : field.type == "Texture"
-                               ? (materialTexturePath(path) || skyboxHDRPath(path))
-                               : true;
-                });
-            } else {
-                ImGui::Button(value.c_str(),
-                              ImVec2(std::max(40.0f, ImGui::GetContentRegionAvail().x - 36), 0));
-            }
-            if (ImGui::BeginDragDropTarget()) {
-                if (asset) {
-                    if (auto* p = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                        std::string path = static_cast<const char*>(p->Data);
-                        if ((field.type != "Prefab" ||
-                             AssetManager::extension(path) == ".prefab") &&
-                            (field.type != "AnimationClip" ||
-                             AssetManager::extension(path) == ".leanim") &&
-                            (field.type != "AudioClip" || audioAsset(path)) &&
-                            (field.type != "Texture" ||
-                             (!path.empty() &&
-                              (materialTexturePath(path) || skyboxHDRPath(path))))) {
-                            field.text = path;
-                        }
-                    }
-                } else {
-                    if (auto* p = ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
-                        Entity target = *static_cast<const Entity*>(p->Data);
-                        if (exportHasComponent(world, target, field.type)) {
-                            field.entity = target;
-                        }
-                    }
-                    if (auto* p = ImGui::AcceptDragDropPayload("EDITOR_COMPONENT")) {
-                        auto target = *static_cast<const EditorComponentPayload*>(p->Data);
-                        if (target.type >= 0 && target.type < 34 &&
-                            (field.type == "GameObject" ||
-                             field.type == componentTypes[target.type]) &&
-                            exportHasComponent(world, target.entity, field.type)) {
-                            field.entity = target.entity;
-                        }
-                    }
-                }
-                ImGui::EndDragDropTarget();
-            }
-            ImGui::SameLine();
-            if (ImGui::SmallButton("X")) {
-                field.entity = {};
-                field.text.clear();
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("Clear assignment");
-            }
-        }
-        ImGui::PopID();
-    }
-}
 inline void drawMaterialAssetInspector(const AssetManager& assets, const std::string& path) {
     ImGui::TextWrapped("Material: %s", path.c_str());
     ImGui::Separator();
@@ -2201,7 +2008,7 @@ inline void drawInspector(World& world,
                     EditorValues::SliderFloat("Angular speed", &a->angularSpeed, 0, 3600);
                     EditorValues::SliderFloat("Stopping distance", &a->stoppingDistance, .01f, 10);
                     ImGui::TextWrapped(
-                        "Bake in Windows > Navigation. Height offset lifts a centered model above its navigation surface. Script: agent:setDestination(x,y,z). NavMeshObstacle boxes support bounded dynamic detours.");
+                        "Bake in Windows > Navigation. Height offset lifts a centered model above its navigation surface. NavMeshObstacle boxes support bounded dynamic detours.");
                     ImGui::Text("Status: %s", a->status.c_str());
                     if (runtime) {
                         ImGui::Checkbox("Stopped", &a->stopped);
@@ -2360,68 +2167,7 @@ inline void drawInspector(World& world,
                                            : a->state == AudioSource::State::Paused ? "Paused"
                                                                                     : "Stopped");
                 }
-                if (auto* scripts = world.tryGet<LuaScript>(selected);
-                    componentID == 5 && scripts &&
-                    componentHeader<LuaScript>(world, selected, "LegacyScripts")) {
-                    int remove = -1;
-                    auto row = [&](std::string& path,
-                                   bool& enabled,
-                                   std::vector<ScriptField>& fields,
-                                   int index) {
-                        ImGui::PushID(index);
-                        ImGui::SeparatorText(("Script " + std::to_string(index + 1)).c_str());
-                        if (ImGui::BeginPopupContextItem("Script actions")) {
-                            if (ImGui::MenuItem("Remove script")) {
-                                remove = index;
-                            }
-                            ImGui::EndPopup();
-                        }
-                        if (index > 0) {
-                            EditorValues::Checkbox("Enabled", &enabled);
-                        }
-                        assetPicker("Script", path, assets, [](const std::string& file) {
-                            return AssetManager::script(file);
-                        });
-                        if (ImGui::BeginDragDropTarget()) {
-                            if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                                std::string file = static_cast<const char*>(payload->Data);
-                                if (AssetManager::script(file)) {
-                                    path = file;
-                                }
-                            }
-                            ImGui::EndDragDropTarget();
-                        }
-                        if (assets && !path.empty()) {
-                            try {
-                                syncInspectorScriptExports(*assets, path, fields);
-                            } catch (const std::exception& error) {
-                                ImGui::TextWrapped("%s", inspectorError(error).c_str());
-                            }
-                        }
-                        drawScriptExports(world, fields, assets);
-                        ImGui::PopID();
-                    };
-                    row(scripts->path, scripts->enabled, scripts->fields, 0);
-                    for (std::size_t i = 0; i < scripts->additional.size(); ++i) {
-                        row(scripts->additional[i].path,
-                            scripts->additional[i].enabled,
-                            scripts->additional[i].fields,
-                            static_cast<int>(i + 1));
-                    }
-                    if (remove == 0) {
-                        if (scripts->additional.empty()) {
-                            world.remove<LuaScript>(selected);
-                        } else {
-                            auto next = scripts->additional.front();
-                            scripts->path = next.path;
-                            scripts->enabled = next.enabled;
-                            scripts->fields = next.fields;
-                            scripts->additional.erase(scripts->additional.begin());
-                        }
-                    } else if (remove > 0) {
-                        scripts->additional.erase(scripts->additional.begin() + remove - 1);
-                    }
-                }
+
                 if (auto* c = world.tryGet<CharacterController>(selected);
                     componentID == 13 && c &&
                     componentHeader<CharacterController>(world, selected, "CharacterController")) {
@@ -2568,48 +2314,31 @@ inline void drawInspector(World& world,
             }
             // A window-wide fallback lets scripts be attached without first
             // creating an empty component. Specific field targets take priority.
-            if (ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect,
-                                                 ImGui::GetID("AttachLegacyScript"))) {
-                if (const auto* drop = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
-                    const std::string path = static_cast<const char*>(drop->Data);
-                    if (assets && AssetManager::script(path)) {
-                        try {
-                            assets->validateScriptName(path);
-                            auto* scripts = world.tryGet<LuaScript>(selected);
-                            bool duplicate = false;
-                            if (scripts) {
-                                for (const auto& entry : scriptAttachments(*scripts)) {
-                                    duplicate |= entry.path == path;
-                                }
-                            }
-                            if (!duplicate) {
-                                std::vector<ScriptField> fields;
-                                syncScriptExports(assets->readScript(path), fields);
-                                if (!scripts) {
-                                    LuaScript script;
-                                    script.path = path;
-                                    script.fields = std::move(fields);
-                                    world.add(selected, std::move(script));
-                                } else if (scripts->path.empty()) {
-                                    scripts->path = path;
-                                    scripts->fields = std::move(fields);
-                                } else if (scripts->additional.size() < 63) {
-                                    scripts->additional.push_back({path, true, std::move(fields)});
-                                }
-                            }
-                        } catch (const std::exception& error) {
-                            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                                        "Script attachment: %s",
-                                        error.what());
-                        }
+
+            if (auto* script = world.tryGet<AngelScript>(selected)) {
+                ImGui::PushID("AngelScript");
+                EditorValues::Checkbox("##Enabled", &script->enabled);
+                ImGui::SameLine();
+                if (ImGui::CollapsingHeader("AngelScript", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    assetPicker("Script (.as)", script->path, assets, [](const std::string& path) {
+                        return AssetManager::extension(path) == ".as";
+                    });
+                    ImGui::TextDisabled(
+                        "Lifecycle: Awake, Start, Update(float), FixedUpdate(float), Destroy");
+                    if (ImGui::Button("Remove script")) {
+                        world.remove<AngelScript>(selected);
                     }
                 }
-                ImGui::EndDragDropTarget();
+                ImGui::PopID();
             }
             if (ImGui::Button("Add Component")) {
                 ImGui::OpenPopup("AddComponent");
             }
             if (ImGui::BeginPopup("AddComponent")) {
+                if (!world.has<AngelScript>(selected) && ImGui::MenuItem("AngelScript")) {
+                    world.add(selected, AngelScript{});
+                }
+
                 if (!world.has<Animator>(selected) && ImGui::MenuItem("Animator")) {
                     world.add(selected, Animator{});
                 }
@@ -2737,15 +2466,7 @@ inline void drawInspector(World& world,
                     }
                     world.add(selected, Laser{});
                 }
-                if (ImGui::MenuItem("LegacyScript")) {
-                    if (auto* scripts = world.tryGet<LuaScript>(selected)) {
-                        if (scripts->additional.size() < 63) {
-                            scripts->additional.push_back({});
-                        }
-                    } else {
-                        world.add(selected, LuaScript{});
-                    }
-                }
+
                 if (ImGui::BeginMenu("Lights")) {
                     if (!world.has<DirectionalLight>(selected) &&
                         ImGui::MenuItem("DirectionalLight")) {

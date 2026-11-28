@@ -226,8 +226,6 @@ set(IMGUIZMO_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(imguizmo)
 target_link_libraries(imguizmo PUBLIC legacy_imgui)
 
-# --- LuaJIT (embedded, no system interpreter or DLL required) ----------------
-include(cmake/LuaJIT.cmake)
 find_package(Threads REQUIRED)
 add_library(legacy_miniaudio STATIC src/audio/miniaudio.cpp)
 target_include_directories(legacy_miniaudio SYSTEM PUBLIC third_party/miniaudio)
@@ -239,10 +237,6 @@ add_library(legacy_audio STATIC src/audio/audio_clip.cpp src/audio/audio_output.
 target_include_directories(legacy_audio PUBLIC src)
 target_link_libraries(legacy_audio PUBLIC legacy_miniaudio)
 
-add_library(lua_console STATIC src/scripting/lua_console.cpp src/scripting/lua_scene.cpp src/scripting/lua_input.cpp src/scripting/lua_levels.cpp src/scripting/lua_events.cpp src/scripting/game_services.cpp src/scripting/lua_utf8.cpp)
-target_include_directories(lua_console PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(lua_console PRIVATE glad)
-target_link_libraries(lua_console PUBLIC legacy_lua legacy_audio SDL3::SDL3)
 
 add_library(legacy_thumbnails STATIC src/assets/texture_preview.cpp)
 target_include_directories(legacy_thumbnails PUBLIC src PRIVATE third_party/stb)
@@ -260,7 +254,6 @@ target_link_libraries(legacy_json PRIVATE legacy_simdjson zlibstatic libzstd_sta
 add_library(legacy_levels STATIC src/levels/level_system.cpp)
 target_include_directories(legacy_levels PUBLIC src)
 target_link_libraries(legacy_levels PUBLIC legacy_json legacy_audio Threads::Threads)
-target_link_libraries(lua_console PUBLIC legacy_levels)
 target_link_libraries(legacy_imgui PUBLIC legacy_json)
 
 add_library(legacy_material_textures STATIC src/rendering/material_textures.cpp src/rendering/skybox_renderer.cpp)
@@ -275,7 +268,11 @@ if(WIN32)
   target_link_libraries(legacy_game_export PRIVATE bcrypt)
 endif()
 
+# --- AngelScript -------------------------------------------------------------
+include(cmake/AngelScript.cmake)
+
 # --- LegacyEngine -----------------------------------------------------------
+
 
 add_executable(LegacyEngine
   src/app/main.cpp
@@ -283,7 +280,6 @@ add_executable(LegacyEngine
   src/physics/physics.cpp
   src/rendering/renderer.cpp
   src/editor/transform_editor.cpp
-  src/editor/script_editor.cpp
 )
 # GUI subsystem prevents a console flashing at startup. SDL_main supplies WinMain;
 # -debug explicitly attaches/allocates a console at runtime instead.
@@ -302,21 +298,20 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fontawesome/fa-solid-900.ttf"
 string(REGEX REPLACE "(..)" "0x\\1," LEGACY_ICON_BYTES "${LEGACY_ICON_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_icons.hpp" "#pragma once\ninline const unsigned char editorIconData[] = {${LEGACY_ICON_BYTES}};\n")
 target_include_directories(LegacyEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(LegacyEngine PRIVATE SDL3::SDL3 Jolt glad legacy_imgui imguizmo lua_console legacy_material_textures legacy_models meshoptimizer legacy_navigation)
+target_link_libraries(LegacyEngine PRIVATE legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui imguizmo legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation)
 
 target_link_libraries(LegacyEngine PRIVATE legacy_game_export)
 
 # Native standalone player template, configured and renamed by File > Export.
 add_executable(LegacyPlayer src/app/player.cpp src/rendering/mesh.cpp src/physics/physics.cpp src/rendering/renderer.cpp)
 target_include_directories(LegacyPlayer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(LegacyPlayer PRIVATE SDL3::SDL3 Jolt glad legacy_imgui lua_console legacy_material_textures legacy_models meshoptimizer legacy_navigation legacy_game_export)
+target_link_libraries(LegacyPlayer PRIVATE legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation legacy_game_export)
 add_custom_command(TARGET LegacyPlayer POST_BUILD
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:LegacyPlayer> -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/player_template.cmake")
 if(WIN32)
   set_target_properties(LegacyPlayer PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
-target_link_libraries(lua_console PUBLIC legacy_material_textures)
 
 if(MSVC)
   target_compile_options(LegacyEngine PRIVATE /W4)

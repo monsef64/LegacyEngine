@@ -1,8 +1,7 @@
 # Prefab workflow
 
-A prefab is a reusable **`.prefab` asset**, not a component type or a Lua
-constructor. It stores a single root GameObject and its descendants, including
-components, script attachments and references inside that subtree.
+A `.prefab` asset stores a reusable object hierarchy, native component settings
+and AngelScript attachment paths. It is an asset format, not a script constructor.
 
 ## Create and instantiate
 
@@ -11,7 +10,7 @@ components, script attachments and references inside that subtree.
    uniquely named `.prefab` file in the current folder and links the original
    object to it. Linked roots and their descendants are blue in Hierarchy.
 3. Drag a prefab asset onto Scene, or right-click it and choose **Instantiate in
-   level**. You can also call `spawn` from a script.
+   level**.
 
 Asset/mesh references remain project-relative. References to objects outside the
 saved subtree are cleared; a prefab does not capture the rest of the level.
@@ -39,37 +38,21 @@ preserved. There is no override/Apply/Revert UI. Saving a prefab file is an asse
 operation, not a reversible asset-file edit. Save the project/level normally to
 persist the refreshed active scene. Missing/broken prefab files report errors.
 
-## Scripting
+## AngelScript attachments
 
-```legacyscript
-function onStart()
-    local instance = spawn("Prefabs/Crate.prefab",
-                           {x=0, y=2, z=0}, {x=0, y=90, z=0})
-    destroy(instance, 5)
-end
-```
+Prefab cloning preserves each AngelScript component's `.as` path and enabled flag.
+Each active instance gets its own module and owner handle during Play. Runtime VM
+globals are not stored in prefab files. Attach scripts through Inspector before
+saving a prefab; see [AngelScript integration](scripting.md).
 
-`spawn(source, position, rotation)` accepts a project-relative prefab path or a
-live GameObject. Object sources copy the entire child tree without linking the
-copy to an asset. Position is world-space; rotation is Euler degrees or a
-quaternion. Named-coordinate tables and numeric vector tables are supported.
-The new root is returned. Prefab spawns retain the asset link for persistence.
-All clones count toward the 10,000-object scene limit.
-
-`destroy(object, delay)` destroys the subtree immediately when delay is omitted
-or zero, or after nonnegative playing seconds. Delayed destruction pauses with
-Play pause, but is not a wait inside the calling script. Scheduling again replaces
-the pending delay. Pending destruction is runtime-only and is not saved.
-
-See the [scripting reference](scripting-reference.md) for API signatures and the
-[project guide](projects.md) for level storage.
+There is no AngelScript prefab-spawn, object-clone or scheduled-destruction binding
+yet. Instantiate prefabs through the editor; native functionality does not imply
+an undocumented script API.
 
 ## Exported games
 
-All project `.prefab` files and their discoverable dependency trees are packaged
-as runtime-addressable roots, including prefabs selected via constructed script
-paths. Unrelated non-prefab assets still use dependency filtering; arbitrary
-constructed texture/audio paths require `Settings/ExportAssets.json` includes.
-Re-export with the updated editor to apply this behavior to a game package.
-Paths passed to `spawn` are relative to Assets and case-sensitive on Linux.
-Missing/invalid prefab errors now include the requested path in the player log.
+Project `.prefab` files remain export dependency roots, along with their discovered
+assets and referenced `.as` source files. Unrelated assets are filtered unless
+explicitly included through Settings/ExportAssets.json. Re-export with the updated
+editor/player to package changes. Paths are project-relative and case-sensitive
+on Linux. Missing or invalid prefab files report their requested path in logs.

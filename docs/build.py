@@ -14,14 +14,6 @@ from pygments import highlight
 from pygments.lexers import get_lexer_by_name
 from pygments.formatters import HtmlFormatter
 from pygments.util import ClassNotFound
-from pygments.lexers.scripting import LuaLexer
-from pygments.lexer import inherit
-from pygments.token import Comment
-
-
-class LegacyScriptLexer(LuaLexer):
-    tokens = {'root': [(r'(?m)^\s*(?:global|expose)\b[^\n]*', Comment.Preproc), inherit]}
-
 SOURCE = Path(__file__).resolve().parent
 REPO = SOURCE.parent
 
@@ -82,9 +74,9 @@ def build(output, revision='main'):
 
         def highlight_block(match):
             language = match.group(1)
-            alias = 'lua' if language in ('legacyscript', 'ls') else language
+            alias = 'cpp' if language in ('angelscript', 'as') else language
             try:
-                lexer = LegacyScriptLexer() if alias == 'lua' else get_lexer_by_name(alias)
+                lexer = get_lexer_by_name(alias)
             except ClassNotFound:
                 return match.group(0)
             code = html.unescape(match.group(2))
@@ -118,7 +110,7 @@ def build(output, revision='main'):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(entry['title'])} · LegacyEngine</title><link rel="stylesheet" href="style.css"></head>
 <body><a class="skip" href="#content">Skip to content</a><div class="layout">
-<aside><a class="brand" href="index.html">LegacyEngine</a><p class="subtitle">Engine &amp; LegacyScript manual</p><nav aria-label="Documentation">{nav}</nav></aside>
+<aside><a class="brand" href="index.html">LegacyEngine</a><p class="subtitle">Engine manual</p><nav aria-label="Documentation">{nav}</nav></aside>
 <main id="content">{toc}<article>{content}</article><div class="page-links">{''.join(neighbors)}</div>
 <footer class="footer">LegacyEngine · GPL-2.0-only · Revision {esc(revision)} · Offline documentation</footer></main></div></body></html>
 '''

@@ -12,19 +12,6 @@ These are manual checks, not automated tests. Build success alone does not verif
 - Stop must rewind; reset must restore original property values; only a natural nonlooping end fires finish.
 - Reset, change original properties, replay/reset again: the new pre-play values must restore.
 
-## Imported animated models
-- Reimport a rigged glTF/FBX with multiple animations and multiple materials.
-- Click the asset: check Model Preview lists every clip and shows the bind pose initially.
-- Check Play/Pause/Stop/Reset, scrubbing, duration, looping and clip switching.
-- Check skinning, normals and nonuniform bone scale against the source model.
-- Place via context menu; assign generated Animation_N.leanim clips on the root.
-- Play on start is opt-in; verify Lua playback and event callbacks as for property clips.
-- Duplicate the model and play different clips/times: instances must remain independent.
-- Save/reload the level; stop/start Play mode; switch projects and revisit previews.
-- Confirm old static models, node-instanced meshes and multiple mesh/material imports still render correctly.
-- Confirm Blend files and morph-animation models give explicit errors.
-- Check animated visuals/shadows in Scene and Game; colliders intentionally remain static.
-
 ## Platforms
 - Linux OpenGL editor and Windows MinGW-w64 builds/interactive runs need separate verification.
 
@@ -100,3 +87,9 @@ These are manual checks, not automated tests. Build success alone does not verif
   time zero/end, duration extension, cross-target/cross-clip copies, deleted source
   tracks, quaternion/boolean values, key limits and disabled Play-mode pasting.
   Confirm Ctrl+C/V in text fields still copies/pastes text instead of keyframes.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

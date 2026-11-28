@@ -117,121 +117,8 @@ struct EditorSettings {
                 << externalEditor << ' ' << filePicker;
         }
     }
-    bool openSublime(const std::filesystem::path& folder,
-                     const std::filesystem::path& script = {}) {
-        std::string executable = "subl";
-#ifdef _WIN32
-        for (const char* variable : {"ProgramFiles", "LOCALAPPDATA"}) {
-            if (const char* base = SDL_getenv(variable)) {
-                for (const char* suffix : {"Sublime Text/sublime_text.exe",
-                                           "Programs/Sublime Text/sublime_text.exe",
-                                           "Sublime Text 4/sublime_text.exe"}) {
-                    const auto candidate = std::filesystem::path(base) / suffix;
-                    if (std::filesystem::is_regular_file(candidate)) {
-                        executable = candidate.string();
-                        break;
-                    }
-                }
-                if (executable != "subl") {
-                    break;
-                }
-            }
-        }
-#elif defined(__APPLE__)
-        const std::filesystem::path bundled =
-            "/Applications/Sublime Text.app/Contents/SharedSupport/bin/subl";
-        if (std::filesystem::is_regular_file(bundled)) {
-            executable = bundled.string();
-        }
-#endif
-        const auto project = std::filesystem::absolute(folder).string();
-        const auto file =
-            script.empty() ? std::string{} : std::filesystem::absolute(script).string();
-        const char* args[]{executable.c_str(),
-                           "--add",
-                           project.c_str(),
-                           file.empty() ? nullptr : file.c_str(),
-                           nullptr};
-        if (auto* process = SDL_CreateProcess(args, false)) {
-            SDL_DestroyProcess(process);
-            error.clear();
-            return true;
-        }
-        error = "Cannot launch Sublime Text 4. Install the 'subl' command in PATH. " +
-                std::string(SDL_GetError());
-        return false;
-    }
-    bool openExternal(const std::filesystem::path& folder, bool isFile = false) {
-        std::error_code ec;
-        std::filesystem::create_directories(isFile ? folder.parent_path() : folder, ec);
-        if (ec) {
-            error = ec.message();
-            return false;
-        }
-        if (externalEditor == 1) {
-            return openSublime(isFile ? folder.parent_path() : folder,
-                               isFile ? folder : std::filesystem::path{});
-        }
-        // URI launch avoids shell interpolation and works with the VS Code URL handler.
-        auto raw = std::filesystem::absolute(folder).generic_string();
-        std::string encoded;
-        for (unsigned char c : raw) {
-            if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == ':') {
-                encoded += c;
-            } else {
-                char hex[4];
-                std::snprintf(hex, 4, "%%%02X", c);
-                encoded += hex;
-            }
-        }
-        if (!SDL_OpenURL(("vscode://file/" + encoded).c_str())) {
-            error = SDL_GetError();
-            return false;
-        }
-        error.clear();
-        return true;
-    }
-    bool openScript(const std::filesystem::path& project, const std::filesystem::path& script) {
-        if (externalEditor == 1) {
-            return openSublime(project, script);
-        }
-        const auto folder = std::filesystem::absolute(project).string();
-        const auto file = std::filesystem::absolute(script).string();
-        // Pass arguments directly: no shell quoting/interpolation, one VS Code
-        // request opens the project workspace and selects the script within it.
-        std::string executable = "code";
-#ifdef _WIN32
-        // Windows' code.cmd cannot be launched with CreateProcess directly.
-        // Use the real GUI executable, not cmd.exe or interpolated shell text.
-        if (const char* local = SDL_getenv("LOCALAPPDATA")) {
-            const auto candidate =
-                std::filesystem::path(local) / "Programs/Microsoft VS Code/Code.exe";
-            if (std::filesystem::is_regular_file(candidate)) {
-                executable = candidate.string();
-            }
-        }
-        if (executable == "code") {
-            if (const char* programs = SDL_getenv("ProgramFiles")) {
-                const auto candidate =
-                    std::filesystem::path(programs) / "Microsoft VS Code/Code.exe";
-                if (std::filesystem::is_regular_file(candidate)) {
-                    executable = candidate.string();
-                }
-            }
-        }
-#endif
-        const char* args[]{
-            executable.c_str(), "--reuse-window", folder.c_str(), "--goto", file.c_str(), nullptr};
-        if (auto* process = SDL_CreateProcess(args, false)) {
-            SDL_DestroyProcess(process);
-            error.clear();
-            return true;
-        }
-        error = "Cannot launch VS Code. Install the 'code' command in PATH. " +
-                std::string(SDL_GetError());
-        return false;
-    }
-    void draw(const std::filesystem::path& folder) {
+
+    void draw(const std::filesystem::path&) {
         if (!visible) {
             return;
         }
@@ -274,25 +161,6 @@ struct EditorSettings {
             if (changed && next.valid()) {
                 grid = next;
                 save();
-            }
-            ImGui::SeparatorText("Editor");
-            int choice = external ? externalEditor + 1 : 0;
-            ImGui::SetNextItemWidth(-120);
-            if (EditorValues::Combo(
-                    "Code editor", &choice, "Internal\0VS Code\0Sublime Text 4\0")) {
-                external = choice != 0;
-                if (external) {
-                    externalEditor = choice - 1;
-                }
-                save();
-                if (external) {
-                    openExternal(folder);
-                }
-            }
-            ImGui::TextWrapped(
-                "External mode opens scripts in the selected editor. Install 'code' or 'subl' in PATH; standard Windows installations are also detected. Sublime language support is in extensions/sublime-legacyscript.");
-            if (external && ImGui::Button("Open project in external editor")) {
-                openExternal(folder);
             }
             if (!error.empty()) {
                 ImGui::TextWrapped("%s", error.c_str());

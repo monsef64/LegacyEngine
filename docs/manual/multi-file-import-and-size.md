@@ -27,14 +27,8 @@ The queue captures the destination folder and asset root when each path is
 received, not when its background job starts. Closing the engine waits for its
 active async worker as before; pending in-memory requests are not persisted.
 
-## Size / feature preservation
+## Current scripting scope
 
-- Build Release with `LEGACY_SMALL_RELEASE=ON`, `BUILD_TESTING=OFF` on MinGW-w64.
-  Package using the workflow commands and compare executable/install/archive
-  sizes separately against a build with `LEGACY_SMALL_RELEASE=OFF`.
-- Launch the packaged copy (not just the build copy). Check models/animated glTF,
-  Lua/LegacyScript, physics, audio, particles, terrain, light baking, shadows,
-  editor icons/fonts, ImGui pickers and save/load of old projects and meshes.
-- Verify shaders, particle assets, runtime DLLs, docs and license files remain
-  bundled. Debug build symbols must remain available; packaging must not modify
-  the build-directory executable.
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

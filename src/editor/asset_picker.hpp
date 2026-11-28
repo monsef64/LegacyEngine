@@ -1,7 +1,7 @@
 #pragma once
 #include "editor/asset_icons.hpp"
 #include "editor/asset_preview_ui.hpp"
-#include "editor/script_explorer.hpp"
+
 #include "editor/value_context.hpp"
 #include "models/model_asset.hpp"
 #include <cfloat>

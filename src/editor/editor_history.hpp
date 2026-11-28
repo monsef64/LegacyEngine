@@ -38,21 +38,7 @@ inline std::string sceneSignature(World& world) {
             write(*c);
         }
     };
-    auto fields = [&](const std::vector<ScriptField>& entries) {
-        scalar(entries.size());
-        for (const auto& f : entries) {
-            scalar(f.name.size());
-            result += f.name;
-            scalar(f.type.size());
-            result += f.type;
-            scalar(f.text.size());
-            result += f.text;
-            scalar(f.number);
-            scalar(f.boolean);
-            scalar(f.entity.index);
-            scalar(f.entity.generation);
-        }
-    };
+
     for (Entity e : world.entities()) {
         component(e, ParticleSystem{}, [&](const ParticleSystem& p) {
             scalar(p.loop);
@@ -98,6 +84,11 @@ inline std::string sceneSignature(World& world) {
             scalar(p.texture.size());
             result += p.texture;
         });
+        component(e, AngelScript{}, [&](const AngelScript& script) {
+            scalar(script.enabled);
+            scalar(script.path.size());
+            result += script.path;
+        });
         component(e, ObjectActivity{}, [&](const ObjectActivity& a) { scalar(a.enabled); });
         component(e, PrefabInstance{}, [&](const PrefabInstance& p) {
             scalar(p.asset.size());
@@ -109,19 +100,7 @@ inline std::string sceneSignature(World& world) {
             scalar(n.value.size());
             result += n.value;
         });
-        component(e, LuaScript{}, [&](const LuaScript& script) {
-            scalar(script.path.size());
-            result += script.path;
-            scalar(script.enabled);
-            fields(script.fields);
-            scalar(script.additional.size());
-            for (const auto& entry : script.additional) {
-                scalar(entry.path.size());
-                result += entry.path;
-                scalar(entry.enabled);
-                fields(entry.fields);
-            }
-        });
+
         component(e, Recoil{}, [&](const Recoil& c) { result += Recoils::settings(c).dump(); });
         component(e, Decal{}, [&](const Decal& d) { result += Decals::settings(d).dump(); });
         component(

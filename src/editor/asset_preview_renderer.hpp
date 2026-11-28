@@ -458,8 +458,8 @@ class AssetPreviewRenderer {
             return;
         }
         const auto extension = AssetManager::extension(path);
-        if (AssetManager::script(path) || extension == ".txt" || extension == ".md" ||
-            extension == ".json") {
+        if ((extension == ".as" || extension == ".lua" || extension == ".ls") ||
+            extension == ".txt" || extension == ".md" || extension == ".json") {
             std::ifstream file(assets.resolve(path), std::ios::binary);
             if (!file) {
                 throw std::runtime_error("Cannot read preview");

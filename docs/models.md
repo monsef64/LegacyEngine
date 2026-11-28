@@ -73,7 +73,7 @@ cached and refreshed after in-editor import-setting changes. External geometry
 edits require reimport/project reload. Assets and references travel with Save As,
 levels and prefabs; scene formats JSON 14 / legacy text 19 persist mesh sources and detail (old convex settings migrate).
 
-See [scripting](scripting.md#mesh-colliders) for `shape = "Mesh"` and
+See [scripting](scripting.md) for `shape = "Mesh"` and
 static triangle-mesh sources. The **Mesh detail** slider (2–15, default 8)
 clusters vertices at lower values; 15 preserves original triangles. Simplification
 can remove small details. Rendered geometry is unchanged.
@@ -85,7 +85,6 @@ of import scale. Hover previews appear after 1.5 seconds.
 Assimp's bundled notice is in `data/license/assimp.txt`. Model files themselves
 remain subject to their creators' licenses.
 
-
 ### GoldSrc sequence compatibility
 
 GoldSrc animation durations are derived from frame-key times and sequence FPS,
@@ -95,7 +94,6 @@ the existing total-key and packed-size budgets. Missing companion-file/import
 errors identify the source model and explain the main-model/companion layout.
 Actual model-specific failures still require the import error and source files to
 diagnose; an MDL extension alone does not identify a compatible GoldSrc file.
-
 
 ### GoldSrc companion-file imports
 

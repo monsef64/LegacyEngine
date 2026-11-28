@@ -99,7 +99,6 @@ vertical walls and caves require separate meshes.
 Linux compilation does not validate GLSL, Windows/MinGW execution or these visual
 and physics checks. Existing manual performance/particle guides remain applicable.
 
-
 ## Built-in brush shape grid
 
 Terrain tools includes 15 procedurally generated brush masks with grayscale
@@ -127,3 +126,9 @@ Manual checks (no automated tests added/run):
 - Undo/redo one stroke with each tool and verify collision updates on release.
   Brush selection is an editor session setting; authored heights/paint are saved
   in the terrain asset as before.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

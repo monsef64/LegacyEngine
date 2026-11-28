@@ -1,5 +1,3 @@
-# Manual verification: animation, exposed fields and Inspector API changes
-
 No automated tests were added or run. Verify desktop OpenGL behavior on Linux and
 Windows MinGW-w64. Compilation is not a high-poly performance benchmark.
 
@@ -18,18 +16,6 @@ Windows MinGW-w64. Compilation is not a high-poly performance benchmark.
   errors, zero-duration fades, pause/resume, and property-track clips still work.
 - Switch projects/levels while workers run, delete an animated owner, edit/reimport
   model assets, and Stop editor Play. No stale results or runtime edits should leak.
-
-## expose declarations and prefab assets
-
-- Use expose int score=10, expose float speed = 4.5, expose bool ready = true,
-  expose string title = "Player", expose Prefab enemy = "Prefabs/Enemy.prefab",
-  and expose AnimationClip walk = "Animations/Walk.leanim". Integers must reach Lua
-  as integers. Check highlighting, completion and diagnostics in engine/VS Code.
-- Declarations inside quoted strings/block comments or mid-line must not become
-  fields. Global declarations must continue loading with saved values.
-- Drop/select a prefab into its exposed asset field and spawn it. Scene-object
-  reference fields remain scene references. Save/reload and duplicate scripts;
-  defaults/overrides, undo and Play/Stop rollback must remain correct.
 
 ## Inspector, shadows and skyboxes
 
@@ -60,3 +46,9 @@ Windows MinGW-w64. Compilation is not a high-poly performance benchmark.
   string lengths without crashing. Random strings are alphanumeric, not a crypto API.
 - Export and run a clean player with exposed prefab/clip assets; the dependency
   collector must still include them and persistent writes must survive scene rollback.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

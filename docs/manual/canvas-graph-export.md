@@ -23,3 +23,9 @@ No automated tests were added or run for this change.
   truncated, authenticated-but-oversized frames must fail without oversized allocation.
 - Compare project load duration on the same representative scene before/after;
   loading avoids JSON dump/reparse and redundant component-pool deep copies.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

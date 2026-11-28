@@ -58,7 +58,6 @@ cmake -DPLAYER=/path/to/LegacyPlayer -P cmake/player_template.cmake
 Do not strip or modify an already exported executable: its package key/footer is
 part of the export. See the [manual checklist](../docs/manual/export-scripts-previews.md).
 
-
 Export folders must be outside the source Assets tree; `Project/Builds/Game` is a
 suitable destination. A different Windows drive is also supported. Existing output
 is never overwritten. Current player templates are required for adjustable chunks;
@@ -77,13 +76,12 @@ cause renderer initialization errors; inspect the player log for the failing sta
 
 ## Scene, level and prefab dependencies are packaged
 
-Exports collect a dependency closure from the exported scene and every level in
-`Assets/Levels/levels.json`. Every project `.prefab` is also an export root, so
-runtime `spawn("Prefabs/" .. name .. ".prefab", position, rotation)` works even
-without a literal full prefab path in a scene or script. Each prefab's models,
-materials, child assets, scripts and their discoverable dependencies are included
-recursively. This can increase package size when a project keeps unused prefabs;
-move development-only prefab files outside Assets if they must not ship.
+Exports collect a dependency closure from the scene and every registered level.
+Every project `.prefab` is also a dependency root, including its component-referenced
+`.as` scripts and discovered native assets. Keeping unused prefabs can increase
+package size; move development-only prefabs outside Assets when they must not ship.
+This packaging behavior does not imply an AngelScript spawn binding.
+
 Referenced materials, model containers, animations, prefabs, terrain layers,
 foliage, images, audio, lightmaps and script dependencies are followed recursively.
 Other unreferenced files and unregistered, unreferenced levels are left out. Packed model
@@ -91,11 +89,9 @@ members travel with their model container; exports do not rewrite those containe
 or remove individual embedded members. Engine runtime resources and project
 Settings are retained separately from this Assets filtering.
 
-Literal paths in included scripts and UI are detected, including relative UI/CSS
-paths. Apart from the prefab roots above, an exporter cannot infer an arbitrary
-asset path constructed at runtime, such as
-`"Textures/" .. name .. ".png"`. Declare these dependencies explicitly in
-`Settings/ExportAssets.json` before exporting:
+Referenced `.as` sources ship with the package and compile in the standalone
+player. Explicitly declare additional assets that are not discoverable from native
+scene/component references in `Settings/ExportAssets.json`:
 
 ```json
 {
@@ -165,11 +161,6 @@ simulating while the console is visible, but gameplay input is suppressed and
 the cursor is released. It shows SDL/engine and script log output, with Clear
 and Auto-scroll controls. Log retention is bounded to 512 messages, each capped
 at 8192 bytes; this is not a persistent log file or a crash reporter.
-
-The console cannot execute Lua or commands and does not restore the removed
-`GUI` scripting namespace or `onGUI` callback. Exports with Debug Mode disabled,
-and old packages without the flag, cannot open it. Build normal releases with
-Debug Mode off so internal script/log messages are not exposed through this UI.
 
 Prefab packaging changes only affect **new exports made with the updated editor**.
 Rebuild/install the player template with the editor, then export to a fresh output

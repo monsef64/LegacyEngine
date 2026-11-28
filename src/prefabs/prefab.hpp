@@ -100,19 +100,6 @@ inline Entity clone(World& source, Entity root, World& destination, Entity exist
             a->pendingEvents.clear();
             a->eventSequence = {};
         }
-        if (auto* scripts = destination.tryGet<LuaScript>(target)) {
-            auto fields = [&](auto& fs) {
-                for (auto& f : fs) {
-                    if (f.entity != Entity{}) {
-                        f.entity = remap(f.entity);
-                    }
-                }
-            };
-            fields(scripts->fields);
-            for (auto& extra : scripts->additional) {
-                fields(extra.fields);
-            }
-        }
     }
     return remap(root);
 }

@@ -87,3 +87,9 @@ of the Scene camera.
 - Open an existing `.lemesh` scene and confirm models, animations and colliders work.
 - Open a project with nested parents and verify entity children remain collapsed.
 - Check Snap/Scroll zoom at wide and narrow Scene widths and browser Grid/60 defaults.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

@@ -102,36 +102,16 @@ struct RigidBody {
     Vec3 force, impulse;
 };
 
-// Primary LegacyScript and additional attachments, all relative to project assets.
-struct ScriptField {
-    std::string name, type, text;
-    float number = 0;
-    bool boolean = false;
-    Entity entity{};
+// AngelScript source asset. Runtime VM state is never serialized.
+struct AngelScript {
+    std::string path;
+    bool enabled = true;
 };
+
 struct EditorComponentPayload {
     Entity entity;
     int type;
 };
-struct ScriptAttachment {
-    std::string path;
-    bool enabled = true;
-    std::vector<ScriptField> fields;
-};
-struct LuaScript {
-    std::string path;
-    bool enabled = true;
-    std::vector<ScriptAttachment> additional;
-    std::vector<ScriptField> fields;
-};
-inline std::vector<ScriptAttachment> scriptAttachments(const LuaScript& scripts) {
-    std::vector<ScriptAttachment> result;
-    if (!scripts.path.empty()) {
-        result.push_back({scripts.path, scripts.enabled, scripts.fields});
-    }
-    result.insert(result.end(), scripts.additional.begin(), scripts.additional.end());
-    return result;
-}
 
 // Cameras look along local -Z; rotation lives in the GameObject Transform.
 struct Camera {

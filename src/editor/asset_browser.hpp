@@ -8,7 +8,7 @@
 #include "editor/editor_history.hpp"
 #include "editor/editor_layout.hpp"
 #include "editor/editor_settings.hpp"
-#include "editor/script_editor.hpp"
+
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
 #include "platform/open_location.hpp"
@@ -66,7 +66,7 @@ class AssetBrowser {
     Entity prefabCreation;
     std::string editPrefabRequest, spawnPrefabRequest, editCubemapRequest, spawnModelRequest,
         editAnimationRequest, editAnimatorRequest, previewModelRequest;
-    std::string selected, openedScript, currentFolder;
+    std::string selected, currentFolder;
     std::pair<std::string, std::string> movedAsset;
     EditorSettings settings;
     std::filesystem::path projectFolder;
@@ -236,9 +236,7 @@ class AssetBrowser {
             }
             return false;
         };
-        if (!directory && AssetManager::script(selected)) {
-            assets.validateScriptName(relative, selected);
-        }
+
         std::filesystem::rename(assets.resolve(selected), assets.resolve(relative));
         world.each<MeshRenderer>([&](Entity, MeshRenderer& mesh) {
             remap(mesh.model);
@@ -289,25 +287,8 @@ class AssetBrowser {
             remap(a.clip);
             remap(a.model);
         });
-        world.each<LuaScript>([&](Entity, LuaScript& s) {
-            remap(s.path);
-            for (auto& entry : s.additional) {
-                remap(entry.path);
-            }
-        });
-        world.each<LuaScript>([&](Entity, LuaScript& scripts) {
-            auto rename = [&](std::vector<ScriptField>& fields) {
-                for (auto& field : fields) {
-                    if (exportAssetType(field.type)) {
-                        remap(field.text);
-                    }
-                }
-            };
-            rename(scripts.fields);
-            for (auto& extra : scripts.additional) {
-                rename(extra.fields);
-            }
-        });
+
+        world.each<AngelScript>([&](Entity, AngelScript& script) { remap(script.path); });
         world.each<Animator>([&](Entity, Animator& a) { remap(a.controller); });
         world.each<PrefabInstance>([&](Entity, PrefabInstance& link) { remap(link.asset); });
         world.each<MeshRenderer>([&](Entity, MeshRenderer& r) {
@@ -438,7 +419,6 @@ class AssetBrowser {
                 remap(*path);
             }
         });
-        remap(openedScript);
         remap(currentFolder);
         preview.stop();
         thumbnails.clear();
@@ -571,7 +551,6 @@ class AssetBrowser {
         listingUntil_ = selectionCheckAt_ = 0;
         currentFolder.clear();
         selected.clear();
-        openedScript.clear();
     }
     // Main-thread, CPU-only maintenance; safe without an ImGui frame or GPU work.
     void pollImports() {
@@ -591,7 +570,6 @@ class AssetBrowser {
     void draw(SDL_Window* window,
               World& world,
               Entity selectedObject,
-              ScriptEditor& scripts,
               bool editable,
               EditorHistory* history = nullptr) {
         if (auto chosen = extractPicker_.poll()) {
@@ -719,29 +697,14 @@ class AssetBrowser {
                     "Import folders into the current Assets folder, preserving nested files and empty folders. You can also drop a folder from Explorer.");
             }
             ImGui::SameLine();
-            if (ImGui::Button("\xef\x87\x89##NewScript", ImVec2(32, 26))) {
-                createFile(".lua");
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("New LegacyScript");
-            }
-            ImGui::SameLine();
+
             if (ImGui::Button("\xef\x99\x9e##NewFolder", ImVec2(32, 26))) {
                 createFolder();
             }
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("New Folder");
             }
-            if (!openedScript.empty()) {
-                ImGui::TextWrapped("Editing asset: %s", openedScript.c_str());
-                if (ImGui::Button("Save script asset")) {
-                    try {
-                        assets.writeScript(openedScript, scripts.source());
-                    } catch (const std::exception& e) {
-                        assets.error = e.what();
-                    }
-                }
-            }
+
             ImGui::EndDisabled();
             if (!assets.error.empty() || !preview.error.empty()) {
                 transientError_ = assets.error.empty() ? preview.error : assets.error;
@@ -963,13 +926,17 @@ class AssetBrowser {
                         if (tooltipHovered && ImGui::GetTime() - hoveredPreviewSince_ >= 1.5 &&
                             ImGui::BeginTooltip()) {
                             ImGui::TextUnformatted(fullName.c_str());
-                            const std::string type = folderItem                   ? "Folder"
-                                                     : modelAsset(file)           ? "3D Model"
-                                                     : materialAsset(file)        ? "Material"
-                                                     : textureAsset(file)         ? "Texture"
-                                                     : AssetManager::script(file) ? "LegacyScript"
-                                                     : cubemapAsset(file)         ? "Cubemap"
-                                                     : audioAsset(file)           ? "Audio"
+                            const std::string type = folderItem            ? "Folder"
+                                                     : modelAsset(file)    ? "3D Model"
+                                                     : materialAsset(file) ? "Material"
+                                                     : textureAsset(file)  ? "Texture"
+                                                     : AssetManager::extension(file) == ".as"
+                                                         ? "AngelScript"
+                                                     : (AssetManager::extension(file) == ".lua" ||
+                                                        AssetManager::extension(file) == ".ls")
+                                                         ? "Text"
+                                                     : cubemapAsset(file) ? "Cubemap"
+                                                     : audioAsset(file)   ? "Audio"
                                                      : AssetManager::extension(file) == ".prefab"
                                                          ? "Prefab"
                                                          : AssetManager::extension(file);
@@ -1056,25 +1023,6 @@ class AssetBrowser {
                                 currentFolder = file;
                                 selected.clear();
                             }
-                            if (!folderItem && AssetManager::script(file) &&
-                                ImGui::IsMouseDoubleClicked(0)) {
-                                try {
-                                    if (settings.external) {
-                                        if (!settings.openScript(projectFolder,
-                                                                 assets.resolve(file))) {
-                                            assets.error = settings.error;
-                                        }
-                                    } else {
-                                        scripts.saveFile(assets);
-                                        scripts.setSource(assets.readScript(file));
-                                        openedScript = file;
-                                        panelOpen[3] = true;
-                                        ImGui::SetWindowFocus("Script Editor");
-                                    }
-                                } catch (const std::exception& e) {
-                                    assets.error = e.what();
-                                }
-                            }
                         }
                         if (!folderItem && modelAsset(file) &&
                             ImGui::BeginPopupContextItem("Model actions")) {
@@ -1150,13 +1098,13 @@ class AssetBrowser {
                                 ImGui::IsMouseDoubleClicked(0)) {
                                 editAnimatorRequest = file;
                             }
-                            if (!folderItem &&
-                                ImGui::MenuItem("Attach LegacyScript to selected object",
+
+                            if (!folderItem && AssetManager::extension(file) == ".as" &&
+                                ImGui::MenuItem("Attach AngelScript to selected object",
                                                 nullptr,
                                                 false,
-                                                world.alive(selectedObject) &&
-                                                    AssetManager::script(file))) {
-                                attachScriptAsset(world, selectedObject, file);
+                                                editable && world.alive(selectedObject))) {
+                                world.add(selectedObject, AngelScript{file, true});
                             }
                             if (ImGui::MenuItem("Copy", "Ctrl+C")) {
                                 copySelected(false);
@@ -1281,8 +1229,8 @@ class AssetBrowser {
                             }
                         }
 
-                        if (ImGui::MenuItem("LegacyScript (.lua)")) {
-                            createFile(".lua");
+                        if (ImGui::MenuItem("AngelScript (.as)")) {
+                            createFile(".as");
                         }
                         if (ImGui::MenuItem("Text file (.txt)")) {
                             createFile(".txt");
@@ -1434,14 +1382,7 @@ class AssetBrowser {
                                 }
                                 ++modelAssetRevision;
                             })) {
-                            if (openedScript == selected ||
-                                (openedScript.size() > selected.size() &&
-                                 openedScript.compare(0, selected.size(), selected) == 0 &&
-                                 openedScript[selected.size()] == '/')) {
-                                openedScript.clear();
-                                scripts.setSource("");
-                                scripts.setAssetContext("", {});
-                            }
+
                             selected.clear();
                             preview.stop();
                             thumbnails.clear();
@@ -1482,11 +1423,7 @@ class AssetBrowser {
                                 return path == permanentDelete_ ||
                                        path.rfind(permanentDelete_ + "/", 0) == 0;
                             };
-                            if (inside(openedScript)) {
-                                openedScript.clear();
-                                scripts.setSource("");
-                                scripts.setAssetContext("", {});
-                            }
+
                             if (inside(currentFolder)) {
                                 currentFolder = std::filesystem::path(permanentDelete_)
                                                     .parent_path()
@@ -1617,43 +1554,36 @@ class AssetBrowser {
     }
     void createFile(const std::string& extension) {
         try {
-            const std::string base = extension == ".lua" ? "NewScript" : "NewText";
             const auto prefix = std::filesystem::path(currentFolder);
-            std::string name = (prefix / (base + extension)).generic_string();
+            auto name = (prefix / ((extension == ".as" ? "NewScript" : "NewText") + extension))
+                            .generic_string();
             int n = 2;
-            auto unavailable = [&] {
-                if (std::filesystem::exists(assets.resolve(name))) {
-                    return true;
-                }
-                if (extension == ".lua") {
-                    try {
-                        assets.validateScriptName(name);
-                    } catch (const std::runtime_error& error) {
-                        if (std::string(error.what())
-                                .rfind("Script component name already exists", 0) != 0) {
-                            throw;
-                        }
-                        return true;
-                    }
-                }
-                return false;
-            };
-            while (unavailable()) {
+            while (std::filesystem::exists(assets.resolve(name))) {
                 if (n > 10000) {
-                    throw std::runtime_error(
-                        "Cannot allocate a unique script name; check asset permissions and duplicate names");
+                    throw std::runtime_error("Cannot allocate a unique text asset name");
                 }
-                name = (prefix / (base + " (" + std::to_string(n++) + ")" + extension))
+                name = (prefix / (std::string(extension == ".as" ? "NewScript (" : "NewText (") +
+                                  std::to_string(n++) + ")" + extension))
                            .generic_string();
             }
-            if (extension == ".lua") {
-                assets.writeScript(name, "");
-            } else {
-                std::filesystem::create_directories(assets.root);
-                std::ofstream out(assets.resolve(name));
-                if (!out) {
-                    throw std::runtime_error("Cannot create text asset");
-                }
+            std::filesystem::create_directories(assets.resolve(name).parent_path());
+            std::ofstream out(assets.resolve(name));
+            if (!out) {
+                throw std::runtime_error("Cannot create text asset");
+            }
+            if (extension == ".as") {
+                out << R"as(float speed = 90.0f;
+
+void Awake() { print("AngelScript awake: " + self.getName()); }
+
+void Start() { print("AngelScript started"); }
+
+void Update(float dt) { self.rotate(0, speed * dt, 0); }
+)as";
+            }
+            out.close();
+            if (!out) {
+                throw std::runtime_error("Cannot save text asset");
             }
             selected = name;
             listingUntil_ = 0;
@@ -1661,6 +1591,7 @@ class AssetBrowser {
             assets.error = e.what();
         }
     }
+
     char rename_[256]{};
     float gridSpacing_ = 0, iconSize_ = 60;
     std::string permanentDelete_;

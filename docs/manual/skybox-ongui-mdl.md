@@ -25,3 +25,9 @@ No automated tests were added or run.
   user-reported file remains unverified without its error and source files.
 - Repeat on Windows MinGW-w64/OpenGL. Linux compilation does not validate driver
   behavior, Windows filename handling or the user's particular model pack.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

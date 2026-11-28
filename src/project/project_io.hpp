@@ -1,5 +1,6 @@
 #pragma once
 #include "animation/animator_controller.hpp"
+#include "assets/assets.hpp"
 #include "core/hierarchy.hpp"
 #include "effects/camera_effects_io.hpp"
 #include "effects/laser_io.hpp"
@@ -8,7 +9,7 @@
 #include "project/project_json.hpp"
 #include "scene/camera.hpp"
 #include "scene/scene_camera.hpp"
-#include "scripting/script_exports.hpp"
+
 #include "terrain/terrain_io.hpp"
 #include <array>
 #include <chrono>
@@ -75,36 +76,21 @@ inline std::string encodeLegacy(World& world,
     };
     std::ostringstream out;
     out << std::setprecision(9) << "LegacyEngineProject 39\n";
-    out << std::quoted(std::string(source)) << '\n'
-        << std::quoted(std::string(assetDirectory)) << '\n';
+    out << std::quoted(std::string{}) << '\n' << std::quoted(std::string(assetDirectory)) << '\n';
     writeVec(out, camera.target);
     out << camera.yaw << ' ' << camera.pitch << ' ' << camera.distance << ' ' << camera.fieldOfView
         << '\n';
     out << entities.size() << '\n';
-    auto writeFields = [&](const std::vector<ScriptField>& fields) {
-        require(fields.size() <= 64);
-        out << fields.size() << ' ';
-        for (const auto& field : fields) {
-            require(exportName(field.name) && exportType(field.type) && field.text.size() <= 4096 &&
-                    std::isfinite(field.number) && std::abs(field.number) <= 1e6f);
-            if (exportAssetType(field.type)) {
-                require(exportAssetPath(field.text));
-            }
-            out << std::quoted(field.name) << ' ' << std::quoted(field.type) << ' '
-                << std::quoted(field.text) << ' ' << field.number << ' ' << field.boolean << ' '
-                << entityIndex(field.entity) << ' ';
-        }
-    };
+
     for (Entity e : entities) {
         std::uint64_t mask =
             (world.has<ObjectName>(e) ? 1 : 0) | (world.has<Transform>(e) ? 2 : 0) |
             (world.has<MeshRenderer>(e) ? 4 : 0) | (world.has<Collider>(e) ? 8 : 0) |
-            (world.has<RigidBody>(e) ? 16 : 0) | (world.has<LuaScript>(e) ? 32 : 0) |
-            (world.has<Camera>(e) ? 64 : 0) | (world.has<AudioSource>(e) ? 128 : 0) |
-            (world.has<AudioListener>(e) ? 256 : 0) | (world.has<DirectionalLight>(e) ? 512 : 0) |
-            (world.has<PointLight>(e) ? 1024 : 0) | (world.has<SpotLight>(e) ? 2048 : 0) |
-            (world.has<Skybox>(e) ? 4096 : 0) | (world.has<ObjectActivity>(e) ? 8192 : 0) |
-            (world.has<PrefabInstance>(e) ? 16384 : 0) |
+            (world.has<RigidBody>(e) ? 16 : 0) | 0 | (world.has<Camera>(e) ? 64 : 0) |
+            (world.has<AudioSource>(e) ? 128 : 0) | (world.has<AudioListener>(e) ? 256 : 0) |
+            (world.has<DirectionalLight>(e) ? 512 : 0) | (world.has<PointLight>(e) ? 1024 : 0) |
+            (world.has<SpotLight>(e) ? 2048 : 0) | (world.has<Skybox>(e) ? 4096 : 0) |
+            (world.has<ObjectActivity>(e) ? 8192 : 0) | (world.has<PrefabInstance>(e) ? 16384 : 0) |
             (world.has<CharacterController>(e) ? 32768 : 0) |
             (world.has<FPSCamera>(e) ? 65536 : 0) | (world.has<ObjectLayer>(e) ? 131072 : 0) |
             (world.has<InspectorOrder>(e) ? 262144 : 0) | (world.has<Raycast>(e) ? 524288 : 0) |
@@ -186,18 +172,7 @@ inline std::string encodeLegacy(World& world,
             out << b->drag << ' ' << b->angularDrag << ' ' << b->isKinematic << ' '
                 << b->floatOnRivers << ' ';
         }
-        if (auto* script = world.tryGet<LuaScript>(e)) {
-            require(script->additional.size() <= 63);
-            out << std::quoted(script->path) << ' ' << script->enabled << ' '
-                << script->additional.size() << ' ';
-            for (const auto& entry : script->additional) {
-                out << std::quoted(entry.path) << ' ' << entry.enabled << ' ';
-            }
-            writeFields(script->fields);
-            for (const auto& entry : script->additional) {
-                writeFields(entry.fields);
-            }
-        }
+
         if (auto* c = world.tryGet<Camera>(e)) {
             require(validCamera(*c));
             int target = -1;
@@ -392,6 +367,7 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
     require(magic == "LegacyEngineProject" && (version >= 1 && version <= 39));
     in >> std::quoted(result.source);
     require(result.source.size() <= maxScript && result.source.find('\0') == std::string::npos);
+    result.source.clear();
     if (version >= 4) {
         in >> std::quoted(result.assetDirectory);
         require(result.assetDirectory.size() <= 4096 &&
@@ -413,33 +389,19 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
     require(bool(in) && count >= 0 && count <= static_cast<int>(maxObjects));
     std::vector<Entity> entities;
     std::vector<int> parents, cameraTargets;
-    auto readFields = [&](std::vector<ScriptField>& fields) {
+    auto readFields = [&] {
         int size = -1;
         in >> size;
         require(size >= 0 && size <= 64);
         for (int i = 0; i < size; ++i) {
-            ScriptField field;
+            std::string name, type, text;
+            bool boolean = false;
             int target = -1;
-            in >> std::quoted(field.name) >> std::quoted(field.type) >> std::quoted(field.text);
-            field.number = number(in);
-            in >> field.boolean >> target;
-            if (field.type == "GUI" || field.type == "UI" || field.type == "Canvas") {
-                continue;
-            }
-            require(exportName(field.name) &&
-                    (exportType(field.type) || field.type == "Animator") &&
-                    field.text.size() <= 4096 && field.text.find('\0') == std::string::npos &&
+            in >> std::quoted(name) >> std::quoted(type) >> std::quoted(text);
+            number(in);
+            in >> boolean >> target;
+            require(bool(in) && name.size() <= 4096 && type.size() <= 4096 && text.size() <= 4096 &&
                     target >= -1 && target < count);
-            if (exportAssetType(field.type)) {
-                require(!std::filesystem::path(field.text).is_absolute());
-                for (const auto& part : std::filesystem::path(field.text)) {
-                    require(part != "..");
-                }
-            }
-            if (target >= 0) {
-                field.entity = {static_cast<std::uint32_t>(target), 0};
-            }
-            fields.push_back(field);
         }
     };
     for (int i = 0; i < count; ++i) {
@@ -576,37 +538,30 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
             result.world.add(e, b);
         }
         if (mask & 32) {
-            LuaScript script;
-            in >> std::quoted(script.path) >> script.enabled;
-            require(script.path.size() <= 4096 && script.path.find('\0') == std::string::npos &&
-                    !std::filesystem::path(script.path).is_absolute());
-            for (const auto& part : std::filesystem::path(script.path)) {
-                require(part != "..");
-            }
+            // Consume retired script data so old project/level/prefab files stay readable.
+            auto readPath = [&] {
+                std::string path;
+                bool enabled = false;
+                in >> std::quoted(path) >> enabled;
+                require(bool(in) && path.size() <= 4096);
+            };
+            readPath();
+            int extras = 0;
             if (version >= 5) {
-                int extras = 0;
                 in >> extras;
-                require(extras >= 0 && extras <= 63);
+                require(bool(in) && extras >= 0 && extras <= 63);
                 for (int j = 0; j < extras; ++j) {
-                    ScriptAttachment entry;
-                    in >> std::quoted(entry.path) >> entry.enabled;
-                    require(entry.path.size() <= 4096 &&
-                            entry.path.find('\0') == std::string::npos &&
-                            !std::filesystem::path(entry.path).is_absolute());
-                    for (const auto& part : std::filesystem::path(entry.path)) {
-                        require(part != "..");
-                    }
-                    script.additional.push_back(entry);
+                    readPath();
                 }
             }
             if (version >= 8) {
-                readFields(script.fields);
-                for (auto& entry : script.additional) {
-                    readFields(entry.fields);
+                readFields();
+                for (int j = 0; j < extras; ++j) {
+                    readFields();
                 }
             }
-            result.world.add(e, script);
         }
+
         if (mask & 64) {
             require((mask & 2) != 0);
             Camera c;
@@ -948,19 +903,7 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
             b.source = entities[b.source.index];
         }
     });
-    result.world.each<LuaScript>([&](Entity, LuaScript& scripts) {
-        auto remap = [&](std::vector<ScriptField>& fields) {
-            for (auto& field : fields) {
-                if (field.entity != Entity{}) {
-                    field.entity = entities[field.entity.index];
-                }
-            }
-        };
-        remap(scripts.fields);
-        for (auto& entry : scripts.additional) {
-            remap(entry.fields);
-        }
-    });
+
     for (int i = 0; i < count; ++i) {
         if (cameraTargets[i] >= 0) {
             require(result.world.has<Transform>(entities[cameraTargets[i]]));
@@ -987,8 +930,19 @@ inline std::string encode(World& world,
                           const OrbitCamera& camera,
                           const Meshes& meshes,
                           std::string_view assetDirectory = {}) {
-    const auto document = ProjectJson::fromLegacy(encodeLegacy(
+    auto document = ProjectJson::fromLegacy(encodeLegacy(
         world, source, camera, meshes, assetDirectory.empty() ? "Assets" : assetDirectory));
+    const auto entities = world.entities();
+    for (std::size_t i = 0; i < entities.size(); ++i) {
+        if (const auto* script = world.tryGet<AngelScript>(entities[i])) {
+            require(script->path.empty() ||
+                    (script->path.size() <= 4096 && materialPathValid(script->path) &&
+                     AssetManager::extension(script->path) == ".as"));
+            document["version"] = 28; // Older editors must not silently discard the new component.
+            document["objects"][i]["components"]["AngelScript"] =
+                Json{{"path", script->path}, {"enabled", script->enabled}};
+        }
+    }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
     return text;
@@ -997,7 +951,23 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
     const auto first = text.find_first_not_of(" \t\r\n");
     if (first != text.npos && text[first] == '{') {
         require(text.size() <= maxBytes);
-        decodeLegacy(ProjectJson::toLegacy(parseJson(text)), result, meshes);
+        const auto document = parseJson(text);
+        decodeLegacy(ProjectJson::toLegacy(document), result, meshes);
+        const auto entities = result.world.entities();
+        const auto& objects = document.at("objects");
+        require(objects.size() == entities.size());
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            const auto& components = objects[i].at("components");
+            if (components.contains("AngelScript")) {
+                const auto& value = components.at("AngelScript");
+                AngelScript script{value.at("path").get<std::string>(),
+                                   value.value("enabled", true)};
+                require(script.path.empty() ||
+                        (script.path.size() <= 4096 && materialPathValid(script.path) &&
+                         AssetManager::extension(script.path) == ".as"));
+                result.world.add(entities[i], std::move(script));
+            }
+        }
     } else {
         decodeLegacy(text, result, meshes);
     }

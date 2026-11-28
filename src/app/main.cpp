@@ -4,7 +4,8 @@
 #include "editor/scene_picking.hpp"
 #include "effects/laser_update.hpp"
 #include "engine_version.hpp"
-#include "scripting/game_services.hpp"
+#include "platform/application_lifecycle.hpp"
+#include "scripting/angel_runtime.hpp"
 #include <cctype>
 #include <imgui_internal.h>
 // LegacyEngine - Scene editing and runtime orchestration.
@@ -25,6 +26,7 @@
 #include "editor/asset_browser.hpp"
 #include "editor/asset_preview_renderer.hpp"
 #include "editor/create_menu.hpp"
+#include "editor/diagnostic_console.hpp"
 #include "editor/dock_workspace.hpp"
 #include "editor/editor_history.hpp"
 #include "editor/editor_input.hpp"
@@ -44,7 +46,6 @@
 #include "editor/profiler_window.hpp"
 #include "editor/river_editor.hpp"
 #include "editor/scene_orientation.hpp"
-#include "editor/script_editor.hpp"
 #include "editor/transform_editor.hpp"
 #include "gameplay/first_person.hpp"
 #include "gameplay/raycast.hpp"
@@ -68,7 +69,7 @@
 #include "scene/camera.hpp"
 #include "scene/scene_camera.hpp"
 #include "scene/skybox_transition.hpp"
-#include "scripting/script_components.hpp"
+
 #include "terrain/terrain_editor.hpp"
 
 #include <SDL3/SDL.h>
@@ -256,15 +257,15 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     float cameraBoost = 3.0f;
     float cameraSpeed = 5.0f;
     Entity selectedEntity;
-    ScriptEditor scripts;
-    scripts.bindWorld(world, cubeMesh, sphereMesh, capsuleMesh, coneMesh, planeMesh);
+    DiagnosticConsole diagnostics;
+
     EditorHistory history(world);
     Terrains::Editor terrainEditor;
     PlayMode playMode;
     ObjectClipboard clipboard;
     float particlePreviewSpeed = 1;
     AssetBrowser browser;
-    ScriptComponents componentScripts;
+
     AudioSystem audio;
     AnimationSystem animations;
     AnimationWindow animationWindow;
@@ -303,7 +304,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     levels.setRoot(browser.assets.root);
     LevelSystem::active = &levels;
     RenderingSettings renderingSettings;
-    std::string editLevelName, editSource, editScriptPath, embeddedLegacySource, editLegacySource;
+    std::string editLevelName, reservedSource, editReservedSource;
     OrbitCamera editCamera;
     EditorHistory editHistory(world);
     bool renameLevelPopup = false;
@@ -314,6 +315,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     std::string currentProject, projectError, savedProjectState, lastWindowTitle, backupStatus;
     bool projectDirty = true;
     InputState input;
+    AngelRuntime scripting;
+    scripting.setLogger([&](const std::string& text) {
+        diagnostics.message(text);
+        SDL_Log("AngelScript: %s", text.c_str());
+    });
+    scripting.setInputQuery(
+        [&](const std::string& name, int phase) { return input.button(name, phase); });
     input.window = window;
     InputSettings inputSettings;
     EngineLog::Errors terminalErrors;
@@ -330,7 +338,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             projectError = SDL_GetError();
         }
     };
-    Entity mouseOver, mousePressedObject;
     ImVec2 gameImageOrigin{}, gameImageSize{};
     bool playAfterGameFrame = false;
     bool tpsMouseOwned = false;
@@ -442,29 +449,26 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                               true);
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
             }
+            scripting.stop();
             audio.clear();
             animations.clear();
-            componentScripts.stop();
-            scripts.shutdown();
+
             input.releaseMouse();
             world.adopt(std::move(prepared.level->world));
             camera = prepared.level->camera;
-            embeddedLegacySource = prepared.level->source;
+            reservedSource = prepared.level->source;
             browser.setRoot(assets.root);
             levels.setRoot(assets.root);
             levels.commit(sceneName, false);
             resetHierarchyExpansion();
-            scripts.resetRuntime();
-            scripts.setSource("");
-            browser.openedScript.clear();
-            scripts.setAssetContext("", {});
+
             selectedEntity = {};
             history = EditorHistory(world);
             physics.reset();
             clicking = false;
             currentProject = path;
             recentProjects.remember(path);
-            savedProjectState = projectContentState(world, embeddedLegacySource, camera);
+            savedProjectState = projectContentState(world, reservedSource, camera);
             projectDirty = false;
             lastTicks = SDL_GetTicksNS();
             lastAutosave = std::chrono::steady_clock::now();
@@ -517,14 +521,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         return true;
     }
     while (running) {
-        GameServices::update(gameWindow ? gameWindow : window, playMode.active());
+
         if (playMode.active()) {
-            LuaConsole::dispatchEvents();
         }
         browser.pollImports();
         // Wayland compositors may not map/focus a window until its first buffer
         // is presented. Never wait for focus before submitting that first frame.
-        if (renderedFrames > 0 && !smokeTest && !GameServices::pendingQuit() &&
+        if (renderedFrames > 0 && !smokeTest &&
             !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
             !(gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS))) {
             input.releaseMouse();
@@ -535,7 +538,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 audio.suspend(true);
                 focusSuspended = true;
             }
-            // Keep simulation, scripting, rendering and project transitions paused.
+            // Keep simulation, rendering and project transitions paused.
             // Asset imports are an explicit exception: service their queue and accept drops.
             while (!(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
                    !(gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS))) {
@@ -564,7 +567,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                                       static_cast<float>(windowHeight),
                                                       std::max(20.0f, ImGui::GetFrameHeight()));
         layout.scene = sceneRect;
-        scripts.console().setAssetRoot(browser.assets.root);
+
         inputSettings.load(browser.assets, input);
         renderingSettings.load(browser.assets);
         TextureQuality::lifecycle(playMode.active());
@@ -579,21 +582,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (auto transition = levels.poll()) {
             levels.suspended = true;
             editor.finish(world);
+            scripting.stop();
             audio.clear();
             animations.clear();
-            componentScripts.stop();
-            scripts.shutdown();
+
             input.releaseMouse();
-            LuaConsole::clearEvents();
 
             world.restore(transition->level->world);
             resetHierarchyExpansion();
-            embeddedLegacySource = transition->level->source;
+            reservedSource = transition->level->source;
             camera = transition->level->camera;
-            scripts.resetRuntime();
-            browser.openedScript.clear();
-            scripts.setAssetContext("", {});
-            scripts.setSource("");
+
             selectedEntity = {};
             history = EditorHistory(world);
             physics.reset();
@@ -605,23 +604,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             levels.suspended = false;
             if (playMode.active()) {
+                scripting.start(world, browser.assets);
                 audio.start(world);
-                scripts.setAssetContext("", {});
-                scripts.console().setAssetRoot(browser.assets.root);
-                scripts.startPlay();
-                const MeshHandle runtimeMeshes[]{cubeMesh, sphereMesh, capsuleMesh, coneMesh};
-                componentScripts.start(world, browser.assets, runtimeMeshes, planeMesh);
+
                 lastTicks = SDL_GetTicksNS();
                 if (!transition->name.empty()) {
                     audio.publishPreloaded(std::move(transition->audio), browser.assets.root);
                     animations.publishPreloaded(std::move(transition->clips), browser.assets.root);
-                    LuaConsole::postEvent("onLevelLoaded", {transition->name});
                 }
             }
         }
         if (auto failure = levels.takeFailure()) {
-            LuaConsole::postEvent("onLevelFailedToLoad",
-                                  {failure->name, failure->error.substr(0, 4096)});
         }
         const bool externalFocus =
             gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS);
@@ -644,7 +637,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             if (gameWindow && event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
                 event.window.windowID == SDL_GetWindowID(gameWindow)) {
                 if (playMode.active()) {
-                    GameServices::requestQuit();
+                    ApplicationLifecycle::requestQuit();
                     continue;
                 }
                 input.releaseMouse();
@@ -687,8 +680,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                             input.buttons = forward ? afterButtons : captureButtons;
                             input.alternatives = forward ? afterAlternatives : captureAlternatives;
                             inputSettings.save(browser.assets, input);
-                            scripts.console().message(forward ? "Set/Redo input binding"
-                                                              : "Undo input binding");
+                            diagnostics.message(forward ? "Set/Redo input binding"
+                                                        : "Undo input binding");
                         });
                 }
                 continue;
@@ -1028,8 +1021,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         if (!animationWindow.saveIfDirty(browser.assets)) {
                             throw std::runtime_error(animationWindow.error());
                         }
-                        scripts.saveFile(browser.assets);
-                        levels.saveCurrent(world, embeddedLegacySource, camera);
+
+                        levels.saveCurrent(world, reservedSource, camera);
                     } catch (const std::exception& e) {
                         levels.error = e.what();
                     }
@@ -1071,8 +1064,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (!animationWindow.saveIfDirty(browser.assets)) {
                     throw std::runtime_error(animationWindow.error());
                 }
-                scripts.saveFile(browser.assets);
-                levels.saveCurrent(world, embeddedLegacySource, camera);
+
+                levels.saveCurrent(world, reservedSource, camera);
                 browser.assets.copyTo(assetRoot);
                 AssetManager destination;
                 destination.root = assetRoot;
@@ -1088,8 +1081,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 exitAfterSave = false;
                 return false;
             }
-            if (ProjectIO::save(
-                    path, world, embeddedLegacySource, camera, projectMeshes, projectError)) {
+            if (ProjectIO::save(path, world, reservedSource, camera, projectMeshes, projectError)) {
                 if (std::filesystem::weakly_canonical(browser.assets.root) !=
                     std::filesystem::weakly_canonical(assetRoot)) {
                     history = EditorHistory(
@@ -1099,7 +1091,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 browser.assets.root = assetRoot;
                 currentProject = path;
                 recentProjects.remember(path);
-                savedProjectState = projectContentState(world, embeddedLegacySource, camera);
+                savedProjectState = projectContentState(world, reservedSource, camera);
                 projectDirty = false;
                 saved = true;
                 lastAutosave = std::chrono::steady_clock::now();
@@ -1115,11 +1107,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 saveTo(currentProject);
             } else if (openProject || saveProject || saveAsProject) {
                 if (openProject) {
-                    projectDirty = currentProject.empty() || scripts.hasUnsavedChanges() ||
-                                   animationWindow.hasUnsavedChanges() ||
-                                   animatorWindow.hasUnsavedChanges() ||
-                                   projectContentState(world, embeddedLegacySource, camera) !=
-                                       savedProjectState;
+                    projectDirty =
+                        currentProject.empty() || animationWindow.hasUnsavedChanges() ||
+                        animatorWindow.hasUnsavedChanges() ||
+                        projectContentState(world, reservedSource, camera) != savedProjectState;
                 }
                 if (openProject && projectDirty) {
                     pendingRecent = selectedRecent;
@@ -1223,13 +1214,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 SDL_MESSAGEBOX_ERROR, "Project error", projectError.c_str(), window);
             projectError.clear();
         }
-        gameExport.draw(world,
-                        browser.assets,
-                        embeddedLegacySource,
-                        camera,
-                        projectMeshes,
-                        levels,
-                        projectEnabled);
+        gameExport.draw(
+            world, browser.assets, reservedSource, camera, projectMeshes, levels, projectEnabled);
         drawWorkspace(layout.toolbar, resetWorkspace);
         ImGui::BeginDisabled(projectDialog.pending() || browser.dialog.pending());
         const int created = drawCreateMenu();
@@ -1300,7 +1286,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Windows")) {
                 for (int i = 0; i < 7; ++i) {
-                    ImGui::MenuItem(panelNames[i], nullptr, &panelOpen[i]);
+                    if (i != 3) {
+                        ImGui::MenuItem(panelNames[i], nullptr, &panelOpen[i]);
+                    }
                 }
                 ImGui::MenuItem("Animation", nullptr, &animationWindow.visible);
                 ImGui::MenuItem("Animator", nullptr, &animatorWindow.visible);
@@ -1318,15 +1306,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         bool showAbout = false;
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Project", !prefabLevel)) {
-                if (ImGui::MenuItem("Open in VS Code", nullptr, false, projectEnabled)) {
-                    const auto folder =
-                        currentProject.empty()
-                            ? browser.assets.root
-                            : std::filesystem::absolute(currentProject).parent_path();
-                    if (!browser.settings.openExternal(folder)) {
-                        projectError = browser.settings.error;
-                    }
-                }
+
                 if (ImGui::MenuItem(
                         "Backup", nullptr, false, projectEnabled && !currentProject.empty())) {
                     try {
@@ -1352,18 +1332,11 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                             std::filesystem::copy_file(currentProject,
                                                        currentProject + ".before-fix.bak");
                         }
-                        scripts.saveFile(browser.assets);
-                        const auto migration = fixProjectAssets(browser.assets, projectMeshes);
-                        remapLegacyScriptWorld(world, migration);
-                        embeddedLegacySource =
-                            remapLegacyScriptLiterals(embeddedLegacySource, migration);
-                        remapLegacyScriptPath(browser.openedScript, migration);
-                        remapLegacyScriptPath(browser.selected, migration);
-                        scripts.migrateScriptPaths(migration, browser.assets);
-                        if (browser.openedScript.empty()) {
-                            scripts.setSource(remapLegacyScriptLiterals(
-                                std::string(scripts.source()), migration));
-                        }
+
+                        fixProjectAssets(browser.assets, projectMeshes);
+
+                        reservedSource.clear();
+
                         saveTo(currentProject);
                     } catch (const std::exception& e) {
                         projectError = e.what();
@@ -1384,8 +1357,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     for (const auto& name : std::vector<std::string>(levels.names())) {
                         if (ImGui::MenuItem(name.c_str(), nullptr, name == levels.current())) {
                             try {
-                                scripts.saveFile(browser.assets);
-                                levels.saveCurrent(world, embeddedLegacySource, camera);
+
+                                levels.saveCurrent(world, reservedSource, camera);
                                 levels.load(name);
                             } catch (const std::exception& e) {
                                 levels.error = e.what();
@@ -1444,7 +1417,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (ImGui::MenuItem("Documentation")) {
                     openManual("index.html");
                 }
-                if (ImGui::MenuItem("Scripting Reference")) {
+
+                if (ImGui::MenuItem("AngelScript Reference")) {
                     openManual("scripting-reference.html");
                 }
                 if (ImGui::MenuItem("GitHub")) {
@@ -1470,8 +1444,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                                 ImGuiInputTextFlags_EnterReturnsTrue);
             if (ImGui::Button("Rename") || enter) {
                 try {
-                    scripts.saveFile(browser.assets);
-                    levels.saveCurrent(world, embeddedLegacySource, camera);
+
+                    levels.saveCurrent(world, reservedSource, camera);
                     levels.renameCurrent(renameLevelName);
                     ImGui::CloseCurrentPopup();
                 } catch (const std::exception& e) {
@@ -1496,8 +1470,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::InputText("Name", newLevelName, sizeof(newLevelName));
             if (ImGui::Button("Create")) {
                 try {
-                    scripts.saveFile(browser.assets);
-                    levels.saveCurrent(world, embeddedLegacySource, camera);
+
+                    levels.saveCurrent(world, reservedSource, camera);
                     levels.create(newLevelName);
                     levels.load(newLevelName);
                     ImGui::CloseCurrentPopup();
@@ -1527,8 +1501,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         renderingSettings.vsync = forward ? after : !after;
                         renderingSettings.apply(playMode.active());
                         renderingSettings.save(browser.assets);
-                        scripts.console().message(forward ? "Set/Redo VSync setting"
-                                                          : "Undo VSync setting");
+                        diagnostics.message(forward ? "Set/Redo VSync setting"
+                                                    : "Undo VSync setting");
                     });
                 }
                 ImGui::BeginDisabled(playMode.active());
@@ -1575,8 +1549,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     history.perform(world, selectedEntity, [&, shadowsBefore, after](bool forward) {
                         renderingSettings.shadows = forward ? after : shadowsBefore;
                         renderingSettings.save(browser.assets);
-                        scripts.console().message(forward ? "Set/Redo shadow settings"
-                                                          : "Undo shadow settings");
+                        diagnostics.message(forward ? "Set/Redo shadow settings"
+                                                    : "Undo shadow settings");
                     });
                 }
                 ImGui::TextWrapped(
@@ -1710,7 +1684,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (ImGui::BeginPopupModal(
                 "About LegacyEngine", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::Text("LegacyEngine %s", EngineVersion::version);
-            ImGui::TextUnformatted("3D scene editor with LegacyScript (LuaJIT 2.1)");
+            ImGui::TextUnformatted("3D scene editor with AngelScript");
             ImGui::TextUnformatted("SDL3 / OpenGL / Dear ImGui / Jolt");
             if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 ImGui::CloseCurrentPopup();
@@ -1789,8 +1763,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             const bool restored = undoRequested ? history.undo(world, selectedEntity)
                                                 : history.redo(world, selectedEntity);
             if (restored) {
-                scripts.console().message(undoRequested ? "Undo editor change"
-                                                        : "Redo editor change");
+                diagnostics.message(undoRequested ? "Undo editor change" : "Redo editor change");
                 physics.reset();
             } else if (!history.error.empty()) {
                 projectError = history.error;
@@ -1830,8 +1803,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (!animationWindow.saveIfDirty(browser.assets)) {
                     throw std::runtime_error(animationWindow.error());
                 }
-                scripts.saveFile(browser.assets);
-                levels.saveCurrent(world, embeddedLegacySource, camera);
+
+                levels.saveCurrent(world, reservedSource, camera);
             } catch (const std::exception& e) {
                 levels.error = e.what();
                 preflightReady = false;
@@ -1855,7 +1828,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 preloaded = preloadBeforePlay(
                     browser.assets,
                     projectMeshes,
-                    ProjectIO::encode(world, embeddedLegacySource, camera, projectMeshes),
+                    ProjectIO::encode(world, reservedSource, camera, projectMeshes),
                     renderer,
                     gameWindow ? gameWindow : window,
                     gameWindow ? std::nullopt
@@ -1876,9 +1849,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 SDL_Log("Play: loading overlay closed; starting runtime");
                 editSelection = selectedEntity;
                 editLevelName = levels.current();
-                editSource = scripts.source();
-                editScriptPath = browser.openedScript;
-                editLegacySource = embeddedLegacySource;
+                editReservedSource = reservedSource;
                 editCamera = camera;
                 history.commit(world, selectedEntity);
                 editHistory = std::move(history);
@@ -1895,26 +1866,18 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                             projectError = SDL_GetError();
                         }
                     }
-                    GameServices::configure(gameWindow ? gameWindow : window,
-                                            true,
-                                            "",
-                                            browser.assets.root.parent_path().filename().string(),
-                                            browser.assets.root,
-                                            gameWindow == nullptr);
+
                     renderingSettings.apply(true);
-                    GameServices::update(gameWindow ? gameWindow : window, true);
+
                     panelOpen[6] = true;
                     physics.reset();
+                    scripting.start(world, browser.assets);
                     audio.start(world);
                     audio.publishPreloaded(std::move(preloaded->audio), browser.assets.root);
                     animations.publishPreloaded(std::move(preloaded->clips), browser.assets.root);
-                    scripts.setAssetContext(browser.openedScript, selectedEntity);
-                    scripts.console().setAssetRoot(browser.assets.root);
-                    scripts.startPlay();
-                    const MeshHandle runtimeMeshes[]{cubeMesh, sphereMesh, capsuleMesh, coneMesh};
-                    componentScripts.start(world, browser.assets, runtimeMeshes, planeMesh);
+
                     lastTicks = SDL_GetTicksNS();
-                    LuaConsole::postEvent("onLevelLoaded", {levels.current()});
+
                     SDL_Log("Play: runtime started");
                 }
             }
@@ -1937,17 +1900,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         ImGui::SameLine();
         if (playbackButton("##Stop", "Stop (F7)", PlaybackIcon::Stop) ||
-            ((stopKey || GameServices::quitReady()) && playMode.active())) {
+            ((stopKey || ApplicationLifecycle::quitReady()) && playMode.active())) {
             editor.finish(world);
             clicking = false;
             // Run stop callbacks before restoring, so their edits are discarded too.
             levels.suspended = true;
             levels.cancel();
-            LuaConsole::clearEvents();
+
+            scripting.stop();
             audio.clear();
-            componentScripts.stop();
-            scripts.shutdown();
-            LuaConsole::clearEvents();
+
             if (gameWindow) {
                 input.releaseMouse();
                 input.window = window;
@@ -1955,20 +1917,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 SDL_DestroyWindow(gameWindow);
                 gameWindow = nullptr;
             }
-            mouseOver = {};
-            mousePressedObject = {};
 
             TextureQuality::lifecycle(false);
             playMode.stop(world);
             renderingSettings.apply(false);
-            GameServices::cancelQuit();
+            ApplicationLifecycle::cancelQuit();
             input.releaseMouse();
             physics.reset();
-            scripts.resetRuntime();
-            scripts.setSource(editSource);
-            embeddedLegacySource = editLegacySource;
-            browser.openedScript = editScriptPath;
-            scripts.setAssetContext(editScriptPath, editSelection);
+
+            reservedSource = editReservedSource;
+
             camera = editCamera;
             history = std::move(editHistory);
             levels.commit(editLevelName, false);
@@ -2055,33 +2013,20 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 selectedEntity = savePrefabRequest;
                 hierarchySelection = {selectedEntity};
                 history.commit(world, selectedEntity);
-                scripts.console().message("Saved prefab including all added children");
+                diagnostics.message("Saved prefab including all added children");
             } catch (const std::exception& error) {
                 browser.assets.error = error.what();
             }
         }
         terrainEditor.draw(
             world, selectedEntity, browser.assets, history, editAllowed, !playMode.active());
-        scripts.componentOutput = componentScripts.messages();
-        scripts.setAssetContext(browser.openedScript, selectedEntity);
-        ImGui::BeginDisabled(!editAllowed || playMode.active());
-        scripts.draw(&layout,
-                     playMode.playing(),
-                     &browser.assets,
-                     &browser.openedScript,
-                     &browser,
-                     editAllowed && !playMode.active(),
-                     &history);
-        ImGui::EndDisabled();
-        if (scripts.clearComponentOutputRequested) {
-            scripts.clearComponentOutputRequested = false;
-            componentScripts.clearMessages();
-        }
+
+        diagnostics.draw(&layout);
+
         browser.projectFolder = currentProject.empty()
                                     ? browser.assets.root
                                     : std::filesystem::absolute(currentProject).parent_path();
-        browser.draw(
-            window, world, selectedEntity, scripts, editAllowed && !playMode.active(), &history);
+        browser.draw(window, world, selectedEntity, editAllowed && !playMode.active(), &history);
         if (!browser.movedAsset.first.empty()) {
             const auto moved = std::exchange(browser.movedAsset, {});
             animationWindow.remapAssetPaths(moved.first, moved.second);
@@ -2300,11 +2245,11 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 updateHierarchy(world);
                 physics.reset();
                 history.commit(world, selectedEntity);
-                scripts.console().message("Instantiated prefab: " + path);
+                diagnostics.message("Instantiated prefab: " + path);
             } catch (const std::exception& e) {
                 browser.assets.error = "Cannot instantiate prefab '" + path + "': " + e.what();
                 SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", browser.assets.error.c_str());
-                scripts.console().message(browser.assets.error);
+                diagnostics.message(browser.assets.error);
                 panelOpen[4] = true;
             }
         }
@@ -2314,7 +2259,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             try {
                 auto loaded = Prefabs::load(browser.assets, path, projectMeshes);
                 editor.finish(world);
-                scripts.shutdown();
+
                 prefabLevel = world.snapshot();
                 prefabLevelSelection = selectedEntity;
                 prefabLevelCamera = camera;
@@ -2325,7 +2270,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 history = EditorHistory(world, selectedEntity);
                 editingPrefab = path;
                 physics.reset();
-                scripts.resetRuntime();
+
                 camera.focus(world.get<Transform>(selectedEntity).position, 3);
                 ImGui::SetWindowFocus("Scene");
             } catch (const std::exception& e) {
@@ -2346,7 +2291,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     Prefabs::save(browser.assets, editingPrefab, world, root, projectMeshes);
                     Prefabs::refresh(browser.assets, editingPrefab, *prefabLevel, projectMeshes);
                     Prefabs::refreshSavedLevels(browser.assets, editingPrefab, projectMeshes);
-                    scripts.console().message("Saved prefab and refreshed level instances");
+                    diagnostics.message("Saved prefab and refreshed level instances");
                 } catch (const std::exception& e) {
                     browser.assets.error = e.what();
                 }
@@ -2354,9 +2299,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::SameLine();
             if (ImGui::Button("Exit Prefab Mode")) {
                 editor.finish(world);
-                scripts.shutdown();
+
                 world.restore(*prefabLevel);
-                scripts.resetRuntime();
+
                 prefabLevel.reset();
                 selectedEntity = prefabLevelSelection;
                 camera = prefabLevelCamera;
@@ -2387,8 +2332,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 browser.settings.visible = visible;
                 applyEditorPalette(browser.settings.theme);
                 browser.settings.save();
-                scripts.console().message(forward ? "Set/Redo editor settings"
-                                                  : "Undo editor settings");
+                diagnostics.message(forward ? "Set/Redo editor settings" : "Undo editor settings");
             });
         }
         const auto buttonsBefore = input.buttons;
@@ -2408,8 +2352,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                 input.alternatives =
                                     forward ? alternativesAfter : alternativesBefore;
                                 inputSettings.save(browser.assets, input);
-                                scripts.console().message(forward ? "Set/Redo input settings"
-                                                                  : "Undo input settings");
+                                diagnostics.message(forward ? "Set/Redo input settings"
+                                                            : "Undo input settings");
                             });
         }
         terminalErrors.report("Skybox", renderer.skyboxError());
@@ -2508,7 +2452,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         } else if (Prefabs::asset(path)) {
                             browser.spawnPrefabRequest = path;
                         } else {
-                            attachScriptAsset(world, selectedEntity, path);
                         }
                     }
                     ImGui::EndDragDropTarget();
@@ -2769,7 +2712,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 world.get<Camera>(active).aspect = float(std::max(1, gw)) / std::max(1, gh);
             }
         }
-        if (playMode.playing() || GameServices::pendingQuit()) {
+        if (playMode.playing()) {
             world.each<CameraEffects>([&](Entity, CameraEffects& fx) {
                 float step = fx.fadeSpeed * std::min(seconds, .25f);
                 if (fx.fadeAmount < fx.fadeTarget) {
@@ -2779,70 +2722,40 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 }
             });
             Prefabs::updateDestroyTimers(world, std::min(seconds, .25f));
-            scripts.update(std::min(seconds, 0.25f), seconds);
-            componentScripts.update(std::min(seconds, 0.25f), seconds);
+
+            scripting.update(std::min(seconds, .25f));
+            updateHierarchy(world);
             animations.update(world, browser.assets, std::min(seconds, .25f));
-            const auto animationEvents = animations.events;
-            for (const auto& event : animationEvents) {
-                if (!event.script.empty()) {
-                    if (!componentScripts.callNamed(event.owner, event.script, event.name)) {
-                        scripts.console().message("Animation script component unavailable: " +
-                                                  event.script);
-                    }
-                } else {
-                    scripts.console().objectEvent(event.owner, event.name.c_str());
-                    componentScripts.objectEvent(event.owner, event.name.c_str());
-                }
-            }
+
         } else if (!playMode.active()) {
             animations.clear();
         }
-        profiler.checkpoint(ProfilePart::Scripts);
-        LuaConsole::dispatchEvents();
-        scripts.console().setAssetRoot(browser.assets.root);
+        profiler.checkpoint(ProfilePart::Animation);
+
         renderer.setShadowSettings(renderingSettings.shadows);
         renderer.setAssetRoot(browser.assets.root);
         renderer.updateSkyboxFades(world, playMode.playing() ? std::min(seconds, .25f) : 0.0f);
         updateHierarchy(world);
         if (playMode.playing()) {
             navigationWindow.system.update(world, seconds);
-            for (const auto& event : navigationWindow.system.events) {
-                if (isActive(world, event.first)) {
-                    componentScripts.objectEvent(event.first, event.second.c_str());
-                    scripts.console().objectEvent(event.first, event.second.c_str());
-                }
-            }
+
             updateHierarchy(world);
         }
         profiler.checkpoint(ProfilePart::Hierarchy);
         physics.setAssetRoot(browser.assets.root);
         Terrains::update(world, browser.assets);
         physics.update(world, playMode.playing() ? seconds : 0.0f, [&](float dt) {
-            input.beginFixedInput();
-            scripts.fixedUpdate(dt);
-            componentScripts.fixedUpdate(dt);
-            input.endFixedInput();
+            if (playMode.playing()) {
+                input.beginFixedInput();
+                scripting.fixedUpdate(dt);
+                input.endFixedInput();
+            }
             updateCharacterControllers(world, physics);
             updateHierarchy(world);
             BoneAttachments::update(world, browser.assets);
             updateHierarchy(world);
         });
-        if (playMode.playing()) {
-            const auto triggerEvents = physics.triggerEvents;
-            const auto collisionEvents = physics.collisionEvents;
-            auto dispatch = [&](const auto& events, const char* const* names) {
-                for (const auto& event : events) {
-                    scripts.console().objectEvent(
-                        event.receiver, names[event.phase], event.other, true);
-                    componentScripts.objectEvent(
-                        event.receiver, names[event.phase], event.other, true);
-                }
-            };
-            const char* triggerNames[]{"onTriggerEnter", "onTriggerStay", "onTriggerExit"};
-            const char* collisionNames[]{"onCollisionEnter", "onCollisionStay", "onCollisionExit"};
-            dispatch(triggerEvents, triggerNames);
-            dispatch(collisionEvents, collisionNames);
-        }
+
         profiler.checkpoint(ProfilePart::Physics);
         updateHierarchy(world);
         if (playMode.playing()) {
@@ -2883,76 +2796,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         profiler.checkpoint(ProfilePart::Cameras);
         audio.update(world, browser.assets, playMode.playing());
-        if (playMode.playing()) {
-            std::vector<std::pair<Entity, int>> audioEvents;
-            world.each<AudioSource>([&](Entity e, AudioSource& source) {
-                for (int event : source.pendingEvents) {
-                    audioEvents.emplace_back(e, event);
-                }
-                source.pendingEvents.clear();
-            });
-            for (const auto& [entity, event] : audioEvents) {
-                componentScripts.objectEvent(entity, AudioSource::eventNames[event]);
-                scripts.console().objectEvent(entity, AudioSource::eventNames[event]);
-            }
-        }
+        world.each<AudioSource>([](Entity, AudioSource& source) { source.pendingEvents.clear(); });
+
         physics.update(world, 0); // collider poses follow parent motion before picking next frame
-        if (playMode.playing()) {
-            Entity hovered;
-            const auto cameraEntity = activeCamera(world);
-            float mx = 0, my = 0;
-            SDL_GetMouseState(&mx, &my);
-            bool inside = gameHovered && gameImageSize.x > 0 && gameImageSize.y > 0;
-            float u = inside ? (mx - gameImageOrigin.x) / gameImageSize.x : 0;
-            float v = inside ? (my - gameImageOrigin.y) / gameImageSize.y : 0;
-            if (gameWindow && externalFocus) {
-                int w = 1, h = 1;
-                SDL_GetWindowSize(gameWindow, &w, &h);
-                u = mx / std::max(1, w);
-                v = my / std::max(1, h);
-                inside = true;
-            }
-            if (input.mouseLocked) {
-                u = .5f;
-                v = .5f;
-                inside = true;
-            }
-            if (inside && u >= 0 && u <= 1 && v >= 0 && v <= 1 && cameraEntity != Entity{}) {
-                const auto& c = world.get<Camera>(cameraEntity);
-                const auto& t = world.get<Transform>(cameraEntity);
-                if (u >= c.viewportX && u <= c.viewportX + c.viewportWidth && v >= c.viewportY &&
-                    v <= c.viewportY + c.viewportHeight) {
-                    const Vec3 nearPoint = cameraScreenToWorld(t, c, {u, v, 0}),
-                               farPoint = cameraScreenToWorld(t, c, {u, v, 1});
-                    RayHit hit;
-                    if (physics.raycast(
-                            {nearPoint, normalize(farPoint - nearPoint)}, c.farClip, hit) &&
-                        isActive(world, hit.entity)) {
-                        hovered = hit.entity;
-                    }
-                }
-            }
-            auto notify = [&](Entity entity, const char* event) {
-                if (entity != Entity{} && isActive(world, entity)) {
-                    componentScripts.objectEvent(entity, event);
-                    scripts.console().objectEvent(entity, event);
-                }
-            };
-            if (hovered != mouseOver) {
-                notify(mouseOver, "onMouseExit");
-                notify(hovered, "onMouseEnter");
-                mouseOver = hovered;
-            }
-            notify(hovered, "onMouseOver");
-            if (input.mousePressed[1]) {
-                mousePressedObject = hovered;
-                notify(hovered, "onMouseDown");
-            }
-            if (input.mouseReleased[1]) {
-                notify(mousePressedObject, "onMouseUp");
-                mousePressedObject = {};
-            }
-        }
 
         Lasers::update(world, physics);
         Particles::update(world,
@@ -2970,7 +2816,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         int width = 0;
         int height = 0;
         SDL_GetWindowSizeInPixels(window, &width, &height);
-        scripts.console().setAssetRoot(browser.assets.root);
+
         renderer.setShadowSettings(renderingSettings.shadows);
         renderer.setAssetRoot(browser.assets.root);
         if (width > 0 && height > 0) {
@@ -3138,9 +2984,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             if (gameVisible && playMode.active()) {
                 glBindFramebuffer(GL_FRAMEBUFFER, gameSurface.framebuffer);
-
-                GameServices::finishFrame(
-                    gameSurface.framebuffer, gameSurface.width, gameSurface.height);
             }
             if (gameWindow && gameVisible) {
                 auto context = SDL_GL_GetCurrentContext();
@@ -3208,15 +3051,14 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
 
         // Compare persisted content, not history depth: Undo back to the saved
-        // state clears the marker, while Lua/camera edits also mark it dirty.
+        // state clears the marker, while camera edits also mark it dirty.
         static auto lastDirtyCheck = std::chrono::steady_clock::time_point{};
         if (!prefabLevel && !playMode.active() && !editor.dragging() &&
             std::chrono::steady_clock::now() - lastDirtyCheck >= std::chrono::milliseconds(200)) {
             lastDirtyCheck = std::chrono::steady_clock::now();
-            projectDirty =
-                currentProject.empty() || scripts.hasUnsavedChanges() ||
-                animationWindow.hasUnsavedChanges() || animatorWindow.hasUnsavedChanges() ||
-                projectContentState(world, embeddedLegacySource, camera) != savedProjectState;
+            projectDirty = currentProject.empty() || animationWindow.hasUnsavedChanges() ||
+                           animatorWindow.hasUnsavedChanges() ||
+                           projectContentState(world, reservedSource, camera) != savedProjectState;
         }
         if (projectEnabled && !currentProject.empty() && projectDirty &&
             browser.settings.autosaveSeconds > 0 &&
@@ -3236,11 +3078,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 // Run stop callbacks before restoring, so their edits are discarded too.
                 levels.suspended = true;
                 levels.cancel();
-                LuaConsole::clearEvents();
+
+                scripting.stop();
                 audio.clear();
-                componentScripts.stop();
-                scripts.shutdown();
-                LuaConsole::clearEvents();
+
                 if (gameWindow) {
                     input.releaseMouse();
                     input.window = window;
@@ -3248,27 +3089,23 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     SDL_DestroyWindow(gameWindow);
                     gameWindow = nullptr;
                 }
-                mouseOver = {};
-                mousePressedObject = {};
 
                 TextureQuality::lifecycle(false);
                 playMode.stop(world);
                 input.releaseMouse();
                 physics.reset();
-                scripts.resetRuntime();
-                scripts.setSource(editSource);
-                embeddedLegacySource = editLegacySource;
-                browser.openedScript = editScriptPath;
-                scripts.setAssetContext(editScriptPath, editSelection);
+
+                reservedSource = editReservedSource;
+
                 camera = editCamera;
                 history = std::move(editHistory);
                 levels.commit(editLevelName, false);
                 levels.suspended = false;
                 selectedEntity = world.alive(editSelection) ? editSelection : Entity{};
                 projectDirty =
-                    currentProject.empty() || scripts.hasUnsavedChanges() ||
-                    animationWindow.hasUnsavedChanges() || animatorWindow.hasUnsavedChanges() ||
-                    projectContentState(world, embeddedLegacySource, camera) != savedProjectState;
+                    currentProject.empty() || animationWindow.hasUnsavedChanges() ||
+                    animatorWindow.hasUnsavedChanges() ||
+                    projectContentState(world, reservedSource, camera) != savedProjectState;
             }
             if (browser.importing() || prefabLevel || levels.busy() || projectDialog.pending()) {
                 projectError =
@@ -3319,7 +3156,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         profiler.checkpoint(ProfilePart::Other);
         SDL_GL_SwapWindow(window);
         if (playMode.active()) {
-            GameServices::paceFrame(frameStarted);
         }
         const auto flags = SDL_GetWindowFlags(window);
         const bool foreground =
@@ -3347,15 +3183,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     levels.suspended = true;
     activeProfiler = nullptr;
     editor.finish(world);
+    scripting.stop();
     audio.clear();
-    componentScripts.stop();
+
     if (gameWindow) {
         input.releaseMouse();
         input.window = window;
 
         SDL_DestroyWindow(gameWindow);
     }
-    scripts.shutdown();
+
     input.releaseMouse();
     return (!smokeTest || renderedFrames >= smokeFrames);
 }

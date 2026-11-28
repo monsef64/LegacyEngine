@@ -77,19 +77,6 @@ Manually open a legacy JSON mesh larger than 16 MiB but below 256 MiB, including
 large skeletal model document, and verify rendering/import settings. Check malformed
 and over-budget input still produces an error.
 
-## VS Code diagnostics
-
-- Rebuild/install extension 0.1.1. Open `.ls` files and introduce a missing `end`,
-  unmatched delimiter, or invalid expression. Verify squiggles and Problems entries.
-- Correct the error, save, close/reopen, and edit an untitled LegacyScript document.
-  Verify diagnostics update and stale entries disappear.
-- Verify `global` declarations work; malformed declarations,
-  duplicate field names and unknown types should produce useful errors.
-- Put export examples inside quoted/long strings and comments; these must remain text.
-- Verify LuaJIT syntax is accepted and unsupported Lua 5.4 local attributes are diagnosed.
-- Confirm engine runtime errors remain in its script console rather than being
-  misleadingly reported as statically detectable VS Code errors.
-
 ## Asset workflow improvements
 
 Editor mesh saves are uncompressed; old compressed assets remain readable. Static
@@ -129,20 +116,6 @@ including MinGW builds; no Zstandard DLL installation is needed.
 
 Any **valid** component can call shared owner component/hierarchy/transform methods,
 for example:
-
-```lua
-local fps = camera.transform:addComponent(FPSCamera)
-local rigidBody = fps:getComponent(RigidBody)
-local animation = fps.animation
-local parentTransform = fps:getComponentInParent(Transform)
-```
-
-Use `.` for property access and `:` for method calls. `camera:transform:addComponent`
-is not valid Lua/LegacyScript syntax; use `camera.transform:addComponent(FPSCamera)`.
-Lower-camel component aliases return nil when absent (for example `meshRenderer`,
-`rigidBody`, `fpsCamera`, `animation`); `gameObject` returns the owner. Deleted or removed
-component handles still report an error rather than accessing invalid memory.
-Component-specific methods retain their existing behavior.
 
 ### Manual verification
 
@@ -190,3 +163,9 @@ Normal scene history records resets for Undo/Redo in Edit mode. Check collapsed
 and expanded headers, parented objects, component references/assets, lights,
 physics, scripts and Animation. Reset clears assigned assets/state as appropriate;
 it is not the Animation playback toolbar's pose-reset command.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.
