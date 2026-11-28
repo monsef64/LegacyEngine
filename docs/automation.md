@@ -1,10 +1,24 @@
 # Automation and limitations
 
-The [Release workflow](../.github/workflows/release.yml) builds the engine/player,
-packages Linux and Windows distributions and publishes the offline HTML manual.
-Tagged releases include engine archives, documentation and checksums. The release workflow also packages the AngelScript VS Code extension as a VSIX
-artifact and tagged-release asset. It also builds the Zed WASM adapter and
-packages the Zed extension sources/adapter as a ZIP.
+## Build workflows
+
+| Actions workflow | Definition | Output |
+| --- | --- | --- |
+| **Windows Build** | [windows.yml](../.github/workflows/windows.yml) | MinGW-w64 UCRT64 and experimental Windows 7 MSVCRT ZIPs, including the native script checker |
+| **Linux Build** | [linux.yml](../.github/workflows/linux.yml) | Linux archive including editor/player/checker and offline HTML documentation |
+| **VSC Extension** | [vscode.yml](../.github/workflows/vscode.yml) | Installable AngelScript VSIX |
+| **Zed Extension** | [zed.yml](../.github/workflows/zed.yml) | ZIP with extension sources and compiled WASM adapter |
+
+Each workflow supports pull requests, feature-branch pushes and **Run workflow**.
+They are also reusable through `workflow_call`. Standalone runs build/download
+artifacts only; they do not publish releases.
+
+The [Release coordinator](../.github/workflows/release.yml) calls all four workflows
+for `main` pushes, `v*` tags and manual runs. Those pushes do not also start duplicate
+standalone builds. All artifacts are collected from the same coordinator run.
+Publication waits for every build and version validation to succeed, then includes
+engine archives, documentation, both editor extensions and checksums. Main pushes
+publish development prereleases; manual publication can be disabled for build-only runs.
 
 Project test executables and CTest integration are disabled. Existing verification
 sources are retained for manual maintenance; no automated test suite is run by the

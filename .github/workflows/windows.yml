@@ -1,15 +1,17 @@
-name: Windows x64 build
+name: Windows Build
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches-ignore: [main]
+    tags-ignore: ["**"]
   pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
       engine_version:
-        required: true
+        description: Engine version supplied by the release coordinator
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -49,6 +51,7 @@ jobs:
         shell: pwsh
         env:
           ENGINE_VERSION_OVERRIDE: ${{ inputs.engine_version }}
+          PUBLISH_RELEASE: 'false'
         run: |
           if ($env:ENGINE_VERSION_OVERRIDE) {
             "version=$env:ENGINE_VERSION_OVERRIDE" >> $env:GITHUB_OUTPUT

@@ -34,11 +34,14 @@ Read the **[documentation](docs/index.md)** for editor guides, component setting
 native gameplay components and limitations. Detailed usage lives there rather
 than in this README.
 
-The [Release workflow](.github/workflows/release.yml) publishes the engine,
-and **legacyengine-docs** artifacts in the same run.
-Extract the docs artifact and open `index.html` offline. Engine packages also
-include the HTML docs; tagged or manually versioned releases attach a docs ZIP
-only. See [versioning and publishing](docs/building.md#engine-versions-and-github-releases).
+Separate Actions workflows build [Windows](.github/workflows/windows.yml),
+[Linux](.github/workflows/linux.yml), the [VS Code extension](.github/workflows/vscode.yml)
+and the [Zed extension](.github/workflows/zed.yml). Each supports manual artifact builds.
+The [Release coordinator](.github/workflows/release.yml) gathers all four outputs,
+offline documentation and checksums before publishing a complete release.
+Extract the **legacyengine-docs** artifact and open `index.html` offline; Linux
+packages include the HTML docs as well. See
+[versioning and publishing](docs/building.md#engine-versions-and-github-releases).
 See [documentation build instructions](docs/index.md#build-this-documentation)
 for offline use.
 
