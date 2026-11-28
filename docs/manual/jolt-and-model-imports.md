@@ -2,11 +2,6 @@
 
 ## Scope
 
-ReactPhysics3D is replaced by statically linked **Jolt Physics 5.3.0**. The public
-Physics API, ECS component names, serialized ColliderShape values, Lua physics
-functions and existing scene assets remain in place. Existing numeric tuning may
-need adjustment: a different solver is not numerically identical to the old one.
-
 The engine remains **OpenGL 3.3**. FSR 3 integration, Rendering controls and script
 APIs are deliberately deferred until a compatible renderer/temporal pipeline exists;
 no placeholder FSR controls are added.
@@ -71,29 +66,12 @@ restores the default Box collider values.
 No automated tests are added or run. Before merging/releasing, verify on Linux and
 Windows MinGW-w64 with representative existing projects:
 
-1. Drop each primitive on a floor, stack/sleep bodies, move/delete the floor,
-   change friction/restitution, resize/recenter shapes, and edit sleeping bodies.
-2. Toggle gravity, mass zero/nonzero, kinematic state and object activity. Apply
-   forces/impulses in onFixedUpdate, including catch-up frames with multiple steps.
-   Check interpolated movement and scripted per-axis position changes.
-3. Walk/jump/sprint a CharacterController on floors, slopes and mesh stairs;
-   verify grounding, ceiling/wall constraints and no unwanted body rotation.
-4. Check trigger enter/stay/exit on stationary objects and moving objects, disabled
-   objects, removed shapes and destroyed entities. A resting solid contact must
-   not send Exit merely because its body sleeps. Check both participants' callbacks.
-5. Import a glTF with concave holes, assign a Mesh collider, and check raycasts,
-   sphere/box queries and dynamic primitives against it. Verify reflected/nonuniform
-   scale, collider center, mesh-detail changes and no convex/box fallback.
-6. Verify nearest/all ray queries with ignored layers and rays originating inside
-   primitives; verify overlap filtering and duplicate triangle-hit suppression.
-7. Stop/start Play repeatedly, open another project and create/reset multiple Physics
-   instances. Check invalid/missing collider assets produce useful diagnostics.
-8. Import OBJ with MTL/textures and both embedded/external-buffer animated glTF/GLB;
-   verify clips, skinning, material grouping, preview and serialized assets. Confirm
-   FBX/DAE/STL are not offered or converted and old baked assets still open.
-9. Add each Collider shape from the submenu, reset it, and Undo/Redo the Inspector
-   action. Confirm adding another Collider is disabled rather than replacing one.
-
 Graphical/physics runtime behavior, solver tuning and Windows compatibility require
 manual verification; a successful headless compile/link alone does not establish
 runtime correctness or a measured performance gain.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

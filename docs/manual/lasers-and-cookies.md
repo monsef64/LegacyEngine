@@ -22,24 +22,6 @@ ordinary material blending. Settings participate in save/load, prefabs,
 subtree duplication, component copy/paste/Reset, Inspector reordering and undo.
 Hit state is transient and never serialized.
 
-### Lua
-
-```lua
-local laser = self:addComponent(Laser) -- or self:getComponent(Laser)
-laser.color = {1, 0.05, 0.02}
-laser.intensity = 4
-laser.range = 30
--- Increase the outer width before increasing the core beyond its current bound.
-laser.glowWidth = 0.2
-laser.width = 0.02
-laser.impactSize = 0.3
-laser.enabled = true
--- Read-only snapshots from the latest query (scripts run before the next query).
-local didHit = laser.hit
-local endpoint = laser.endPosition
-local normal = laser.hitNormal -- meaningful only on a hit
-```
-
 Laser supports the existing component type tokens/string lookup, hierarchy
 lookup, removal and exported component references. RGB reads return copies:
 assign a whole table instead of mutating `laser.color.x`.
@@ -67,12 +49,6 @@ straight up/down. Non-square images stretch into the square projection.
 Shadows and cookies are independent: disable Cast dynamic shadows and the
 cookie still projects. Cookies modulate both diffuse and specular light.
 
-```lua
-local spot = self:getComponent(SpotLight)
-spot.cookie = "Textures/window-cookie.png" -- project-relative, validated
--- spot.cookie = "" -- remove projection
-```
-
 Cookies use the asynchronous material-image cache. A missing/pending/corrupt
 image falls back to a plain spotlight, with load failures in the existing
 material error reporting. Visible cookies are linearly resampled to a shared
@@ -92,32 +68,8 @@ Settings are saved in text v24 / JSON v18. Older supported projects without
 cookies or lasers continue loading with an empty cookie/no laser. Current files
 are not expected to load in older engine binaries.
 
-## Manual verification (no automated tests)
+## Current scripting scope
 
-1. Create a Laser aimed at a Box collider. Move/rotate emitter and target; check
-   nearest-hit clipping, range misses, and the surface glow on floors/walls and
-   sloped surfaces. Move an opaque object between camera and beam: depth testing
-   should hide the occluded portion. Check near-parallel viewing and wide/narrow
-   cores in perspective and orthographic cameras.
-2. Repeat with sphere/capsule/concave mesh and moving Rigidbody colliders, inactive
-   targets, multiple colliders in line, and a self collider. Check Scene, docked
-   Game, detached Game, multiple cameras, Play pause and stop.
-3. Save/reload laser levels and prefabs; duplicate parent/child hierarchies;
-   copy/paste/Reset/reorder/remove components; undo/redo. Exercise Lua settings,
-   destroyed handles, invalid values, read-only hit data and exported references.
-4. Give a spotlight an asymmetric RGB/alpha image (letters/arrows are useful).
-   Verify orientation, cone edges, roll and vertical aim, intensity, specular,
-   range, and shadows off/on. Try multiple lights/images and exceed the existing
-   16-light visibility limit; no cookie should leak onto a different light.
-5. Remove/replace/rename the image, clear/reassign Cookie, and switch between
-   projects with identical relative filenames. Verify async fallback/reload,
-   no previous-project leakage, and no stale pattern after clearing.
-6. Save/reload older scenes without cookies; save new scenes with cookies, use
-   component Reset/copy/paste and undo/redo; check project dirty tracking.
-7. Bake an asymmetric cookie onto a static floor/wall with soft shadows enabled;
-   compare orientation/tint to realtime, including alpha and rolled lights.
-   Move the light or edit its cookie: old baked pattern must remain until rebake.
-   Test bake cancellation and missing-image errors.
-8. Validate shaders, image appearance, GL state restoration with particles/
-   transparency, performance, and MinGW-w64 on Windows manually. Headless Linux
-   compile/link validation alone does not establish visual correctness or FPS.
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

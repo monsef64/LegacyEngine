@@ -78,16 +78,6 @@ Water object. Geometry is cached (up to 32 entries, with separate render/surface
 per source, including refinement. Large meshes and many buoyant bodies increase
 CPU cost; target-hardware performance has not been measured.
 
-```lua
-local water = self:getComponent(Water) or self:addComponent(Water)
-water.shaderStyle = 7
-water.waveHeight = 0.06
-water.waveLength = 3
-water.waveSpeed = 0.7
-water.flowing = true
--- water.mesh = "Models/pond.mesh" -- optional, otherwise use this MeshRenderer
-```
-
 ## Bone Attachment
 
 Add **Bone Attachment** to the object you want to attach, such as a sword or a
@@ -119,16 +109,6 @@ when duplicating a whole hierarchy or loading scenes/prefabs. A bone is stored b
 node index: reselect it after a model reimport changes skeleton ordering.
 Attachment chains and inheriting animated bone scale/shear are not supported.
 
-```lua
-local attachment = self:addComponent(BoneAttachment)
-attachment.source = character -- animated GameObject
-attachment.node = 12          -- use the index shown by the Inspector
-attachment.offset = {x=0.05, y=0, z=0}
-attachment.rotation = {x=0, y=90, z=0}
-attachment.enabled = true
--- attachment.error is read-only; vector getters return copies.
-```
-
 ## Manual verification
 
 No automated tests were added or run. Linux compilation and shader validation do
@@ -148,7 +128,6 @@ not verify desktop appearance or attachment alignment. Check manually:
   undo/redo settings and switch scenes/projects. Play-time edits must revert on
   Stop. Check previous vehicle/grass/cloud/river workflows remain functional.
 
-
 ## Smooth water highlight follow-up
 
 Water lighting now uses smoothly interpolated base normals and analytic slopes
@@ -165,3 +144,9 @@ planes in all styles, especially Industrial canal, and inspect grazing highlight
 for triangle seams. Repeat on sloped rivers and curved/imported surfaces with
 flat source normals; verify waves, foam, transparency and below-water rendering.
 GLSL validation/builds do not replace these desktop appearance checks.
+
+## AngelScript availability
+
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).

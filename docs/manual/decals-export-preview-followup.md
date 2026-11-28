@@ -25,3 +25,9 @@ No automated tests are added/run. Verify on Linux and Windows MinGW-w64 desktops
 
 Record CPU/GPU, driver, asset set and frame times; preview performance and desktop
 rendering are not considered validated by compilation alone.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

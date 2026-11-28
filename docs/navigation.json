@@ -9,7 +9,7 @@
   },
   {
     "file": "building.md",
-    "title": "Build and test"
+    "title": "Build and manual verification"
   },
   {
     "file": "architecture.md",
@@ -52,12 +52,20 @@
     "title": "Prefab workflow"
   },
   {
+    "file": "learn-angelscript.md",
+    "title": "Learn AngelScript"
+  },
+  {
     "file": "scripting.md",
-    "title": "LegacyScript"
+    "title": "AngelScript integration"
+  },
+  {
+    "file": "animator.md",
+    "title": "Animator state machines"
   },
   {
     "file": "game-ui.md",
-    "title": "In-game UI (RmlUi)"
+    "title": "Removed in-game UI"
   },
   {
     "file": "first-person.md",
@@ -69,7 +77,7 @@
   },
   {
     "file": "vehicles.md",
-    "title": "Vehicle physics and scripting"
+    "title": "Vehicle physics"
   },
   {
     "file": "water-and-attachments.md",
@@ -77,11 +85,11 @@
   },
   {
     "file": "scripting-reference.md",
-    "title": "Scripting Reference"
+    "title": "AngelScript API reference"
   },
   {
     "file": "game-services.md",
-    "title": "Screen, Game, Saving and File"
+    "title": "Scripting services and scope"
   },
   {
     "file": "audio-input.md",
@@ -89,7 +97,7 @@
   },
   {
     "file": "vscode.md",
-    "title": "VS Code extension"
+    "title": "Editing AngelScript"
   },
   {
     "file": "json.md",
@@ -106,6 +114,10 @@
   {
     "file": "skybox.md",
     "title": "Skybox component"
+  },
+  {
+    "file": "recoil.md",
+    "title": "Camera recoil"
   },
   {
     "file": "debug.md",

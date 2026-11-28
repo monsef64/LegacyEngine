@@ -7,6 +7,7 @@ license remains in the repository/package root `LICENSE`.
 
 | Component | Source/version used by this checkout | Notice |
 | --- | --- | --- |
+| AngelScript | pinned c81df254037524b18cd41a57805cfec76acd05bf, zlib license | AngelScript.txt |
 | Monocypher | 4.0.2, used under BSD-2-Clause | Monocypher.txt |
 | SDL | release-3.4.20 (CMake default) | SDL3.txt |
 | Jolt Physics | v5.3.0 | Jolt.txt |
@@ -15,9 +16,6 @@ license remains in the repository/package root `LICENSE`.
 | Recast Navigation / Detour | v1.6.0 | RecastNavigation.txt |
 | Dear ImGui | v1.92.5-docking | DearImGui.txt |
 | ImGuizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 | ImGuizmo.txt |
-| Lua | v5.4.8 | Lua.txt |
-| RmlUi (core and SDL3/OpenGL3 adapters) | 6.1 / 58c751531f4c1a1eb2dc56f409b8e8a323a0c9ad | RmlUi.txt, RmlUi-containers.txt |
-| FreeType (font rasterizer) | 2.13.3, used under the FreeType License (FTL) | FreeType.txt, freetype-bundled/ |
 | glad and generated OpenGL/Khronos headers | glad 2.0.8 | glad.txt, Khronos.txt, Apache-2.0.txt |
 | miniaudio | vendored `third_party/miniaudio` | miniaudio.txt |
 | simdjson | vendored 3.12.3 | simdjson.txt |
@@ -37,7 +35,7 @@ yuv2rgb license. HIDAPI offers a choice of licenses; including its GPL alternati
 text does not mean that alternative has been selected for the engine.
 
 The upstream notice texts are preserved. A few source-embedded license comments
-(Lua, Khronos, pugixml, MiniZip, miniz, Open3DGC, and Assimp's stb_image) are extracted
+(Khronos, pugixml, MiniZip, miniz, Open3DGC, and Assimp's stb_image) are extracted
 without rewriting their terms. Apache-2.0.txt provides the full Apache license text
 also referenced by glad.
 
@@ -53,6 +51,3 @@ Release packaging runs this command before copying `data/`. If dependencies or
 vendored assets change, review this index and any new embedded notices as well.
 A build using a system-provided SDL may need the corresponding distributor's
 additional notices; the checked-in SDL notice matches the default vendored build.
-
-Portions of this software are copyright © 2024 The FreeType Project
-(<https://freetype.org>). All rights reserved. See FreeType.txt.

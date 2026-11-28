@@ -39,24 +39,6 @@
 `ParticleSystem` works with add/get/remove, scene and hierarchy component lookup,
 component aliases (`object.particleSystem`) and typed script exports:
 
-```lua
-@export effect ParticleSystem
-
-function onStart()
-    local ps = self:getComponent(ParticleSystem)
-    -- Or assign effect by dragging a component/GameObject to the export.
-    ps:setPreset("Sparkles")
-    ps.playOnAwake = false
-    ps.rate = 0
-    ps.loop = false
-    ps.shape = ParticleSystem.Sphere
-    ps.blend = ParticleSystem.Additive
-    ps.color = {1, 0.7, 0.2}
-    ps.gravity = {x = 0, y = -1, z = 0}
-    ps:emit(50)
-end
-```
-
 Methods: `play()`, `pause()`, `resume()`, `stop(clearParticles=true)`, `restart()`,
 `clear()`, `emit(count)` (0–10000), and `setPreset("Fire"|"Smoke"|"Sparkles")`.
 `stop(false)` stops emission and lets remaining particles drain. `clear()` removes
@@ -97,37 +79,7 @@ rendering does not participate in lightmap baking.
 Current legacy text schema is version 24 / JSON version 18; older supported scenes load
 without particle components. New particle settings are stored as validated JSON.
 
-## Manual checks (no automated tests added or run)
-
-1. Add an emitter and apply each preset. Inspect the generated sprites visually
-   for orientation, tinting, soft alpha, and absence of rectangular borders.
-2. Check every shape, local/world transform behavior, lifetime/speed/size ranges,
-   gravity/drag, fades, rotation, duration/delay, loop, burst and capacity limits.
-3. Play, pause, resume, stop and restart the selected Scene preview; change its
-   speed, deselect/reselect, hide Scene, and move/resize/dock the viewport. Verify
-   playback clicks do not select/move objects or break Scene asset drag/drop.
-4. Enter/stop/pause/resume Play and test docked/separate Game views and multiple
-   cameras. Simulation speed must not multiply when more views are rendered.
-   Edit preview should not appear in the Game view outside Play mode.
-5. Save/reload levels and prefabs; duplicate/copy/paste emitter hierarchies; use
-   component Reset/copy/paste and undo/redo. Verify settings persist, internal
-   ParticleSystem exports remap, and runtime particles do not persist to disk.
-6. Exercise every Lua method, settings type/range errors, destroyed/removed handles,
-   `self.particleSystem`, scene/hierarchy lookup, and component export assignment.
-   Verify extension completions and export diagnostics recognize ParticleSystem.
-7. Try a custom alpha texture and sprite sheet; move/rename it, switch projects,
-   and remove/restore the file. Verify streaming fallback and root-cache isolation.
-8. Stress the emitter/global budgets and compare frame times with alpha smoke and
-   additive sparks. Verify visuals and Windows MinGW-w64 manually; Linux compile/
-   link validation does not establish shader execution, image quality or FPS.
-
 ## Optional collisions
-
-Enable **Physics > Collision** in the particle Inspector. Particle centres sweep
-against active physics colliders, excluding the emitter itself. Restitution
-controls bounce (0–1) and collision friction controls tangential velocity loss
-(0–1). These settings persist and are available through the existing Lua
-settings API as `collision`, `restitution`, and `collisionFriction`.
 
 Both local- and world-space particles are supported. Collisions are point-ray
 sweeps, not sphere sweeps; billboard edges may intersect geometry. There is at
@@ -139,3 +91,9 @@ Manual checks: launch sparks at Box, Sphere and concave colliders; vary bounce
 and friction; move/rotate/scale local-space emitters; exclude the emitter collider;
 compare Collision off/on; save/reload and undo settings. Verify Scene preview and
 Play mode, including moving colliders. No automated tests were added or run.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

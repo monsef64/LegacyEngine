@@ -18,9 +18,9 @@ class DocumentationTests(unittest.TestCase):
             self.assertIn('scripting.html', pages)
             self.assertIn('scripting-reference.html', pages)
             self.assertIn('href="scripting-reference.html"', pages['index.html'])
-            self.assertIn('fadeSkybox', pages['scripting-reference.html'])
+            self.assertIn('FixedUpdate', pages['scripting-reference.html'])
             self.assertTrue((Path(temp) / 'scripting-reference.html').is_file())
-            self.assertIn('<pre class="highlight"><code class="language-lua">', pages['scripting.html'])
+            self.assertIn('<pre class="highlight"><code class="language-angelscript">', pages['scripting.html'])
             self.assertIn('aria-current="page"', pages['index.html'])
             self.assertIn('href="building.html"', pages['index.html'])
             self.assertIn('/blob/test-revision/', pages['building.html'])
@@ -33,8 +33,8 @@ class DocumentationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             pages = builder.build(Path(temp))
             reference = pages['scripting-reference.html']
-            self.assertIn('<span class="kr">function</span>', reference)
-            self.assertIn('class="language-legacyscript"', pages['prefabs.html'])
+            self.assertIn('<span class="kt">void</span>', reference)
+            self.assertIn('class="language-angelscript"', pages['learn-angelscript.html'])
             self.assertIn('.highlight .', (Path(temp) / 'style.css').read_text())
             self.assertNotIn('<script', reference)
 

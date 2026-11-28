@@ -34,3 +34,9 @@ No automated tests are added or run for this change.
 
 Linux compilation does not verify Windows MinGW builds, interactive rendering,
 driving feel, Trash behavior or the user's particular MDL file.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

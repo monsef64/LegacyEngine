@@ -18,10 +18,6 @@ Select a River and enable **Edit river curve** in the Scene toolbar. The Inspect
 - Right-click a point for insert/delete actions.
 - Curves retain the 2–64-point limit and editor undo history.
 
-## Component organization
-
-Add Component and Create menus now group Clouds, Fog, River and Terrain under **Environment**; lights under **Lights**; and FPS camera under **Cameras > FPS**. CameraEffects displays as **Camera Effects**. These are editor display names: existing serialized and Lua component identifiers remain unchanged.
-
 ## Manual verification
 
 - Paint existing grass samples and confirm bases touch the terrain and tips face upward.
@@ -53,3 +49,9 @@ Manual checks: orbit particles, offset models, empty transforms and parented obj
 repeat from top/bottom axis views and compare gizmo alignment. Switch grass types,
 orbit and enter Play, then save/reopen terrain. Inspect cloud box corners from
 inside and outside in both modes. Desktop checks remain pending.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

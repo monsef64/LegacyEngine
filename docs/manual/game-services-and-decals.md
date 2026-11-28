@@ -58,3 +58,9 @@ OpenGL build; repeat player-specific items on Windows MinGW-w64 and Linux.
   verify shutdown proceeds after ten seconds. Repeat requests must not restart
   the deadline or redeliver the pre-quit event.
 - Editor Stop remains immediate. Forced OS termination is outside this contract.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

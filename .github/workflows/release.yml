@@ -11,6 +11,7 @@ on:
       - 'src/**'
       - 'third_party/**'
       - 'CMakeLists.txt'
+      - 'cmake/**'
       - 'VERSION'
       - 'tools/release_version.py'
       - 'docs/**'
@@ -25,6 +26,7 @@ on:
       - 'src/**'
       - 'third_party/**'
       - 'CMakeLists.txt'
+      - 'cmake/**'
       - 'VERSION'
       - 'tools/release_version.py'
       - 'docs/**'
@@ -203,10 +205,8 @@ jobs:
           cp LICENSE "$package/"
           cp -r build/docs "$package/docs"
           test -s "$package/docs/scripting-reference.html"
-          cp -r scripts "$package/"
           python3 tools/collect_licenses.py build
           cp -r data "$package/"
-          cp .luarc.json "$package/"
           test -s "$package/data/license/SDL3.txt"
           test -s "$package/data/license/assimp.txt"
           tar -czf "$package.tar.gz" "$package"
@@ -221,44 +221,6 @@ jobs:
           if-no-files-found: error
 
 
-  vsix:
-    name: Build LegacyScript VSIX
-    needs: version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: extensions/legacyscript
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: extensions/legacyscript/package-lock.json
-      - name: Install extension dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Generate API and package VSIX
-        run: npm run generate && npm run package
-      - name: Upload separate installable VSIX file
-        uses: actions/upload-artifact@v4
-        with:
-          name: legacyscript-vsix
-          path: extensions/legacyscript/legacyscript.vsix
-          if-no-files-found: error
-
-      - name: Package Sublime Text support
-        working-directory: .
-        run: |
-          python3 -m zipfile -c LegacyScript-SublimeText4.zip extensions/sublime-legacyscript
-      - uses: actions/upload-artifact@v4
-        with:
-          name: legacyscript-sublime
-          path: LegacyScript-SublimeText4.zip
-          if-no-files-found: error
-
   windows:
     name: Windows packages
     needs: version
@@ -268,7 +230,7 @@ jobs:
 
   publish:
     name: Publish complete GitHub Release
-    needs: [version, linux, windows, vsix]
+    needs: [version, linux, windows]
     if: needs.version.outputs.tag != ''
     runs-on: ubuntu-24.04
     permissions:
@@ -292,12 +254,10 @@ jobs:
           mkdir release-assets
           # Documentation is uploaded as a directory; recreate its standalone zip.
           python3 -m zipfile -c release-assets/legacyengine-docs.zip release-artifacts/legacyengine-docs/*
-          find release-artifacts -type f \( -name '*.tar.gz' -o -name 'LegacyEngine-*.zip' -o -name '*.vsix' -o -name 'LegacyScript-SublimeText4.zip' \) -exec cp {} release-assets/ \;
+          find release-artifacts -type f \( -name '*.tar.gz' -o -name 'LegacyEngine-*.zip' \) -exec cp {} release-assets/ \;
           test -s "release-assets/LegacyEngine-${{ needs.version.outputs.version }}-linux-x86_64.tar.gz"
           test -s "release-assets/LegacyEngine-${{ needs.version.outputs.version }}-Windows-x64.zip"
           test -s "release-assets/LegacyEngine-${{ needs.version.outputs.version }}-Windows7-x64-experimental.zip"
-          test -s release-assets/legacyscript.vsix
-          test -s release-assets/LegacyScript-SublimeText4.zip
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
       - name: Publish after all builds succeeded
         shell: bash

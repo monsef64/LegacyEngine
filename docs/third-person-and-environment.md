@@ -9,16 +9,11 @@ camera under that root and leave the target empty. Set its Camera **Active** if
 another Game camera is already active. Newly created cameras activate only when
 there is no existing active camera, matching the other camera presets.
 
-During Play, focus Game and **hold right mouse** to orbit (a script-locked cursor
-also enables orbit). **Mouse wheel** changes desired distance. There is no
-automatic character movement/rotation: attach your existing controller to the
-target. Scene editing continues to use the editor camera, not TPS controls.
-
 | Setting | Purpose |
 | --- | --- |
 | Enabled | Enable the TPS pose driver |
 | Follow target | Hierarchy drag-and-drop target; Clear target returns to Transform parent |
-| Lock mouse in Play | Optional cursor lock; scripting: `lockMouse`, default false |
+| Lock mouse in Play | Optional native cursor lock; default false |
 | Target offset | World-space offset, default `(0, 1.5, 0)` |
 | Distance / min / max | Desired distance and zoom limits |
 | Yaw / pitch | Orbit angles in degrees, independent of target rotation |
@@ -48,45 +43,12 @@ current camera pose unchanged. Camera state pauses with Play; Stop restores the
 edit scene. Settings and target references persist and remap in hierarchy copies
 and prefabs; smoothing history and obstruction distance are runtime-only.
 
-### LegacyScript example
+### Script integration
 
-Attach this to the camera and assign `player` by lookup or an exported reference:
-
-```lua
-function onStart()
-    local player = findGameObjectByName("Player")
-    local tps = self:getComponent(TPSCamera) or self:addComponent(TPSCamera)
-    tps.target = player
-    tps.offset = {x=0, y=1.5, z=0}
-    -- Defaults support this distance. When changing limits, widen them before
-    -- assigning a distance that was outside the previous interval.
-    tps.distance = 5
-    tps.shoulder = 0.4
-    tps.smoothing = 10
-    tps.collision = true
-    tps.lockMouse = true -- set false to release the TPS-owned cursor lock
-    self:getComponent(Camera).active = true
-end
-```
-
-TPSCamera supports `get/add/removeComponent`, component searches and exported
-component references. All Inspector settings above are writable fields using the
-camelCase names in `scripts/definitions/legacyengine.lua`. Assign offset as a
-**complete vector**; its getter returns a copy. `resolvedDistance` is read-only.
-Setting `target=nil` returns to parent following. Use `enabled=false` to release
-the camera Transform. `mouseLook=false` allows scripted yaw/pitch with optional
-wheel zoom; input is read only while the Game input context is enabled.
+TPS-specific controls are not exposed to AngelScript yet. Configure the native
+component through Inspector; see the [current API](scripting-reference.md).
 
 ## Skybox-colored environment light
-
-On Skybox, enable **Affect environment** and tune **Environment intensity**
-(0..5, default 1). It is **off by default**, including for old scenes. In Lua:
-
-```lua
-local sky = self:getComponent(Skybox)
-sky.affectEnvironment = true
-sky.environmentIntensity = 1.2
-```
 
 The renderer samples the decoded sky image at load/reload time and computes a
 small upper-sky-weighted average. LDR samples are converted approximately to
@@ -109,7 +71,7 @@ Multiple skyboxes use the first enabled active one, as the background already do
 Vehicle suspension supports free pitch/roll with independent spring/damper wheel
 contacts. Anti-roll strength has been removed. There is no hard upright rotation
 lock or airborne world-up correction; center-of-mass offsets remain available.
-See [Vehicles](vehicles.md#suspension-and-center-of-mass).
+See [Vehicles](vehicles.md#inspector-settings).
 
 ## Terrain and Scene selection
 
@@ -150,31 +112,8 @@ accurate animated picking is required. Selection is nearest-hit, not a GPU ID pa
 No automated tests were added or run. Compilation/shader checks do not establish
 visual appearance or driving behavior. On the desktop build:
 
-1. Compare sunset/day/HDR/empty skies with Affect environment off/on at 0/1/5;
-   inspect lit objects, terrain, foliage, shadows and baked objects. Test sky fades,
-   missing textures, scene/project switches and material previews.
-2. Drive fast on flat ground and steer abruptly at assist 1 and 0; repeat with
-   brakes, handbrake, low grip, hills, curbs and external impacts. Inspect wheel
-   angle alignment and confirm airborne/collision rotation remains physical.
-3. Create TPS by both menus and Lua; follow a walking character and vehicle. Test
-   parent/default/explicit/missing targets, orbit, pitch limits, zoom, shoulder,
-   smoothing, narrow doors, wall corners, terrain and thin obstructions with
-   colliders. Try large near clips, pause/resume and a separate Game window.
-4. Save/reopen scenes/prefabs; copy a target/camera hierarchy and verify remapped
-   references. Change settings during Play and confirm Stop restores them. Check
-   FPS, Camera tracking/shake, component searches and exports still work.
-5. Select terrain from above/below, imported mesh children and empty model roots;
-   Ctrl-click children. Check inactive/broken assets remain selectable in Hierarchy.
-   Inspect terrain boundaries, internal LOD seams and surface collision.
-6. Test middle/Shift-middle navigation without unwanted selection/gizmo drags;
-   create small objects with the editor orbit target very far away. Check default
-   uncapped behavior and existing saved caps/VSync. Reset individual fields, undo
-   them, and verify sibling fields/components are unchanged.
+## AngelScript availability
 
-
-`TPSCamera.lockMouse` is saved with the camera and can be changed by scripts at
-runtime. Only the active Game camera requests this lock, while Play is running
-and Game has input focus. Disabling the driver, switching cameras, pausing,
-stopping or losing application focus releases its owned lock. Restoring Game
-focus can reacquire it while `lockMouse=true`. This does not change Scene freecam
-or a cursor lock requested independently by a script before TPS takes ownership.
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).
