@@ -11,6 +11,14 @@ function send(value) {
     process.stdout.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
 }
 function notify(method, params) { send({ jsonrpc: '2.0', method, params }); }
+function argumentSnippet(parameter, index) {
+    const name = parameter.match(/(\w+)\s*(?:=.*)?$/)?.[1] || 'value';
+    const fallback = parameter.includes('=') ? parameter.slice(parameter.indexOf('=') + 1).trim() : null;
+    const placeholder = '${' + (index + 1) + ':' + (fallback ?? name) + '}';
+    if (fallback !== null) return placeholder;
+    if (/\bstring\b/.test(parameter)) return '"' + placeholder + '"';
+    return /@\s*&out\b/.test(parameter) ? '@' + placeholder : placeholder;
+}
 function mask(text) {
     return text.replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
         v => v.replace(/[^\r\n]/g, ' '));
@@ -45,7 +53,8 @@ function wordAt(text, at) {
 }
 function receiver(text, at) {
     const prefix = mask(text.slice(0, at));
-    if (/Input\s*::\s*\w*$/.test(prefix)) return 'Input';
+    const namespace = /\b(Input|Physics|Scene|Levels|Tasks|Events|SaveData)\s*::\s*\w*$/.exec(prefix);
+    if (namespace) return namespace[1];
     if (/self\s*\.\s*(position|scale)\s*\.\s*\w*$/.test(prefix)) return 'Vector3';
     const m = /(\w+)\s*\.\s*\w*$/.exec(prefix);
     if (!m) return null;
@@ -134,7 +143,7 @@ function handle(method, p) {
             completionProvider: { triggerCharacters: ['.', ':'] }, hoverProvider: true,
             signatureHelpProvider: { triggerCharacters: ['(', ','] }, definitionProvider: true,
             documentSymbolProvider: true, codeActionProvider: { codeActionKinds: ['quickfix'] } },
-            serverInfo: { name: 'LegacyEngine AngelScript', version: '0.1.0' } };
+            serverInfo: { name: 'LegacyEngine AngelScript', version: '0.3.0' } };
     }
     if (method === 'shutdown') { shutdown = true; for (const uri of documents.keys()) cancel(uri); return null; }
     if (method === 'exit') process.exit(shutdown ? 0 : 1);
@@ -162,13 +171,21 @@ function handle(method, p) {
     const d = documents.get(uri); if (!d) return null;
     const text = d.text, at = p.position ? offset(text, p.position) : 0;
     if (method === 'textDocument/completion') {
-        const list = entries(text, at).map(e => ({ label: e.name, detail: e.signature, documentation: doc(e), kind: e.params === null ? 10 : 3,
-            insertTextFormat: 2, insertText: e.params === null ? e.name : e.name + '(' + e.params.map((param, i) => '${' + (i + 1) + ':' + (param.match(/(\w+)\s*(?:=.*)?$/)?.[1] || 'value') + '}').join(', ') + ')' }));
+        const list = entries(text, at).filter((e,i,all) => e.name !== 'GetComponent' || i === all.findIndex(v => v.name === e.name)).map(e => ({ label: e.name, detail: e.signature, documentation: doc(e), kind: e.params === null ? 10 : 3,
+            insertTextFormat: 2, insertText: e.params === null ? e.name : e.name + '(' + e.params.map(argumentSnippet).join(', ') + ')' }));
+        for (const item of list) if (item.label === 'GetComponent') {
+            item.detail = 'GetComponent(@handle) — 33 typed output overloads';
+            item.insertText = 'GetComponent(@${1:component})';
+        }
         if (!receiver(text, at)) {
             list.push(...symbols(text).map(s => ({ label: s.name, detail: s.type, kind: s.functionLike ? 3 : 6 })));
+            list.push({ label: 'asCharacterController', kind: 15, insertTextFormat: 2,
+                insertText: 'CharacterController@ controller;\nvoid Awake() { self.GetComponent(@controller); }\nvoid FixedUpdate(float dt)\n{\n    if (controller is null || !controller.isValid()) return;\n    Vector3 direction;\n    if (Input::isButtonDown("MoveForward")) direction.z -= 1.0f;\n    if (Input::isButtonDown("MoveBackward")) direction.z += 1.0f;\n    if (Input::isButtonDown("MoveLeft")) direction.x -= 1.0f;\n    if (Input::isButtonDown("MoveRight")) direction.x += 1.0f;\n    controller.move(direction, Input::isButtonDown("Sprint"));\n    if (Input::isButtonPressed("Jump")) controller.jump();\n    $0\n}',
+                documentation: 'Native CharacterController movement; configure existing components and named input actions first. No dt multiplier.' });
             for (const callback of api.callbacks) list.push({ label: 'as' + callback.name, kind: 15, insertTextFormat: 2,
                 insertText: `void ${callback.name}(${callback.params.join(', ')})\n{\n    $0\n}`, documentation: callback.doc });
-            for (const keyword of 'Input void bool int uint float double string auto const class namespace if else for while return true false null is'.split(' ')) list.push({ label: keyword, kind: 14 });
+            for (const keyword of 'Input Physics Scene Levels Tasks Events SaveData void bool int uint float double string auto const class namespace if else for while return true false null is'.split(' ')) list.push({ label: keyword, kind: 14 });
+            for (const type of Object.keys(api).filter(k => !['globals','callbacks','Input','Physics','Scene','Levels','Tasks','Events','SaveData','string','Vector3'].includes(k))) list.push({ label: type, kind: 7 });
         }
         return list;
     }
@@ -188,7 +205,13 @@ function handle(method, p) {
         if (i < 0) return null;
         const name = /(\w+)\s*$/.exec(prefix.slice(0, i))?.[1];
         const e = entries(text, i).find(e => e.name === name && e.params !== null);
-        return e ? { signatures: [{ label: e.signature, documentation: doc(e), parameters: e.params.map(label => ({ label })) }], activeSignature: 0, activeParameter: Math.min(commas, Math.max(0, e.params.length - 1)) } : null;
+        if (!e) return null;
+        const overloads = name === 'GetComponent' ? api.GameObject.filter(v => v.name === name) : [e];
+        const handle = /@\s*(\w*)$/.exec(prefix.slice(i+1))?.[1];
+        const type = symbols(text).filter(s => s.name === handle && s.at < at).at(-1)?.type;
+        return { signatures: overloads.map(v => ({ label:v.signature,documentation:doc(v),parameters:v.params.map(label => ({label})) })),
+            activeSignature:Math.max(0,overloads.findIndex(v => v.params[0]?.startsWith(type+'@'))),
+            activeParameter:name === 'GetComponent' ? 0 : Math.min(commas,Math.max(0,e.params.length-1)) };
     }
     if (method === 'textDocument/definition') return symbols(text).filter(s => s.name === wordAt(text, at).name).map(s => ({ uri, range: range(text, s.at, s.name.length) }));
     if (method === 'textDocument/documentSymbol') return symbols(text).map(s => ({ name: s.name, detail: s.type, kind: s.functionLike ? 12 : 13, range: range(text, s.at, s.name.length), selectionRange: range(text, s.at, s.name.length) }));

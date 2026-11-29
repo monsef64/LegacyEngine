@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdint>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -15,7 +17,9 @@ struct AudioListener {
 };
 struct AudioSource {
     inline static constexpr const char* eventNames[]{
-        "onAudioStarted", "onAudioFinished", "onAudioPaused", "onAudioResumed", "onAudioStopped"};
+        "AudioStarted", "AudioFinished", "AudioPaused", "AudioResumed", "AudioStopped"};
+    inline static std::atomic<std::uint64_t> nextEventInstance{1};
+    std::uint64_t eventInstance=nextEventInstance.fetch_add(1,std::memory_order_relaxed);
     std::array<unsigned, 5> eventSequence{};
     std::vector<int> pendingEvents;
     void notify(int event) {

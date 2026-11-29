@@ -26,8 +26,10 @@ project build. See [build and manual verification](building.md).
 
 AngelScript is an initial integration, not an automatic binding of every native
 subsystem. Use [the API reference](scripting-reference.md) as the supported surface.
-Full native component bindings, Inspector custom fields, hot reload, a complete semantic
-language server and an interactive script debugger are not implemented.
+All 33 Inspector component types have typed existing-component access and a reviewed
+field/command subset in the [component API](components-scripting.md). Deep asset-array
+editing, custom Inspector fields, hot reload, a full semantic language server and an
+interactive script debugger are not implemented.
 
 A desktop OpenGL environment is needed for graphical checks. Native dialogs,
 clipboard, system Trash, audio hardware and physical gamepads need target-platform

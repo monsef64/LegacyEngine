@@ -69,7 +69,7 @@ def build(output, revision='main'):
     pages = {}
     esc = html.escape
     for index, entry in enumerate(navigation):
-        md = markdown.Markdown(extensions=['fenced_code', 'tables', 'toc', 'sane_lists'], extension_configs={'toc': {'toc_depth': '2-3'}})
+        md = markdown.Markdown(extensions=['fenced_code', 'tables', 'toc', 'sane_lists', 'md_in_html'], extension_configs={'toc': {'toc_depth': '2-3'}})
         content = md.convert((SOURCE / entry['file']).read_text(encoding='utf-8'))
 
         def highlight_block(match):
@@ -81,6 +81,9 @@ def build(output, revision='main'):
                 return match.group(0)
             code = html.unescape(match.group(2))
             colored = highlight(code, lexer, HtmlFormatter(nowrap=True))
+            if language in ('angelscript', 'as'):
+                # C++ highlighting is close, but AngelScript's handle token is valid.
+                colored = colored.replace('<span class="err">@</span>', '<span class="o">@</span>')
             return f'<pre class="highlight"><code class="language-{language}">{colored}</code></pre>'
         content = re.sub(r'<pre><code class="language-([a-zA-Z0-9_+-]+)">(.*?)</code></pre>', highlight_block, content, flags=re.S)
 

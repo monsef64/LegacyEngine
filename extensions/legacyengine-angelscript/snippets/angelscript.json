@@ -60,6 +60,251 @@
       "        self.translate(speed * dt, 0.0f, 0.0f);",
       "}"
     ],
-    "description": "Named input movement; define the action first."
+    "description": "Direct Transform lesson, not physics-based character movement."
+  },
+  "CharacterController movement": {
+    "prefix": "asCharacterController",
+    "description": "Native physics-based character movement. Requires configured CharacterController/capsule/RigidBody and named input actions.",
+    "body": [
+      "CharacterController@ controller;",
+      "",
+      "void Awake()",
+      "{",
+      "    self.GetComponent(@controller);",
+      "}",
+      "",
+      "void FixedUpdate(float dt)",
+      "{",
+      "    if (controller is null || !controller.isValid()) return;",
+      "    Vector3 direction;",
+      "    if (Input::isButtonDown(\"MoveForward\")) direction.z -= 1.0f;",
+      "    if (Input::isButtonDown(\"MoveBackward\")) direction.z += 1.0f;",
+      "    if (Input::isButtonDown(\"MoveLeft\")) direction.x -= 1.0f;",
+      "    if (Input::isButtonDown(\"MoveRight\")) direction.x += 1.0f;",
+      "    controller.move(direction, Input::isButtonDown(\"Sprint\"));",
+      "    if (Input::isButtonPressed(\"Jump\")) controller.jump();",
+      "    $0",
+      "}"
+    ]
+  },
+  "CollisionEnter": {
+    "prefix": "asCollisionEnter",
+    "body": [
+      "void CollisionEnter(GameObject@ other)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "CollisionStay": {
+    "prefix": "asCollisionStay",
+    "body": [
+      "void CollisionStay(GameObject@ other)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "CollisionExit": {
+    "prefix": "asCollisionExit",
+    "body": [
+      "void CollisionExit(GameObject@ other)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "TriggerEnter": {
+    "prefix": "asTriggerEnter",
+    "body": [
+      "void TriggerEnter(GameObject@ other)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "TriggerStay": {
+    "prefix": "asTriggerStay",
+    "body": [
+      "void TriggerStay(GameObject@ other)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "TriggerExit": {
+    "prefix": "asTriggerExit",
+    "body": [
+      "void TriggerExit(GameObject@ other)",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "MouseEnter": {
+    "prefix": "asMouseEnter",
+    "body": [
+      "void MouseEnter()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "MouseExit": {
+    "prefix": "asMouseExit",
+    "body": [
+      "void MouseExit()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "MouseOver": {
+    "prefix": "asMouseOver",
+    "body": [
+      "void MouseOver()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "MouseDown": {
+    "prefix": "asMouseDown",
+    "body": [
+      "void MouseDown()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "MouseUp": {
+    "prefix": "asMouseUp",
+    "body": [
+      "void MouseUp()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AudioStarted": {
+    "prefix": "asAudioStarted",
+    "body": [
+      "void AudioStarted()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AudioFinished": {
+    "prefix": "asAudioFinished",
+    "body": [
+      "void AudioFinished()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AudioPaused": {
+    "prefix": "asAudioPaused",
+    "body": [
+      "void AudioPaused()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AudioResumed": {
+    "prefix": "asAudioResumed",
+    "body": [
+      "void AudioResumed()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AudioStopped": {
+    "prefix": "asAudioStopped",
+    "body": [
+      "void AudioStopped()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AnimationFinished": {
+    "prefix": "asAnimationFinished",
+    "body": [
+      "void AnimationFinished()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AnimationRestarted": {
+    "prefix": "asAnimationRestarted",
+    "body": [
+      "void AnimationRestarted()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AnimationStopped": {
+    "prefix": "asAnimationStopped",
+    "body": [
+      "void AnimationStopped()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AnimationStarted": {
+    "prefix": "asAnimationStarted",
+    "body": [
+      "void AnimationStarted()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AnimationPaused": {
+    "prefix": "asAnimationPaused",
+    "body": [
+      "void AnimationPaused()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
+  },
+  "AnimationResumed": {
+    "prefix": "asAnimationResumed",
+    "body": [
+      "void AnimationResumed()",
+      "{",
+      "    $0",
+      "}"
+    ],
+    "description": "Native gameplay notification. No on prefix. See the gameplay scripting manual."
   }
 }

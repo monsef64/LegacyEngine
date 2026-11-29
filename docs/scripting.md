@@ -106,18 +106,19 @@ object mutations raise a script exception instead of dereferencing stale data.
 
 ## Saving and exports
 
-The AngelScript component's source path and enabled flag are saved in JSON projects,
+The AngelScript component's source path, enabled flag and typed field overrides are saved in JSON projects,
 levels and prefabs. Duplicate/copy-object, undo snapshots and prefab cloning preserve
 these settings. Files containing AngelScript use JSON format version 28; older
-editors reject them rather than silently dropping the new component. Runtime VM state and global values are not serialized. There are
-no Inspector-exposed custom script fields yet.
+editors reject them rather than silently dropping the new component. Runtime VM state and live global values are not serialized. Explicit
+[Inspector overrides](gameplay-scripting.md#cross-script-calls-and-inspector-fields)
+are authored settings, stored separately and applied before Awake.
 
 Fresh game exports include `.as` assets referenced by components and compile their
 source in the standalone player, using the same runtime/bindings as Play. This first
 version ships source, not precompiled bytecode. Re-export with the updated editor
 and player template; old executables do not acquire AngelScript support automatically.
 
-## Limits and initial scope
+## Limits and scope
 
 - Source files are project-relative `.as` assets, at most 64 KiB each.
 - At most 256 live attachment modules. Compiler/print messages are rate-limited.
@@ -130,9 +131,14 @@ and player template; old executables do not acquire AngelScript support automati
 - This is for **trusted project scripts**, not hostile downloaded code: there is
   no hard per-script heap limit, and native operations/compilation/teardown are not
   fully preemptible by the callback watchdog.
-- No automatic class-based component construction, prefab spawning, cross-script
-  calls, audio/physics/animation bindings, custom callbacks, or bundled language
-  server yet. Earlier proposed API examples are not all implemented.
+- [All 33 Inspector component types](components-scripting.md) have existing-component
+  output-handle lookups and a reviewed property/command surface. No automatic
+  script-class construction or runtime add/remove component API.
+- [Gameplay services](gameplay-scripting.md) provide callbacks, scene/prefab
+  operations, physics queries, tasks/waits/events, cross-script calls, typed
+  Inspector overrides, level requests and bounded persistent save records.
+- [VS Code](vscode.md) and [Zed](zed.md) provide editing support and native compile
+  diagnostics. Runtime breakpoint debugging is not provided.
 
 ## Compatibility and callback names
 
@@ -142,3 +148,6 @@ Existing source assets are left on disk but are not executed as AngelScript.
 
 Callback names are case-sensitive: `Awake`, `Start`, `Update`, `FixedUpdate`, `Destroy`.
 Earlier on-prefixed callback names produce a rename diagnostic, not a compatibility alias.
+
+For collision-aware FPS movement, use the [CharacterController example](first-person.md),
+not direct transform translation.

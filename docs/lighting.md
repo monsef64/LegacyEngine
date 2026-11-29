@@ -71,6 +71,8 @@ handling; no additional culling system is required.
 
 ## AngelScript availability
 
-This page describes native components and editor authoring. These component-specific
-controls are not AngelScript bindings. The complete current script surface is in
-the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).
+This page describes native editor/component behavior. Typed component handles and
+the supported subset of fields/commands are listed in the
+[component scripting catalog](components-scripting.md). Editor tools, asset arrays
+and runtime internals are not automatically reflected. See also the
+[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).

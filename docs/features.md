@@ -27,7 +27,9 @@
 - GameObject activity inherited through parenting, saved with levels.
 - Compiler/runtime errors reported per AngelScript attachment; callback watchdog.
 - [Complete offline scripting reference](scripting-reference.md) with signatures,
-  examples and initial scope/limits.
+  examples and documented scope/limits.
+- [Gameplay scripting services](gameplay-scripting.md): contacts/mouse/playback,
+  tasks/waits/events, scene/prefabs/physics, Inspector overrides, levels and saves.
 
 See [editor controls](editor.md#settings-history-and-play-destination),
 [AngelScript setup](scripting.md).

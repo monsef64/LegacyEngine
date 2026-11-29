@@ -7,10 +7,11 @@ RigidBody through the editor. Use positive uniform scale and a flat test surface
 Generate or assign wheel visuals through Inspector and tune suspension for the
 body mass. Save the level before testing Play/Stop rollback.
 
-Vehicle simulation is native. The current AngelScript API does not expose throttle,
-steering, brakes, telemetry or Vehicle component lookup. Do not expect an attached
-movement script that translates a Transform to become a collision-aware driving
-controller. Use native gameplay code for vehicle commands until bindings exist.
+Vehicle simulation is native. `self.GetComponent(@vehicle)` exposes validated tuning,
+throttle/steering/brake/handbrake commands and read-only speed/groundedWheels.
+See [the component API](components-scripting.md). Direct Transform translation is
+not equivalent to native driving. Do not combine Vehicle and CharacterController
+on the same owner.
 
 ## Physics model
 
@@ -82,6 +83,8 @@ Desktop driving feel and performance have not been measured or play-tested here.
 
 ## AngelScript availability
 
-This page describes native components and editor authoring. These component-specific
-controls are not AngelScript bindings. The complete current script surface is in
-the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).
+This page describes native editor/component behavior. Typed component handles and
+the supported subset of fields/commands are listed in the
+[component scripting catalog](components-scripting.md). Editor tools, asset arrays
+and runtime internals are not automatically reflected. See also the
+[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).

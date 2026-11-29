@@ -45,8 +45,8 @@ and prefabs; smoothing history and obstruction distance are runtime-only.
 
 ### Script integration
 
-TPS-specific controls are not exposed to AngelScript yet. Configure the native
-component through Inspector; see the [current API](scripting-reference.md).
+Use `self.GetComponent(@camera)` for supported settings and target references. Configure
+required objects through Inspector; see the [component API](components-scripting.md).
 
 ## Skybox-colored environment light
 
@@ -114,6 +114,8 @@ visual appearance or driving behavior. On the desktop build:
 
 ## AngelScript availability
 
-This page describes native components and editor authoring. These component-specific
-controls are not AngelScript bindings. The complete current script surface is in
-the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).
+This page describes native editor/component behavior. Typed component handles and
+the supported subset of fields/commands are listed in the
+[component scripting catalog](components-scripting.md). Editor tools, asset arrays
+and runtime internals are not automatically reflected. See also the
+[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).

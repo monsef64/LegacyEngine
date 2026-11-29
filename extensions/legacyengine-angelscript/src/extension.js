@@ -8,6 +8,14 @@ const language = 'legacyengine-angelscript';
 const selector = { language, scheme: 'file' };
 const keywords = 'void bool int int8 int16 int64 uint uint8 uint16 uint64 float double string auto const class interface enum namespace return if else for while do break continue switch case default true false null is cast private protected shared override final in out inout'.split(' ');
 // Offset-preserving mask: navigation and lightweight checks ignore strings/comments.
+function argumentSnippet(parameter, index) {
+    const name = parameter.match(/(\w+)\s*(?:=.*)?$/)?.[1] || 'value';
+    const fallback = parameter.includes('=') ? parameter.slice(parameter.indexOf('=') + 1).trim() : null;
+    const placeholder = '${' + (index + 1) + ':' + (fallback ?? name) + '}';
+    if (fallback !== null) return placeholder;
+    if (/\bstring\b/.test(parameter)) return '"' + placeholder + '"';
+    return /@\s*&out\b/.test(parameter) ? '@' + placeholder : placeholder;
+}
 function mask(text) {
     return text.replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
         value => value.replace(/[^\r\n]/g, ' '));
@@ -31,7 +39,8 @@ function rangeAt(doc, offset, length) {
 }
 function receiverType(document, position) {
     const text = mask(document.getText(new vscode.Range(new vscode.Position(0, 0), position)));
-    if (/Input\s*::\s*\w*$/.test(text)) return 'Input';
+    const namespace = /\b(Input|Physics|Scene|Levels|Tasks|Events|SaveData)\s*::\s*\w*$/.exec(text);
+    if (namespace) return namespace[1];
     if (/\bself\s*\.\s*(position|scale)\s*\.\s*\w*$/.test(text)) return 'Vector3';
     const match = /(\w+)\s*\.\s*\w*$/.exec(text);
     if (!match) return null;
@@ -178,16 +187,21 @@ function activate(context) {
         provideCompletionItems(doc, pos) {
             const type = receiverType(doc, pos);
             const entries = type ? api[type] || [] : [...api.globals, ...api.callbacks];
-            const items = entries.map(e => {
+            const items = entries.filter((e,i,all) => e.name !== 'GetComponent' || i === all.findIndex(v => v.name === e.name)).map(e => {
                 const c = new vscode.CompletionItem(e.name, e.params === null ? vscode.CompletionItemKind.Property : vscode.CompletionItemKind.Function);
                 c.detail = e.signature; c.documentation = markdown(e);
-                if (e.params !== null) c.insertText = new vscode.SnippetString(e.name + '(' + e.params.map((p, i) => '${' + (i + 1) + ':' + (p.match(/(\w+)\s*(?:=.*)?$/)?.[1] || 'value') + '}').join(', ') + ')');
+                if (e.params !== null) c.insertText = new vscode.SnippetString(e.name + '(' + e.params.map(argumentSnippet).join(', ') + ')');
+                if (e.name === 'GetComponent') {
+                    c.detail = 'GetComponent(@handle) — 33 typed output overloads';
+                    c.insertText = new vscode.SnippetString('GetComponent(@${1:component})');
+                }
                 return c;
             });
             if (!type) {
                 for (const s of symbols(doc)) { const c = new vscode.CompletionItem(s.name, s.functionLike ? vscode.CompletionItemKind.Function : vscode.CompletionItemKind.Variable); c.detail = s.signature; items.push(c); }
                 items.push(...keywords.map(k => new vscode.CompletionItem(k, vscode.CompletionItemKind.Keyword)));
-                items.push(new vscode.CompletionItem('Input', vscode.CompletionItemKind.Module));
+                for (const name of ['Input','Physics','Scene','Levels','Tasks','Events','SaveData']) items.push(new vscode.CompletionItem(name, vscode.CompletionItemKind.Module));
+                for (const type of Object.keys(api).filter(k => !['globals','callbacks','Input','Physics','Scene','Levels','Tasks','Events','SaveData','string','Vector3'].includes(k))) items.push(new vscode.CompletionItem(type, vscode.CompletionItemKind.Class));
             }
             return items;
         }
@@ -215,9 +229,17 @@ function activate(context) {
             const end = doc.positionAt(i);
             const e = entryFor(doc, end, match[1]);
             if (!e || e.params === null) return;
-            const signature = new vscode.SignatureInformation(e.signature, e.doc);
-            signature.parameters = e.params.map(p => new vscode.ParameterInformation(p));
-            const help = new vscode.SignatureHelp(); help.signatures = [signature]; help.activeSignature = 0; help.activeParameter = Math.min(commas, Math.max(0, e.params.length - 1)); return help;
+            const overloads = match[1] === 'GetComponent' ? api.GameObject.filter(v => v.name === 'GetComponent') : [e];
+            const handle = /@\s*(\w*)$/.exec(prefix.slice(i+1))?.[1];
+            const type = symbols(doc).filter(s => s.name === handle && s.offset < doc.offsetAt(pos)).pop()?.type;
+            const help = new vscode.SignatureHelp();
+            help.signatures = overloads.map(v => {
+                const signature = new vscode.SignatureInformation(v.signature,v.doc);
+                signature.parameters = v.params.map(p => new vscode.ParameterInformation(p)); return signature;
+            });
+            help.activeSignature = Math.max(0,overloads.findIndex(v => v.params[0]?.startsWith(type+'@')));
+            help.activeParameter = match[1] === 'GetComponent' ? 0 : Math.min(commas,Math.max(0,e.params.length-1));
+            return help;
         }
     }, '(', ','));
     context.subscriptions.push(vscode.languages.registerDefinitionProvider(selector, {

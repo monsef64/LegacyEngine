@@ -1,0 +1,2897 @@
+[
+  {
+    "name": "Transform",
+    "fields": [
+      {
+        "name": "isStatic",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "position",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "scale",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "CharacterController",
+    "fields": [
+      {
+        "name": "canMove",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "canJump",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "canSprint",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "isGrounded",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "isJumping",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "isMoving",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "isSprinting",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "speed",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "sprintMultiplier",
+        "type": "float",
+        "min": 1,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "jumpSpeed",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "groundProbe",
+        "type": "float",
+        "min": 0.001,
+        "max": 10,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "RigidBody",
+    "fields": [
+      {
+        "name": "useGravity",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "isKinematic",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "floatOnRivers",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "mass",
+        "type": "float",
+        "min": 0,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "drag",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "angularDrag",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "linearVelocity",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "angularVelocity",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Collider",
+    "fields": [
+      {
+        "name": "isTrigger",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "friction",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "bounciness",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "radius",
+        "type": "float",
+        "min": 0.001,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "height",
+        "type": "float",
+        "min": 0,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "size",
+        "type": "Vector3",
+        "min": 0.001,
+        "max": 100000,
+        "writable": true
+      },
+      {
+        "name": "center",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "meshDetail",
+        "type": "int",
+        "min": 2,
+        "max": 15,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Camera",
+    "fields": [
+      {
+        "name": "active",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "orthographic",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "tracking",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "following",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "fieldOfView",
+        "type": "float",
+        "min": 1,
+        "max": 179,
+        "writable": true
+      },
+      {
+        "name": "nearClip",
+        "type": "float",
+        "min": 0.001,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "farClip",
+        "type": "float",
+        "min": 0.002,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "orthographicSize",
+        "type": "float",
+        "min": 0.001,
+        "max": 100000,
+        "writable": true
+      },
+      {
+        "name": "viewportX",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "viewportY",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "viewportWidth",
+        "type": "float",
+        "min": 0.001,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "viewportHeight",
+        "type": "float",
+        "min": 0.001,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "aspect",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "target",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "followOffset",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "FPSCamera",
+    "fields": [
+      {
+        "name": "isFreecam",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "mouseLook",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "sensitivity",
+        "type": "float",
+        "min": 0.001,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "speed",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "TPSCamera",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "mouseLook",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "collision",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "lockMouse",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "distance",
+        "type": "float",
+        "min": 0.1,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "minDistance",
+        "type": "float",
+        "min": 0.1,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "maxDistance",
+        "type": "float",
+        "min": 0.1,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "yaw",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "pitch",
+        "type": "float",
+        "min": -89,
+        "max": 89,
+        "writable": true
+      },
+      {
+        "name": "minPitch",
+        "type": "float",
+        "min": -89,
+        "max": 89,
+        "writable": true
+      },
+      {
+        "name": "maxPitch",
+        "type": "float",
+        "min": -89,
+        "max": 89,
+        "writable": true
+      },
+      {
+        "name": "sensitivity",
+        "type": "float",
+        "min": 0.001,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "zoomSpeed",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "smoothing",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "shoulder",
+        "type": "float",
+        "min": -100,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "collisionRadius",
+        "type": "float",
+        "min": 0.01,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "offset",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "AudioSource",
+    "fields": [
+      {
+        "name": "looping",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "muted",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "playOnStart",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "volume",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "pitch",
+        "type": "float",
+        "min": 0.1,
+        "max": 4,
+        "writable": true
+      },
+      {
+        "name": "pan",
+        "type": "float",
+        "min": -1,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "distance",
+        "type": "float",
+        "min": 0,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "blend",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "clip",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "AudioListener",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Animation",
+    "fields": [
+      {
+        "name": "loop",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "playOnStart",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "isPlaying",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "paused",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "time",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "duration",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "clip",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "error",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      }
+    ]
+  },
+  {
+    "name": "Animator",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "playOnStart",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "playing",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "paused",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "stateTime",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "transitionRemaining",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "controller",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "state",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "error",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      }
+    ]
+  },
+  {
+    "name": "BoneAttachment",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "offset",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "rotation",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "error",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "node",
+        "type": "int",
+        "min": -1,
+        "max": 4095,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "MeshRenderer",
+    "fields": [
+      {
+        "name": "castShadow",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "checkerboard",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "specular",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "material",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "DirectionalLight",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "shadows",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "softness",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "intensity",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "range",
+        "type": "float",
+        "min": 0.1,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "innerAngle",
+        "type": "float",
+        "min": 0,
+        "max": 84.99,
+        "writable": true
+      },
+      {
+        "name": "outerAngle",
+        "type": "float",
+        "min": 0.001,
+        "max": 85,
+        "writable": true
+      },
+      {
+        "name": "shadowDistance",
+        "type": "float",
+        "min": 1,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "shadowBias",
+        "type": "float",
+        "min": 0,
+        "max": 0.05,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "cookie",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "shadowQuality",
+        "type": "int",
+        "min": 0,
+        "max": 3,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "PointLight",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "shadows",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "softness",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "intensity",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "range",
+        "type": "float",
+        "min": 0.1,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "innerAngle",
+        "type": "float",
+        "min": 0,
+        "max": 84.99,
+        "writable": true
+      },
+      {
+        "name": "outerAngle",
+        "type": "float",
+        "min": 0.001,
+        "max": 85,
+        "writable": true
+      },
+      {
+        "name": "shadowDistance",
+        "type": "float",
+        "min": 1,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "shadowBias",
+        "type": "float",
+        "min": 0,
+        "max": 0.05,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "cookie",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "shadowQuality",
+        "type": "int",
+        "min": 0,
+        "max": 3,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "SpotLight",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "shadows",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "softness",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "intensity",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "range",
+        "type": "float",
+        "min": 0.1,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "innerAngle",
+        "type": "float",
+        "min": 0,
+        "max": 84.99,
+        "writable": true
+      },
+      {
+        "name": "outerAngle",
+        "type": "float",
+        "min": 0.001,
+        "max": 85,
+        "writable": true
+      },
+      {
+        "name": "shadowDistance",
+        "type": "float",
+        "min": 1,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "shadowBias",
+        "type": "float",
+        "min": 0,
+        "max": 0.05,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "cookie",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "shadowQuality",
+        "type": "int",
+        "min": 0,
+        "max": 3,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Skybox",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "affectEnvironment",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "hdrCompression",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "environmentIntensity",
+        "type": "float",
+        "min": 0,
+        "max": 5,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "right",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "left",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "top",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "bottom",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "front",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "back",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "hdr",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "cubemap",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "type",
+        "type": "int",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Fog",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "density",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "start",
+        "type": "float",
+        "min": 0,
+        "max": 999999,
+        "writable": true
+      },
+      {
+        "name": "end",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "CloudSystem",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "volumetric",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "coverage",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "density",
+        "type": "float",
+        "min": 0,
+        "max": 5,
+        "writable": true
+      },
+      {
+        "name": "scale",
+        "type": "float",
+        "min": 0.001,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "speed",
+        "type": "float",
+        "min": -100,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "opacity",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "size",
+        "type": "Vector3",
+        "min": 0.1,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "steps",
+        "type": "int",
+        "min": 4,
+        "max": 24,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "River",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "flowing",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "transparent",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "collisionEffects",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "flowAmount",
+        "type": "float",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "collisionStrength",
+        "type": "float",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "width",
+        "type": "float",
+        "min": 0.05,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "opacity",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "speed",
+        "type": "float",
+        "min": -100,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "waveScale",
+        "type": "float",
+        "min": 0.01,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "waveStrength",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "foam",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "waveHeight",
+        "type": "float",
+        "min": 0,
+        "max": 3,
+        "writable": true
+      },
+      {
+        "name": "waveLength",
+        "type": "float",
+        "min": 0.1,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "waveSpeed",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "subdivisions",
+        "type": "int",
+        "min": 2,
+        "max": 32,
+        "writable": true
+      },
+      {
+        "name": "shaderStyle",
+        "type": "int",
+        "min": 0,
+        "max": 7,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Water",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "flowing",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "transparent",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "collisionEffects",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "flowAmount",
+        "type": "float",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "collisionStrength",
+        "type": "float",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "width",
+        "type": "float",
+        "min": 0.05,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "opacity",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "speed",
+        "type": "float",
+        "min": -100,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "waveScale",
+        "type": "float",
+        "min": 0.01,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "waveStrength",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "foam",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "waveHeight",
+        "type": "float",
+        "min": 0,
+        "max": 3,
+        "writable": true
+      },
+      {
+        "name": "waveLength",
+        "type": "float",
+        "min": 0.1,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "waveSpeed",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "mesh",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "subdivisions",
+        "type": "int",
+        "min": 2,
+        "max": 32,
+        "writable": true
+      },
+      {
+        "name": "shaderStyle",
+        "type": "int",
+        "min": 0,
+        "max": 7,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Terrain",
+    "fields": [
+      {
+        "name": "asset",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      }
+    ]
+  },
+  {
+    "name": "NavMeshAgent",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "stopped",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "updateRotation",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "hasPath",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "pathPending",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "speed",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "stoppingDistance",
+        "type": "float",
+        "min": 0.01,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "heightOffset",
+        "type": "float",
+        "min": -1000,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "angularSpeed",
+        "type": "float",
+        "min": 0,
+        "max": 3600,
+        "writable": true
+      },
+      {
+        "name": "remainingDistance",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "velocity",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      }
+    ]
+  },
+  {
+    "name": "NavMeshObstacle",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "size",
+        "type": "Vector3",
+        "min": 0.01,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "center",
+        "type": "Vector3",
+        "min": -100000,
+        "max": 100000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Laser",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "hit",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "ready",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "intensity",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "range",
+        "type": "float",
+        "min": 0.01,
+        "max": 100000,
+        "writable": true
+      },
+      {
+        "name": "width",
+        "type": "float",
+        "min": 0.001,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "glowWidth",
+        "type": "float",
+        "min": 0.001,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "impactSize",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "end",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "hitNormal",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      }
+    ]
+  },
+  {
+    "name": "Decal",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "opacity",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "width",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "height",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "depth",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 16,
+        "writable": true
+      },
+      {
+        "name": "texture",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "sortingOrder",
+        "type": "int",
+        "min": -10000,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "layerMask",
+        "type": "uint",
+        "min": 0,
+        "max": 4294967295,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "LightShafts",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "useBakedTexture",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "height",
+        "type": "float",
+        "min": 0.01,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "width",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "endWidth",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "intensity",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "density",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "falloff",
+        "type": "float",
+        "min": 0.01,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "streaks",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "fade",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "nearFade",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "direction",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "texture",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Recoil",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "playOnStart",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "sequenceLoop",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "firing",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "pitch",
+        "type": "float",
+        "min": -45,
+        "max": 45,
+        "writable": true
+      },
+      {
+        "name": "yaw",
+        "type": "float",
+        "min": -45,
+        "max": 45,
+        "writable": true
+      },
+      {
+        "name": "roll",
+        "type": "float",
+        "min": -45,
+        "max": 45,
+        "writable": true
+      },
+      {
+        "name": "back",
+        "type": "float",
+        "min": -1,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "up",
+        "type": "float",
+        "min": -1,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "side",
+        "type": "float",
+        "min": -1,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "rotationRandom",
+        "type": "float",
+        "min": 0,
+        "max": 45,
+        "writable": true
+      },
+      {
+        "name": "positionRandom",
+        "type": "float",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "frequency",
+        "type": "float",
+        "min": 0.1,
+        "max": 40,
+        "writable": true
+      },
+      {
+        "name": "damping",
+        "type": "float",
+        "min": 0.1,
+        "max": 3,
+        "writable": true
+      },
+      {
+        "name": "positionFrequency",
+        "type": "float",
+        "min": 0.1,
+        "max": 40,
+        "writable": true
+      },
+      {
+        "name": "positionDamping",
+        "type": "float",
+        "min": 0.1,
+        "max": 3,
+        "writable": true
+      },
+      {
+        "name": "maxAngle",
+        "type": "float",
+        "min": 0,
+        "max": 89,
+        "writable": true
+      },
+      {
+        "name": "maxDistance",
+        "type": "float",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "interval",
+        "type": "float",
+        "min": 0.01,
+        "max": 60,
+        "writable": true
+      },
+      {
+        "name": "duration",
+        "type": "float",
+        "min": 0,
+        "max": 3600,
+        "writable": true
+      },
+      {
+        "name": "delay",
+        "type": "float",
+        "min": 0,
+        "max": 3600,
+        "writable": true
+      },
+      {
+        "name": "strength",
+        "type": "float",
+        "min": 0,
+        "max": 10,
+        "writable": true
+      },
+      {
+        "name": "recovery",
+        "type": "float",
+        "min": 0.1,
+        "max": 4,
+        "writable": true
+      },
+      {
+        "name": "burstCount",
+        "type": "int",
+        "min": 0,
+        "max": 100000,
+        "writable": true
+      },
+      {
+        "name": "seed",
+        "type": "int",
+        "min": 0,
+        "max": 2147483647,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "ParticleSystem",
+    "fields": [
+      {
+        "name": "loop",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "playOnAwake",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "localSpace",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "collision",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "useSpriteSheet",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "playing",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "paused",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "emitting",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": false
+      },
+      {
+        "name": "restitution",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "collisionFriction",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "duration",
+        "type": "float",
+        "min": 0.01,
+        "max": 3600,
+        "writable": true
+      },
+      {
+        "name": "startDelay",
+        "type": "float",
+        "min": 0,
+        "max": 3600,
+        "writable": true
+      },
+      {
+        "name": "rate",
+        "type": "float",
+        "min": 0,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "lifetimeMin",
+        "type": "float",
+        "min": 0.01,
+        "max": 120,
+        "writable": true
+      },
+      {
+        "name": "lifetimeMax",
+        "type": "float",
+        "min": 0.01,
+        "max": 120,
+        "writable": true
+      },
+      {
+        "name": "speedMin",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "speedMax",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "sizeMin",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "sizeMax",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "endSize",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "alpha",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "endAlpha",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "radius",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "coneAngle",
+        "type": "float",
+        "min": 0,
+        "max": 90,
+        "writable": true
+      },
+      {
+        "name": "drag",
+        "type": "float",
+        "min": 0,
+        "max": 100,
+        "writable": true
+      },
+      {
+        "name": "rotationMin",
+        "type": "float",
+        "min": -36000,
+        "max": 36000,
+        "writable": true
+      },
+      {
+        "name": "rotationMax",
+        "type": "float",
+        "min": -36000,
+        "max": 36000,
+        "writable": true
+      },
+      {
+        "name": "angularVelocity",
+        "type": "float",
+        "min": -36000,
+        "max": 36000,
+        "writable": true
+      },
+      {
+        "name": "frameRate",
+        "type": "float",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "color",
+        "type": "Vector3",
+        "min": 0,
+        "max": 16,
+        "writable": true
+      },
+      {
+        "name": "endColor",
+        "type": "Vector3",
+        "min": 0,
+        "max": 16,
+        "writable": true
+      },
+      {
+        "name": "direction",
+        "type": "Vector3",
+        "min": -1000,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "velocity",
+        "type": "Vector3",
+        "min": -1000,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "gravity",
+        "type": "Vector3",
+        "min": -1000,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "boxSize",
+        "type": "Vector3",
+        "min": 0,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "texture",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "maxParticles",
+        "type": "int",
+        "min": 1,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "burstCount",
+        "type": "int",
+        "min": 0,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "shape",
+        "type": "int",
+        "min": 0,
+        "max": 3,
+        "writable": true
+      },
+      {
+        "name": "blend",
+        "type": "int",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "sprite",
+        "type": "int",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "seed",
+        "type": "int",
+        "min": 0,
+        "max": 2147483647,
+        "writable": true
+      },
+      {
+        "name": "sheetColumns",
+        "type": "int",
+        "min": 1,
+        "max": 64,
+        "writable": true
+      },
+      {
+        "name": "sheetRows",
+        "type": "int",
+        "min": 1,
+        "max": 64,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Raycast",
+    "fields": [
+      {
+        "name": "includeTriggers",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "distance",
+        "type": "float",
+        "min": 0.001,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "radius",
+        "type": "float",
+        "min": 0.001,
+        "max": 10000,
+        "writable": true
+      },
+      {
+        "name": "angle",
+        "type": "float",
+        "min": 0,
+        "max": 360,
+        "writable": true
+      },
+      {
+        "name": "offset",
+        "type": "Vector3",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": true
+      },
+      {
+        "name": "type",
+        "type": "int",
+        "min": 0,
+        "max": 2,
+        "writable": true
+      },
+      {
+        "name": "samples",
+        "type": "int",
+        "min": 1,
+        "max": 1000,
+        "writable": true
+      },
+      {
+        "name": "layerMask",
+        "type": "uint",
+        "min": 0,
+        "max": 4294967295,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "Vehicle",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "handbrake",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "throttle",
+        "type": "float",
+        "min": -1,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "steering",
+        "type": "float",
+        "min": -1,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "brake",
+        "type": "float",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "speed",
+        "type": "float",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      },
+      {
+        "name": "groundedWheels",
+        "type": "int",
+        "min": 0,
+        "max": 4,
+        "writable": false
+      },
+      {
+        "name": "centerOfMassX",
+        "type": "float",
+        "min": -10.0,
+        "max": 10.0,
+        "writable": true
+      },
+      {
+        "name": "centerOfMassY",
+        "type": "float",
+        "min": -10.0,
+        "max": 10.0,
+        "writable": true
+      },
+      {
+        "name": "centerOfMassZ",
+        "type": "float",
+        "min": -10.0,
+        "max": 10.0,
+        "writable": true
+      },
+      {
+        "name": "wheelBase",
+        "type": "float",
+        "min": 0.2,
+        "max": 20.0,
+        "writable": true
+      },
+      {
+        "name": "trackWidth",
+        "type": "float",
+        "min": 0.2,
+        "max": 10.0,
+        "writable": true
+      },
+      {
+        "name": "mountHeight",
+        "type": "float",
+        "min": -10.0,
+        "max": 10.0,
+        "writable": true
+      },
+      {
+        "name": "wheelRadius",
+        "type": "float",
+        "min": 0.05,
+        "max": 3.0,
+        "writable": true
+      },
+      {
+        "name": "suspensionLength",
+        "type": "float",
+        "min": 0.05,
+        "max": 3.0,
+        "writable": true
+      },
+      {
+        "name": "springStrength",
+        "type": "float",
+        "min": 100.0,
+        "max": 500000.0,
+        "writable": true
+      },
+      {
+        "name": "suspensionDamping",
+        "type": "float",
+        "min": 0.0,
+        "max": 50000.0,
+        "writable": true
+      },
+      {
+        "name": "engineForce",
+        "type": "float",
+        "min": 0.0,
+        "max": 200000.0,
+        "writable": true
+      },
+      {
+        "name": "brakeForce",
+        "type": "float",
+        "min": 0.0,
+        "max": 300000.0,
+        "writable": true
+      },
+      {
+        "name": "tireGrip",
+        "type": "float",
+        "min": 0.05,
+        "max": 5.0,
+        "writable": true
+      },
+      {
+        "name": "maxSteerAngle",
+        "type": "float",
+        "min": 0.0,
+        "max": 70.0,
+        "writable": true
+      },
+      {
+        "name": "maxSpeed",
+        "type": "float",
+        "min": 1.0,
+        "max": 150.0,
+        "writable": true
+      }
+    ]
+  },
+  {
+    "name": "AngelScript",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "path",
+        "type": "string",
+        "min": -1000000,
+        "max": 1000000,
+        "writable": false
+      }
+    ]
+  },
+  {
+    "name": "CameraEffects",
+    "fields": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "bloom",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "colorGrading",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "vignette",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "depthOfField",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "motionBlur",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "filmGrain",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "chromaticAberration",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "antiAliasing",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "ambientOcclusion",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "nightVision",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "nausea",
+        "type": "bool",
+        "min": 0,
+        "max": 1,
+        "writable": true
+      },
+      {
+        "name": "bloomIntensity",
+        "type": "float",
+        "min": 0.0,
+        "max": 4.0,
+        "writable": true
+      },
+      {
+        "name": "bloomThreshold",
+        "type": "float",
+        "min": 0.0,
+        "max": 8.0,
+        "writable": true
+      },
+      {
+        "name": "exposure",
+        "type": "float",
+        "min": -5.0,
+        "max": 5.0,
+        "writable": true
+      },
+      {
+        "name": "contrast",
+        "type": "float",
+        "min": 0.0,
+        "max": 2.0,
+        "writable": true
+      },
+      {
+        "name": "saturation",
+        "type": "float",
+        "min": 0.0,
+        "max": 2.0,
+        "writable": true
+      },
+      {
+        "name": "temperature",
+        "type": "float",
+        "min": -1.0,
+        "max": 1.0,
+        "writable": true
+      },
+      {
+        "name": "vignetteIntensity",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "writable": true
+      },
+      {
+        "name": "focusDistance",
+        "type": "float",
+        "min": 0.01,
+        "max": 10000.0,
+        "writable": true
+      },
+      {
+        "name": "focusRange",
+        "type": "float",
+        "min": 0.01,
+        "max": 10000.0,
+        "writable": true
+      },
+      {
+        "name": "dofStrength",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "writable": true
+      },
+      {
+        "name": "motionStrength",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "writable": true
+      },
+      {
+        "name": "grainIntensity",
+        "type": "float",
+        "min": 0.0,
+        "max": 0.2,
+        "writable": true
+      },
+      {
+        "name": "aberrationStrength",
+        "type": "float",
+        "min": 0.0,
+        "max": 0.02,
+        "writable": true
+      },
+      {
+        "name": "aoIntensity",
+        "type": "float",
+        "min": 0.0,
+        "max": 2.0,
+        "writable": true
+      },
+      {
+        "name": "aoRadius",
+        "type": "float",
+        "min": 0.01,
+        "max": 5.0,
+        "writable": true
+      },
+      {
+        "name": "nightVisionMode",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "writable": true
+      },
+      {
+        "name": "nightVisionIntensity",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "writable": true
+      },
+      {
+        "name": "nauseaIntensity",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "writable": true
+      },
+      {
+        "name": "nauseaSpeed",
+        "type": "float",
+        "min": 0.0,
+        "max": 5.0,
+        "writable": true
+      }
+    ]
+  }
+]

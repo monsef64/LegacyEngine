@@ -88,6 +88,14 @@
     "title": "AngelScript API reference"
   },
   {
+    "file": "components-scripting.md",
+    "title": "Component scripting API"
+  },
+  {
+    "file": "gameplay-scripting.md",
+    "title": "Gameplay scripting services"
+  },
+  {
     "file": "game-services.md",
     "title": "Scripting services and scope"
   },

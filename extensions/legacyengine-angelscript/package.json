@@ -2,7 +2,7 @@
   "name": "legacyengine-angelscript",
   "displayName": "LegacyEngine AngelScript",
   "description": "AngelScript editing and native compiler diagnostics for LegacyEngine.",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": "legacyengine",
   "license": "GPL-2.0-only",
   "engines": {

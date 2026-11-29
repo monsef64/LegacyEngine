@@ -97,3 +97,22 @@ grammar loading in Zed and desktop interactions need target-editor verification.
 GPL-2.0-only (LICENSE). The pinned upstream grammar and copied highlight queries
 use BSD-3-Clause (GRAMMAR-LICENSE). They describe the language broadly, including
 constructs not enabled by this engine; compiler diagnostics remain authoritative.
+
+## Engine components
+
+The catalog now includes typed output-handle GetComponent overloads and supported properties/commands for
+all 33 Inspector component types. Declare `CharacterController@ controller;`, call `self.GetComponent(@controller)`,
+then type `controller.` for movement/jump/grounded completions.
+Explicitly typed local handles are recognized; arbitrary
+expression inference is still not provided. Use the current engine/checker build.
+Component metadata/reference is generated with `python3 tools/generate_component_bindings.py`;
+this also updates both editors' API catalogs. Missing components assign null to the output handle and return false.
+
+
+## Gameplay services (0.3.0)
+
+Namespace completion/signatures include Physics, Scene, Levels, Tasks, Events and
+SaveData, plus RayHit, scene-object methods and contact/mouse/playback callbacks.
+Inspector fields support explicit primitive/Vector3 global overrides. Use the
+matching engine/checker build; see `docs/gameplay-scripting.md` for limits/lifecycles.
+No gameplay UI, eval, internal editor or pre-quit hooks are exposed.
