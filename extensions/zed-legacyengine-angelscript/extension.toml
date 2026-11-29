@@ -1,0 +1,15 @@
+id = "legacyengine-angelscript"
+name = "LegacyEngine AngelScript"
+version = "0.3.0"
+schema_version = 1
+authors = ["LegacyEngine contributors"]
+description = "AngelScript highlighting, LegacyEngine API assistance and native compiler diagnostics."
+repository = "https://github.com/monsef64/LegacyEngine"
+
+[language_servers.legacyengine-as]
+name = "LegacyEngine AngelScript"
+language = "AngelScript (LegacyEngine)"
+
+[grammars.angelscript]
+repository = "https://github.com/Relrin/tree-sitter-angelscript"
+commit = "4595504ef9ae3fc7d597a14fd09d9aebc5eaf8e6"

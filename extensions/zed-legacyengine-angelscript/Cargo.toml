@@ -1,0 +1,13 @@
+[package]
+name = "zed_legacyengine_angelscript"
+version = "0.3.0"
+edition = "2021"
+publish = false
+license = "GPL-2.0-only"
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "=0.7.0"
