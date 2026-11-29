@@ -20,6 +20,7 @@
 
 #include <array>
 #include <cstddef>
+#include <tuple>
 
 namespace {
 
@@ -101,6 +102,14 @@ bool Renderer::init() {
 
     unlitModelViewProjection_ = glGetUniformLocation(unlitProgram_, "uModelViewProjection");
     unlitColor_ = glGetUniformLocation(unlitProgram_, "uColor");
+    litInstanced_ = glGetUniformLocation(litProgram_, "uInstanced");
+    litInstanceViewProjection_ = glGetUniformLocation(litProgram_, "uInstanceViewProjection");
+    if (litInstanced_ >= 0 && litInstanceViewProjection_ >= 0) {
+        glGenBuffers(1, &instanceBuffer_);
+    } else {
+        SDL_LogWarn(SDL_LOG_CATEGORY_RENDER,
+                    "GPU instancing unavailable: update the packaged lit.vert shader");
+    }
     litModel_ = glGetUniformLocation(litProgram_, "uModel");
     litCameraPosition_ = glGetUniformLocation(litProgram_, "uCameraPosition");
     litCheckerboard_ = glGetUniformLocation(litProgram_, "uCheckerboard");
@@ -208,6 +217,8 @@ void Renderer::clearModelCache() {
     modelError.clear();
 }
 void Renderer::shutdown() {
+    glDeleteBuffers(1, &instanceBuffer_);
+    instanceBuffer_ = 0;
     particles_.shutdown();
     terrainRenderer_.shutdown();
     cameraEffects_.shutdown();
@@ -863,13 +874,33 @@ void Renderer::draw(World& world,
     // was unused and repeated for every viewport render.
     const std::string staticState;
     // All callers cull first, before resolving materials or building draw packets.
+    struct InstanceData {
+        Mat4 model;
+        Mat3 normal;
+    };
+    using InstanceKey =
+        std::tuple<unsigned, int, bool, bool, int, std::string, std::string, std::array<float, 8>>;
+    struct InstanceBatch {
+        Transform transform;
+        const MeshRenderer* renderer;
+        MaterialProperties material;
+        MeshHandle mesh;
+        int layer;
+        std::vector<InstanceData> instances;
+    };
+    std::map<InstanceKey, InstanceBatch> batches;
+    instancedDrawCalls = instancedObjects = 0;
     auto drawMesh = [&](const Transform& transform,
                         const MeshRenderer& renderer,
-                        const MaterialProperties& material) {
-        MeshHandle selectedMesh = renderer.mesh;
+                        const MaterialProperties& material,
+                        bool collect = false,
+                        int layer = 0,
+                        const std::vector<InstanceData>* instances = nullptr,
+                        MeshHandle forcedMesh = MeshHandle{}) {
+        MeshHandle selectedMesh = forcedMesh.id == UINT32_MAX ? renderer.mesh : forcedMesh;
         // Per-view selection, never mutate the component: shadows/physics/bakes
         // always retain the full-resolution mesh. Animated clones bypass LODs.
-        if (!renderer.model.empty() && renderer.lightmap.empty() &&
+        if (forcedMesh.id == UINT32_MAX && !renderer.model.empty() && renderer.lightmap.empty() &&
             !(occlusion.valid && transform.isStatic)) {
             const auto base = modelMeshes_.find(renderer.model);
             if (base != modelMeshes_.end() && base->second.id == renderer.mesh.id) {
@@ -910,6 +941,40 @@ void Renderer::draw(World& world,
             }
         }
         const GpuMesh& mesh = meshes_[selectedMesh.id];
+        if (collect && gpuInstancing && instanceBuffer_ && !mesh.lines &&
+            renderer.lightmap.empty() && material.shader != 2 && validMaterial(material) &&
+            std::abs(transform.scale.x) > 1e-8f && std::abs(transform.scale.y) > 1e-8f &&
+            std::abs(transform.scale.z) > 1e-8f) {
+            const bool mirrored = transform.scale.x * transform.scale.y * transform.scale.z < 0;
+            InstanceKey key{selectedMesh.id,
+                            layer,
+                            renderer.checkerboard,
+                            mirrored,
+                            material.shader,
+                            material.texture,
+                            material.normalMap,
+                            {material.color.x,
+                             material.color.y,
+                             material.color.z,
+                             material.alpha,
+                             material.normalStrength,
+                             material.tilingX,
+                             material.tilingY,
+                             material.specular}};
+            auto [it, inserted] = batches.try_emplace(std::move(key));
+            auto& batch = it->second;
+            if (inserted) {
+                batch.transform = transform;
+                batch.renderer = &renderer;
+                batch.material = material;
+                batch.mesh = selectedMesh;
+                batch.layer = layer;
+            }
+            batch.instances.push_back(
+                {transformMatrix(transform.position, transform.rotation, transform.scale),
+                 normalMatrix(transform.rotation, transform.scale)});
+            return;
+        }
         const Mat4 model = transformMatrix(transform.position, transform.rotation, transform.scale);
         const Mat4 modelViewProjection = multiply(viewProjection, model);
 
@@ -927,6 +992,10 @@ void Renderer::draw(World& world,
 
             const Mat3 normals = normalMatrix(transform.rotation, transform.scale);
             glUseProgram(litProgram_);
+            glUniform1i(litInstanced_, instances != nullptr);
+            if (instances) {
+                glUniformMatrix4fv(litInstanceViewProjection_, 1, GL_FALSE, viewProjection.m);
+            }
             glUniformMatrix4fv(litModel_, 1, GL_FALSE, model.m);
             glUniform1i(litCheckerboard_, renderer.checkerboard ? 1 : 0);
             const auto texture =
@@ -989,7 +1058,42 @@ void Renderer::draw(World& world,
         }
 
         glBindVertexArray(mesh.vertexArray);
-        glDrawArrays(mesh.lines ? GL_LINES : GL_TRIANGLES, 0, mesh.vertexCount);
+        if (instances) {
+            glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer_);
+            for (std::size_t start = 0; start < instances->size(); start += 1024) {
+                const auto count = std::min<std::size_t>(1024, instances->size() - start);
+                glBufferData(GL_ARRAY_BUFFER,
+                             GLsizeiptr(count * sizeof(InstanceData)),
+                             instances->data() + start,
+                             GL_STREAM_DRAW);
+                for (unsigned column = 0; column < 7; ++column) {
+                    const unsigned attribute = 3 + column;
+                    glEnableVertexAttribArray(attribute);
+                    const std::size_t offset =
+                        column < 4
+                            ? offsetof(InstanceData, model) + column * 4 * sizeof(float)
+                            : offsetof(InstanceData, normal) + (column - 4) * 3 * sizeof(float);
+                    glVertexAttribPointer(attribute,
+                                          column < 4 ? 4 : 3,
+                                          GL_FLOAT,
+                                          GL_FALSE,
+                                          sizeof(InstanceData),
+                                          reinterpret_cast<void*>(offset));
+                    glVertexAttribDivisor(attribute, 1);
+                }
+                glDrawArraysInstanced(GL_TRIANGLES, 0, mesh.vertexCount, GLsizei(count));
+                ++instancedDrawCalls;
+                instancedObjects += unsigned(count);
+            }
+            for (unsigned attribute = 3; attribute < 10; ++attribute) {
+                glDisableVertexAttribArray(attribute);
+                glVertexAttribDivisor(attribute, 0);
+            }
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glUniform1i(litInstanced_, 0);
+        } else {
+            glDrawArrays(mesh.lines ? GL_LINES : GL_TRIANGLES, 0, mesh.vertexCount);
+        }
     };
     auto& transparent = transparentDraws_;
     transparent.clear();
@@ -1015,9 +1119,25 @@ void Renderer::draw(World& world,
                     {t, &r, std::move(material), dot(delta, delta), transparent.size()});
             } else {
                 glStencilFunc(GL_ALWAYS, LayerSettings::effective(world, e), 0xff);
-                drawMesh(t, r, material);
+                drawMesh(t,
+                         r,
+                         material,
+                         !world.has<Animation>(e) && !world.has<Animator>(e),
+                         LayerSettings::effective(world, e));
             }
         });
+    // Only opaque compatible packets reorder. Per-object culling/LOD and stencil
+    // layer selection have already happened; transparent ordering stays unchanged.
+    for (const auto& [key, batch] : batches) {
+        glStencilFunc(GL_ALWAYS, batch.layer, 0xff);
+        drawMesh(batch.transform,
+                 *batch.renderer,
+                 batch.material,
+                 false,
+                 batch.layer,
+                 batch.instances.size() > 1 ? &batch.instances : nullptr,
+                 batch.mesh);
+    }
     // Explicit insertion order preserves equal-depth behavior without stable_sort's temporary
     // buffer.
     foliage_.draw(world, materialAssets_, viewProjection, cameraPosition, skyAmbient);

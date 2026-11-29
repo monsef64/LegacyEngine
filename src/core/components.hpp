@@ -104,7 +104,11 @@ struct RigidBody {
     Vec3 force, impulse;
 };
 
-using ScriptField = std::variant<bool,int,float,std::string,Vec3>;
+struct ScriptReference {
+    std::string type; // GameObject or registered component name; never a VM pointer.
+    Entity entity{};
+};
+using ScriptField = std::variant<bool, int, float, std::string, Vec3, ScriptReference>;
 
 // AngelScript source asset. Runtime VM state is never serialized.
 struct AngelScript {

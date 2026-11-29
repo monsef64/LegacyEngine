@@ -36,7 +36,8 @@ def comments(source, target):
 for folder, filename, target in [
     ('fontawesome', 'LICENSE.txt', 'FontAwesome.txt'), ('glad', 'LICENSE', 'glad.txt'),
     ('json', 'LICENSE.MIT', 'nlohmann-json.txt'), ('miniaudio', 'LICENSE', 'miniaudio.txt'),
-    ('roboto', 'LICENSE', 'Roboto.txt'), ('simdjson', 'LICENSE', 'simdjson.txt'),
+    ('roboto', 'LICENSE', 'Roboto.txt'), ('robotomono', 'LICENSE', 'RobotoMono.txt'),
+    ('texteditor', 'LICENSE', 'ImGuiColorTextEdit.txt'), ('simdjson', 'LICENSE', 'simdjson.txt'),
     ('stb', 'LICENSE', 'stb.txt'), ('monocypher', 'LICENCE.md', 'Monocypher.txt')]:
     copy(ROOT / 'third_party' / folder / filename, target)
 copy(ROOT / 'LICENSE', 'LegacyEngine.txt')

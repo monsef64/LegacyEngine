@@ -1,14 +1,20 @@
 #pragma once
-#include "scripting/angel_runtime.hpp"
-#include "physics/physics.hpp"
+#include "gameplay/raycast.hpp"
 #include "levels/level_system.hpp"
+#include "physics/physics.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/layers.hpp"
+#include "scripting/angel_runtime.hpp"
+#include "scripting/input_host.hpp"
 #include <cstdlib>
 
 inline void configureScriptServices(AngelRuntime& runtime, World& world, AssetManager& assets,
     Physics& physics, LevelSystem& levels, const ProjectIO::Meshes& meshes, std::function<std::string()> saveIdentity) {
     ScriptServices services;
+    configureScriptInput(services);
+    services.componentQuery = [&](Entity owner, const Raycast& query) {
+        return queryScene(world, physics, owner, query);
+    };
     services.query = [&](Vec3 origin,Vec3 direction,float distance,float radius,unsigned mask,bool triggers,Entity ignored,int mode) {
         auto filter = [&](Entity e) {
             const auto* c=world.tryGet<Collider>(e);

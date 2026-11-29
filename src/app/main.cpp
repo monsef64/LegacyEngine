@@ -47,6 +47,7 @@
 #include "editor/profiler_window.hpp"
 #include "editor/river_editor.hpp"
 #include "editor/scene_orientation.hpp"
+#include "editor/script_editor.hpp"
 #include "editor/transform_editor.hpp"
 #include "gameplay/first_person.hpp"
 #include "gameplay/raycast.hpp"
@@ -57,6 +58,7 @@
 #include "particles/particle_update.hpp"
 #include "physics/collider_debug.hpp"
 #include "physics/physics.hpp"
+#include "platform/code_editor.hpp"
 #include "platform/engine_log.hpp"
 #include "platform/project_dialog.hpp"
 #include "prefabs/prefab.hpp"
@@ -317,6 +319,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     bool projectDirty = true;
     InputState input;
     AngelRuntime scripting;
+    ScriptEditor scriptEditor;
     configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] { return browser.assets.root.parent_path().filename().string(); });
     scripting.setLogger([&](const std::string& text) {
         diagnostics.message(text);
@@ -429,6 +432,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             TextureQuality::lifecycle(false);
             renderer.setAssetRoot(assets.root);
             renderer.setShadowSettings(renderingSettings.shadows);
+            renderer.gpuInstancing = renderingSettings.gpuInstancing;
             auto prepared = preloadBeforePlay(
                 assets,
                 projectMeshes,
@@ -484,6 +488,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             TextureQuality::project = renderingSettings.textureQuality;
             renderingSettings.apply();
             renderer.setShadowSettings(renderingSettings.shadows);
+            renderer.gpuInstancing = renderingSettings.gpuInstancing;
             renderer.setAssetRoot(browser.assets.root);
             error = e.what();
             return false;
@@ -611,6 +616,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             levels.suspended = false;
             if (playMode.active()) {
                 scripting.start(world, browser.assets);
+                scripting.postLevel(transition->name);
                 audio.start(world);
 
                 lastTicks = SDL_GetTicksNS();
@@ -621,6 +627,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
         }
         if (auto failure = levels.takeFailure()) {
+            if (playMode.active()) {
+                scripting.postLevel(failure->name, failure->error, true);
+            }
         }
         const bool externalFocus =
             gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS);
@@ -1292,9 +1301,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Windows")) {
                 for (int i = 0; i < 7; ++i) {
-                    if (i != 3) {
-                        ImGui::MenuItem(panelNames[i], nullptr, &panelOpen[i]);
-                    }
+                    ImGui::MenuItem(panelNames[i], nullptr, &panelOpen[i]);
                 }
                 ImGui::MenuItem("Animation", nullptr, &animationWindow.visible);
                 ImGui::MenuItem("Animator", nullptr, &animatorWindow.visible);
@@ -1376,6 +1383,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Settings")) {
+                if (ImGui::MenuItem("Integrated Editor")) {
+                    scriptEditor.show();
+                }
                 if (ImGui::MenuItem("Editor Settings")) {
                     browser.settings.visible = true;
                 }
@@ -1500,6 +1510,21 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                                 ImGui::GetMainViewport()->WorkSize);
             if (ImGui::Begin("Rendering", &renderingSettings.visible)) {
                 ImGui::SeparatorText("Rendering");
+                if (ImGui::Checkbox("GPU instancing", &renderingSettings.gpuInstancing)) {
+                    const bool after = renderingSettings.gpuInstancing;
+                    renderingSettings.gpuInstancing = !after;
+                    history.perform(world, selectedEntity, [&, after](bool forward) {
+                        renderingSettings.gpuInstancing = forward ? after : !after;
+                        renderer.gpuInstancing = renderingSettings.gpuInstancing;
+                        renderingSettings.save(browser.assets);
+                    });
+                }
+                ImGui::TextDisabled(
+                    "Compatible opaque meshes batch automatically; other draws fall back.");
+                ImGui::TextDisabled("Last view: %u objects in %u instanced draws",
+                                    renderer.instancedObjects,
+                                    renderer.instancedDrawCalls);
+
                 if (ImGui::Checkbox("Enable VSync", &renderingSettings.vsync)) {
                     const bool after = renderingSettings.vsync;
                     renderingSettings.vsync = !after;
@@ -1725,8 +1750,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 editor.finish(world);
                 clicking = false;
                 history.commit(world, selectedEntity);
-                selectedEntity = duplicateRequested ? duplicateLevelObject(world, selectedEntity)
-                                                    : clipboard.paste(world);
+                selectedEntity = duplicateRequested
+                                     ? duplicateHierarchySelection(world, selectedEntity)
+                                     : clipboard.paste(world);
                 history.commit(world, selectedEntity);
             }
             if (parentRequested && objectSelected) {
@@ -2320,6 +2346,20 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             ImGui::End();
         }
+        if (!browser.editScriptRequest.empty()) {
+            try {
+                const auto file = browser.assets.resolve(browser.editScriptRequest);
+                if (browser.settings.codeEditor == 0) {
+                    scriptEditor.open(file);
+                } else {
+                    launchCodeEditor(browser.settings.codeEditor, file);
+                }
+            } catch (const std::exception& e) {
+                browser.assets.error = e.what();
+            }
+            browser.editScriptRequest.clear();
+        }
+        scriptEditor.draw();
         const auto settingsBefore = browser.settings;
         ImGui::BeginDisabled(playMode.active());
         browser.settings.draw(browser.projectFolder);
@@ -2739,6 +2779,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         profiler.checkpoint(ProfilePart::Animation);
 
         renderer.setShadowSettings(renderingSettings.shadows);
+        renderer.gpuInstancing = renderingSettings.gpuInstancing;
         renderer.setAssetRoot(browser.assets.root);
         renderer.updateSkyboxFades(world, playMode.playing() ? std::min(seconds, .25f) : 0.0f);
         updateHierarchy(world);
@@ -2836,6 +2877,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         SDL_GetWindowSizeInPixels(window, &width, &height);
 
         renderer.setShadowSettings(renderingSettings.shadows);
+        renderer.gpuInstancing = renderingSettings.gpuInstancing;
         renderer.setAssetRoot(browser.assets.root);
         if (width > 0 && height > 0) {
             // The Scene/level view never renders at the faster Game cadence.
@@ -3085,6 +3127,14 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             lastAutosave = std::chrono::steady_clock::now();
             saveTo(currentProject);
         }
+        if (scriptEditor.takeExit()) {
+            exitRequested = true;
+        }
+        if (exitRequested && scriptEditor.hasUnsaved()) {
+            input.releaseMouse();
+            cameraLooking = false;
+        }
+        scriptEditor.guardExit(exitRequested);
         if (exitRequested) {
             exitRequested = false;
             input.releaseMouse();
@@ -3172,6 +3222,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             lastWindowTitle = title;
         }
         profiler.checkpoint(ProfilePart::Other);
+        if (!running && scriptEditor.hasUnsaved()) {
+            running = true;
+            exitRequested = true;
+        }
         SDL_GL_SwapWindow(window);
         if (playMode.active()) {
         }

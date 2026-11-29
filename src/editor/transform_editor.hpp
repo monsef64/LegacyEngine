@@ -38,6 +38,14 @@ class TransformEditor {
         if (heldBody_ && world.alive(heldEntity_)) {
             world.add(heldEntity_, savedBody_);
         }
+        for (const auto& held : groupBodies_) {
+            if (world.alive(held.first)) {
+                world.add(held.first, held.second);
+            }
+        }
+        groupBodies_.clear();
+        groupRoots_.clear();
+        groupStartPoses_.clear();
         heldBody_ = false;
         heldEntity_ = {};
         dragging_ = hovered_ = false;
@@ -57,6 +65,18 @@ class TransformEditor {
               bool navigationOnly = false);
 
   private:
+    bool drawGroup(World& world,
+                   Entity primary,
+                   const std::vector<Entity>& roots,
+                   const OrbitCamera& camera,
+                   float aspect,
+                   const EditorRect* scene,
+                   ImDrawList* drawList,
+                   bool navigationOnly);
+    std::vector<Entity> groupRoots_;
+    std::vector<std::pair<Entity, Transform>> groupStartPoses_;
+    std::vector<std::pair<Entity, RigidBody>> groupBodies_;
+    Transform groupStart_, groupGizmo_;
     bool drawColliderFaces(World& world,
                            Entity entity,
                            const OrbitCamera& camera,

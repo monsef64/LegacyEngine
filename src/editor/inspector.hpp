@@ -2357,7 +2357,39 @@ inline void drawInspector(World& world,
                             else if constexpr(std::is_same_v<T,int>) ImGui::InputInt(it->first.c_str(),&value);
                             else if constexpr(std::is_same_v<T,float>) EditorValues::DragFloat(it->first.c_str(),&value,.02f);
                             else if constexpr(std::is_same_v<T,Vec3>) editVector(it->first.c_str(),value);
-                            else { char text[4097]{}; std::snprintf(text,sizeof(text),"%s",value.c_str()); if (EditorValues::InputText(it->first.c_str(),text,sizeof(text))) value=text; }
+                            else if constexpr (std::is_same_v<T, ScriptReference>) {
+                                const auto* target = world.tryGet<ObjectName>(value.entity);
+                                const std::string preview =
+                                    world.alive(value.entity)
+                                        ? (target ? target->value : "GameObject")
+                                        : "None";
+                                if (ImGui::BeginCombo(it->first.c_str(), preview.c_str())) {
+                                    if (ImGui::Selectable("None", !world.alive(value.entity))) {
+                                        value.entity = {};
+                                    }
+                                    for (auto entity : world.entities()) {
+                                        const auto* name = world.tryGet<ObjectName>(entity);
+                                        ImGui::PushID(int(entity.index));
+                                        if (ImGui::Selectable(name ? name->value.c_str()
+                                                                   : "GameObject",
+                                                              entity == value.entity)) {
+                                            value.entity = entity;
+                                        }
+                                        ImGui::PopID();
+                                    }
+                                    ImGui::EndCombo();
+                                }
+                                ImGui::TextDisabled(
+                                    "%s reference (missing components resolve to null)",
+                                    value.type.c_str());
+                            } else {
+                                char text[4097]{};
+                                std::snprintf(text, sizeof(text), "%s", value.c_str());
+                                if (EditorValues::InputText(
+                                        it->first.c_str(), text, sizeof(text))) {
+                                    value = text;
+                                }
+                            }
                         },it->second);
                         const bool remove=ImGui::SmallButton("Use source default");
                         ImGui::PopID();

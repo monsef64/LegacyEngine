@@ -1,5 +1,6 @@
 #include "editor/transform_editor.hpp"
 #include "core/hierarchy.hpp"
+#include "editor/selection.hpp"
 #include "models/model_asset.hpp"
 #include <limits>
 
@@ -56,6 +57,18 @@ void TransformEditor::draw(World& world,
     if (!enabled || !world.alive(entity) || !world.has<Transform>(entity)) {
         finish(world);
         return;
+    }
+    syncHierarchySelection(world, entity);
+    auto roots = hierarchyBatch(world, entity);
+    roots.erase(std::remove_if(
+                    roots.begin(), roots.end(), [&](Entity e) { return !world.has<Transform>(e); }),
+                roots.end());
+    if (hierarchySelection.size() > 1 && !roots.empty()) {
+        drawGroup(world, entity, roots, camera, aspect, scene, drawList, navigationOnly);
+        return;
+    }
+    if (!groupRoots_.empty()) {
+        finish(world);
     }
     if ((heldBody_ || face_ >= 0) && heldEntity_ != entity) {
         finish(world);
@@ -416,4 +429,109 @@ Vec3 TransformEditor::selectionCenter(World& world, Entity selected, const Asset
     // An empty hierarchy has no mesh center. Never invent an offset pivot
     // from child origins: empties and particle emitters use their actual origin.
     return haveMeshes ? (low + high) * .5f : world.get<Transform>(selected).position;
+}
+
+bool TransformEditor::drawGroup(World& world,
+                                Entity primary,
+                                const std::vector<Entity>& roots,
+                                const OrbitCamera& camera,
+                                float aspect,
+                                const EditorRect* scene,
+                                ImDrawList* drawList,
+                                bool navigationOnly) {
+    if ((groupRoots_.empty() && (dragging_ || heldBody_ || face_ >= 0)) ||
+        (!groupRoots_.empty() && groupRoots_ != roots)) {
+        finish(world);
+    }
+    if (!dragging_) {
+        groupRoots_ = roots;
+        groupStartPoses_.clear();
+        Vec3 pivot{};
+        for (auto e : roots) {
+            const auto pose = world.get<Transform>(e);
+            groupStartPoses_.emplace_back(e, pose);
+            pivot = pivot + pose.position;
+        }
+        groupStart_ = Transform{};
+        groupStart_.position = centerPivot_ ? pivot * (1.f / float(roots.size()))
+                                            : world.get<Transform>(primary).position;
+        groupStart_.rotation = localSpace_ ? world.get<Transform>(primary).rotation : Quat{};
+        groupGizmo_ = groupStart_;
+        gizmoAnchor_ = groupStart_.position;
+    }
+    const auto matrices = gizmoCameraMatrices(camera, aspect, gizmoAnchor_);
+    auto model = transformMatrix(groupGizmo_.position, groupGizmo_.rotation, groupGizmo_.scale);
+    const ImGuizmo::OPERATION operations[]{ImGuizmo::TRANSLATE, ImGuizmo::ROTATE, ImGuizmo::SCALE};
+    ImGuizmo::Enable(!navigationOnly);
+    ImGuizmo::SetOrthographic(camera.orthographic);
+    ImGuizmo::SetDrawlist(drawList ? drawList : ImGui::GetBackgroundDrawList());
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGuizmo::SetRect(scene ? scene->x : viewport->Pos.x,
+                      scene ? scene->y : viewport->Pos.y,
+                      scene ? scene->width : viewport->Size.x,
+                      scene ? scene->height : viewport->Size.y);
+    const float step = tool_ == TransformTool::Rotate ? rotationSnap_ : snap_,
+                snap[3]{step, step, step};
+    const bool wasDragging = dragging_;
+    const bool changed = ImGuizmo::Manipulate(matrices.view.m,
+                                              matrices.projection.m,
+                                              operations[int(tool_)],
+                                              localSpace_ ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
+                                              model.m,
+                                              nullptr,
+                                              ImGui::GetIO().KeyCtrl ? snap : nullptr);
+    hovered_ = !navigationOnly && ImGuizmo::IsOver(operations[int(tool_)]);
+    dragging_ = !navigationOnly && ImGuizmo::IsUsing();
+    if (dragging_ && !wasDragging) {
+        for (auto root : roots) {
+            for (auto e : hierarchySubtree(world, root)) {
+                if (auto* body = world.tryGet<RigidBody>(e)) {
+                    auto saved = *body;
+                    saved.linearVelocity = saved.angularVelocity = {};
+                    groupBodies_.emplace_back(e, saved);
+                    world.remove<RigidBody>(e);
+                }
+            }
+        }
+    }
+    bool uniformScale = false;
+    for (auto root : roots) {
+        if (const auto* collider = world.tryGet<Collider>(root)) {
+            uniformScale |=
+                collider->shape == ColliderShape::Capsule || collider->shape == ColliderShape::Cone;
+        }
+    }
+    if (changed && !navigationOnly && applyGizmoMatrix(groupGizmo_, model, tool_, uniformScale)) {
+        const auto q = normalize(groupStart_.rotation);
+        const Quat inverse{-q.x, -q.y, -q.z, q.w};
+        const auto delta = composeRotation(groupGizmo_.rotation, inverse);
+        for (const auto& [entity, start] : groupStartPoses_) {
+            if (world.alive(entity)) {
+                auto candidate = start;
+                if (tool_ == TransformTool::Move) {
+                    candidate.position =
+                        start.position + (groupGizmo_.position - groupStart_.position);
+                } else if (tool_ == TransformTool::Rotate) {
+                    candidate.position = groupStart_.position +
+                                         rotateVector(delta, start.position - groupStart_.position);
+                    candidate.rotation = composeRotation(delta, start.rotation);
+                } else {
+                    candidate.position =
+                        groupStart_.position +
+                        rotateVector(q,
+                                     rotateVector(inverse, start.position - groupStart_.position) *
+                                         groupGizmo_.scale);
+                    candidate.scale = start.scale * groupGizmo_.scale;
+                }
+                world.get<Transform>(entity) = candidate;
+            }
+        }
+        updateHierarchy(world);
+    }
+    if (!dragging_ && wasDragging) {
+        const bool hover = hovered_;
+        finish(world);
+        hovered_ = hover;
+    }
+    return changed;
 }

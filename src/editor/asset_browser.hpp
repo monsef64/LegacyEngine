@@ -66,6 +66,7 @@ class AssetBrowser {
     Entity prefabCreation;
     std::string editPrefabRequest, spawnPrefabRequest, editCubemapRequest, spawnModelRequest,
         editAnimationRequest, editAnimatorRequest, previewModelRequest;
+    std::string editScriptRequest;
     std::string selected, currentFolder;
     std::pair<std::string, std::string> movedAsset;
     EditorSettings settings;
@@ -1000,6 +1001,10 @@ class AssetBrowser {
                         }
                         if (clicked && !toggleGroup) {
                             selected = file;
+                            if (!folderItem && AssetManager::extension(file) == ".as" &&
+                                ImGui::IsMouseDoubleClicked(0)) {
+                                editScriptRequest = file;
+                            }
                             if (!folderItem && AssetManager::extension(file) == ".leanim" &&
                                 ImGui::IsMouseDoubleClicked(0)) {
                                 editAnimationRequest = file;
@@ -1099,6 +1104,10 @@ class AssetBrowser {
                                 editAnimatorRequest = file;
                             }
 
+                            if (!folderItem && AssetManager::extension(file) == ".as" &&
+                                ImGui::MenuItem("Edit script")) {
+                                editScriptRequest = file;
+                            }
                             if (!folderItem && AssetManager::extension(file) == ".as" &&
                                 ImGui::MenuItem("Attach AngelScript to selected object",
                                                 nullptr,

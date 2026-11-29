@@ -124,6 +124,47 @@
             } else { entry.animationEvents={}; entry.animationInstance=0; }
         }
     }
+    void navigationEvents() {
+        for (auto& pair : entries) {
+            auto& entry = pair.second;
+            if (!entry.started || entry.failed || !world->alive(entry.entity)) {
+                continue;
+            }
+            const auto* agent = world->tryGet<NavMeshAgent>(entry.entity);
+            if (!agent) {
+                entry.hadNavAgent = false;
+                entry.navStatus.clear();
+                continue;
+            }
+            const auto status = agent->status;
+            if (!entry.hadNavAgent) {
+                entry.hadNavAgent = true;
+                entry.navStatus = status;
+                continue;
+            }
+            if (entry.navStatus == status) {
+                continue;
+            }
+            entry.navStatus = status;
+            if (!runnable(&entry)) {
+                continue;
+            }
+            call(entry, "void NavMeshAgentStatusChanged()");
+            if (!runnable(&entry)) {
+                continue;
+            }
+            const char* callback = status == "Moving"                ? "void NavMeshAgentMoving()"
+                                   : status == "Arrived"             ? "void NavMeshAgentArrived()"
+                                   : status == "Stopped"             ? "void NavMeshAgentStopped()"
+                                   : status.rfind("Blocked", 0) == 0 ? "void NavMeshAgentBlocked()"
+                                   : status.rfind("Unreachable", 0) == 0
+                                       ? "void NavMeshAgentUnreachable()"
+                                       : nullptr;
+            if (callback) {
+                call(entry, callback);
+            }
+        }
+    }
     void contacts(const std::vector<ScriptContact>& events) {
         static const char* names[]{"CollisionEnter","CollisionStay","CollisionExit","TriggerEnter","TriggerStay","TriggerExit"};
         unsigned count=0;

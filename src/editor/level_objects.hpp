@@ -7,6 +7,7 @@
 #include "core/hierarchy.hpp"
 #include "editor/create_menu.hpp"
 #include "editor/editor_layout.hpp"
+#include "editor/selection.hpp"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -101,6 +102,10 @@ copyLevelObject(World& sourceWorld, Entity source, World& world, bool preservePa
     component(AudioSource{});
     component(RigidBody{});
     component(Water{});
+    component(Decal{});
+    component(CloudSystem{});
+    component(Fog{});
+    component(River{});
     component(BoneAttachment{});
     if (const auto* v = sourceWorld.tryGet<Vehicle>(source)) {
         world.add(copy, Vehicles::parse(Vehicles::settings(*v)));
@@ -195,6 +200,13 @@ copyLevelHierarchy(World& sourceWorld, Entity source, World& world, bool preserv
         if (i || preserveParent) {
             setParent(world, copies[i], remap(parent));
         }
+        if (auto* script = world.tryGet<AngelScript>(copies[i])) {
+            for (auto& [name, field] : script->fields) {
+                if (auto* ref = std::get_if<ScriptReference>(&field)) {
+                    ref->entity = remap(ref->entity);
+                }
+            }
+        }
         if (auto* c = world.tryGet<TPSCamera>(copies[i])) {
             c->target = remap(c->target);
             c->initialized = false;
@@ -241,43 +253,70 @@ inline void deleteLevelObject(World& world, Entity object) {
     destroyHierarchy(world, object);
 }
 
-// Primary selection drives the Inspector; the remaining rows are a batch selection.
-inline std::vector<Entity> hierarchySelection;
-inline Entity hierarchyPrimary;
-inline void syncHierarchySelection(World& world, Entity primary) {
-    hierarchySelection.erase(std::remove_if(hierarchySelection.begin(),
-                                            hierarchySelection.end(),
-                                            [&](Entity e) { return !world.alive(e); }),
-                             hierarchySelection.end());
-    if (primary != hierarchyPrimary) {
-        hierarchySelection.clear();
-        if (world.alive(primary)) {
-            hierarchySelection.push_back(primary);
+// Duplicate the selected forest as one transaction; remap links across selected roots.
+inline Entity duplicateHierarchySelection(World& world, Entity primary) {
+    syncHierarchySelection(world, primary);
+    const auto roots = hierarchyBatch(world, primary);
+    if (roots.empty()) {
+        return {};
+    }
+    std::vector<Entity> originals, copies;
+    for (auto root : roots) {
+        for (auto entity : hierarchySubtree(world, root)) {
+            originals.push_back(entity);
         }
     }
-    hierarchyPrimary = primary;
-}
-inline std::vector<Entity> hierarchyBatch(World& world, Entity fallback) {
-    if (std::find(hierarchySelection.begin(), hierarchySelection.end(), fallback) ==
-        hierarchySelection.end()) {
-        return {fallback};
-    }
-    std::vector<Entity> roots;
-    for (auto e : hierarchySelection) {
-        bool nested = false;
-        for (auto parent = getParent(world, e); parent != Entity{};
-             parent = getParent(world, parent)) {
-            if (std::find(hierarchySelection.begin(), hierarchySelection.end(), parent) !=
-                hierarchySelection.end()) {
-                nested = true;
-                break;
+    auto before = world.snapshot();
+    try {
+        for (auto entity : originals) {
+            copies.push_back(copyLevelObject(world, entity, world));
+        }
+        auto remap = [&](Entity entity) {
+            auto it = std::find(originals.begin(), originals.end(), entity);
+            return it == originals.end() ? entity : copies[std::size_t(it - originals.begin())];
+        };
+        for (std::size_t i = 0; i < originals.size(); ++i) {
+            const auto source = originals[i], copy = copies[i];
+            if (std::find(roots.begin(), roots.end(), source) == roots.end()) {
+                if (const auto* name = world.tryGet<ObjectName>(source)) {
+                    world.add(copy, *name);
+                }
+            }
+            const auto parent = getParent(world, source);
+            if (parent != Entity{}) {
+                setParent(world, copy, remap(parent));
+            }
+            if (auto* script = world.tryGet<AngelScript>(copy)) {
+                for (auto& [name, field] : script->fields) {
+                    if (auto* ref = std::get_if<ScriptReference>(&field)) {
+                        ref->entity = remap(ref->entity);
+                    }
+                }
+            }
+            if (auto* camera = world.tryGet<Camera>(copy)) {
+                camera->targetEntity = remap(camera->targetEntity);
+            }
+            if (auto* tps = world.tryGet<TPSCamera>(copy)) {
+                tps->target = remap(tps->target);
+                tps->initialized = false;
+                tps->resolvedDistance = 0;
+            }
+            if (auto* bone = world.tryGet<BoneAttachment>(copy)) {
+                bone->source = remap(bone->source);
             }
         }
-        if (!nested && world.alive(e)) {
-            roots.push_back(e);
+        hierarchySelection.clear();
+        for (auto root : roots) {
+            hierarchySelection.push_back(remap(root));
         }
+        hierarchyPrimary = std::find(roots.begin(), roots.end(), primary) != roots.end()
+                               ? remap(primary)
+                               : hierarchySelection.back();
+        return hierarchyPrimary;
+    } catch (...) {
+        world.restore(*before);
+        throw;
     }
-    return roots;
 }
 inline void deleteHierarchySelection(World& world, Entity primary) {
     for (auto e : hierarchyBatch(world, primary)) {
@@ -581,7 +620,7 @@ inline bool drawLevelObjects(World& world,
                     renameRequested = true;
                 }
                 if (ImGui::MenuItem("Duplicate")) {
-                    selected = duplicateLevelObject(world, object.entity);
+                    selected = duplicateHierarchySelection(world, object.entity);
                     changed = true;
                 }
                 if (ImGui::MenuItem(

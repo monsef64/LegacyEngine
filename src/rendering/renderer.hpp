@@ -33,6 +33,8 @@
 class Renderer {
   public:
     std::string materialError, modelError;
+    bool gpuInstancing = true; // Opaque compatible meshes batch automatically.
+    unsigned instancedDrawCalls = 0, instancedObjects = 0;
     Occlusion::Bake occlusion;
     bool opaqueOcclusionMaterial(const MeshRenderer& r) {
         if (r.materialOverrides) {
@@ -304,6 +306,8 @@ class Renderer {
     // Bounded dynamic directional/point/spot lighting and shadows for surfaces.
     unsigned int checkerTexture_ = 0;
     unsigned int litProgram_ = 0;
+    unsigned instanceBuffer_ = 0;
+    int litInstanced_ = -1, litInstanceViewProjection_ = -1;
     int litModel_ = -1;
     int litCameraPosition_ = -1;
     int litCheckerboard_ = -1;

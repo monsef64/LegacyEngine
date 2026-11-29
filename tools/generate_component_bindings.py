@@ -34,11 +34,15 @@ def function(declaration):
     return entry(name, declaration, 'Native component command. See the component scripting reference.',
                  [p.strip() for p in arguments.split(',')] if arguments else [], result.replace('@',''))
 component_names = {c['name'] for c in manifest}
-api['GameObject'] = [e for e in api['GameObject'] if e['name'] not in {'get'+n for n in component_names} | {'getParent','getChild','childCount','isActive','getLayer','setLayer','GetComponent'}]
+api['GameObject'] = [e for e in api['GameObject'] if e['name'] not in {'get'+n for n in component_names} | {'getParent','getChild','childCount','isActive','getLayer','setLayer','GetComponent','AddComponent','RemoveComponent'}]
 for component in manifest:
     name = component['name']
     api['GameObject'].append(entry('GetComponent', 'bool GetComponent('+name+'@ &out component) const',
         'Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.', [name+'@ &out component'], 'bool'))
+    api['GameObject'].append(entry('AddComponent','bool AddComponent('+name+'@ &out component)',
+        'Create a default component if absent; pass @typedHandle. Existing components are retained.',[name+'@ &out component'],'bool'))
+    api['GameObject'].append(entry('RemoveComponent','bool RemoveComponent('+name+'@ component)',
+        'Remove an existing component belonging to this object. Handle becomes invalid.',[name+'@ component'],'bool'))
     api[name] = [entry('isValid','bool isValid() const','Checks owner generation and component presence.',[],'bool'),
                  entry('getOwner','GameObject@ getOwner() const','Returns the live owning object or null.',[],'GameObject')]
     for field in component['fields']:
@@ -83,12 +87,64 @@ for line in gameplay.splitlines():
         api[type_name] = [e for e in api[type_name] if e['name'] != key]
         api[type_name].append(entry(key, item['returns']+' '+key, 'Read-only hit result.', returns=item['returns']))
 contact_callbacks = ['CollisionEnter','CollisionStay','CollisionExit','TriggerEnter','TriggerStay','TriggerExit']
-notifications = ['MouseEnter','MouseExit','MouseOver','MouseDown','MouseUp','AudioStarted','AudioFinished','AudioPaused','AudioResumed','AudioStopped','AnimationFinished','AnimationRestarted','AnimationStopped','AnimationStarted','AnimationPaused','AnimationResumed']
+notifications = ['NavMeshAgentStatusChanged','NavMeshAgentMoving','NavMeshAgentArrived','NavMeshAgentBlocked','NavMeshAgentUnreachable','NavMeshAgentStopped','MouseEnter','MouseExit','MouseOver','MouseDown','MouseUp','AudioStarted','AudioFinished','AudioPaused','AudioResumed','AudioStopped','AnimationFinished','AnimationRestarted','AnimationStopped','AnimationStarted','AnimationPaused','AnimationResumed']
 api['callbacks'] = [e for e in api['callbacks'] if e['name'] not in contact_callbacks + notifications]
 for name in contact_callbacks + notifications:
     params = ['GameObject@ other'] if name in contact_callbacks else []
     api['callbacks'].append(entry(name, 'void '+name+'('+', '.join(params)+')', 'Native gameplay notification. No on prefix. See the gameplay scripting manual.', params))
 
+# Additional parity registrations use the same dispatcher, with loop-built input
+# overloads listed explicitly here for editor completion.
+def add_api(group, declaration):
+    item=function(declaration)
+    api.setdefault(group, [])
+    api[group]=[e for e in api[group] if e['signature']!=item['signature']]
+    api[group].append(item)
+    if ' property' in declaration and item['name'].startswith('get_'):
+        key=item['name'][4:]
+        api[group]=[e for e in api[group] if e['name']!=key]
+        api[group].append(entry(key,item['returns']+' '+key,'Read-only native result property.',returns=item['returns']))
+for device in ['Key','MouseButton','GamepadButton']:
+    for phase in ['Pressed','Down','Released']:
+        for argument in ['int code','const string &in name']:
+            add_api('Input',f'bool is{device}{phase}({argument})')
+for name in ['getMousePosition','getMouseDelta','getMouseWheelDelta']:
+    add_api('Input',f'Vector3 {name}()')
+for name in ['lockCursor','unlockCursor','hideCursor','showCursor','isCursorVisible','isCursorLocked']:
+    add_api('Input',f'bool {name}()')
+for declaration in ['float getInputAxis(const string &in negativeButton, const string &in positiveButton)',
+    'Vector3 getInputVector(const string &in leftButton, const string &in rightButton, const string &in downButton, const string &in upButton)',
+    'float getGamepadAxis(int axis)', 'float getGamepadAxis(const string &in name)',
+    'Vector3 getGamepadStick(const string &in stick = "left")']:
+    add_api('Input',declaration)
+for declaration in ['float randomFloat(float minimum, float maximum)', 'int randomInt(int minimum, int maximum)',
+    'bool randomBool()', 'string randomString(int length)']:
+    add_api('Random',declaration)
+    add_api('globals',declaration)
+# Read literal parity declarations, preserving namespaces and all overloads.
+namespace=''
+parity=(ROOT / 'src/scripting/parity_bindings.inc').read_text()
+tokens=re.compile(r'SetDefaultNamespace\("(\w*)"\)|components\.global\(\s*"((?:\\.|[^"\\])*)"|components\.(?:method|command<\w+>)\(\s*"(\w+)"\s*,\s*"((?:\\.|[^"\\])*)"')
+for token in tokens.finditer(parity):
+    ns,glob,method_type,method_decl=token.groups()
+    if ns is not None: namespace=ns
+    elif glob: add_api(namespace or 'globals',glob.replace('\\"','"'))
+    elif method_type: add_api(method_type,method_decl.replace('\\"','"'))
+for name in ['worldToScreen','screenToWorld']:
+    add_api('Camera',f'Vector3 {name}(const Vector3 &in point) const')
+for name in ['lookAt','trackTarget','setFollowTarget']:
+    for argument in ['GameObject@ target','const Vector3 &in target']:
+        add_api('Camera','void '+name+'('+argument+(', const Vector3 &in offset)' if name=='setFollowTarget' else ')'))
+
+for declaration in ['void LevelLoaded(string name)', 'void LevelFailedToLoad(string name, string error)']:
+    add_api('callbacks',declaration)
+api['Quaternion']=[entry(n,'float '+n,'Quaternion component. Assign a complete quaternion to Transform.rotation.',returns='float') for n in ['x','y','z','w']]
+for declaration in ['Quaternion Quaternion()', 'Quaternion Quaternion(float x, float y, float z, float w)']:
+    add_api('Quaternion',declaration)
+# Stable regeneration also removes stale duplicate entries in older catalogs.
+for group, entries in api.items():
+    seen=set()
+    api[group]=[item for item in entries if not (item['signature'] in seen or seen.add(item['signature']))]
 api_path.write_text(json.dumps(api,indent=2)+'\n')
 zed = ROOT / 'extensions/zed-legacyengine-angelscript/server/api.json'
 zed.write_bytes(api_path.read_bytes())

@@ -949,8 +949,24 @@ inline std::string encode(World& world,
                 std::visit([&](const auto& v) {
                     using T=std::decay_t<decltype(v)>;
                     Json value;
-                    if constexpr (std::is_same_v<T,Vec3>) { require(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)); value=Json::array({v.x,v.y,v.z}); }
-                    else { if constexpr(std::is_same_v<T,std::string>) require(v.size()<=4096); else if constexpr(std::is_same_v<T,float>) require(std::isfinite(v)); value=v; }
+                    if constexpr (std::is_same_v<T, ScriptReference>) {
+                        require(!v.type.empty() && v.type.size() <= 128);
+                        auto target = std::find(entities.begin(), entities.end(), v.entity);
+                        value =
+                            Json{{"component", v.type},
+                                 {"object",
+                                  target == entities.end() ? -1 : int(target - entities.begin())}};
+                    } else if constexpr (std::is_same_v<T, Vec3>) {
+                        require(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z));
+                        value = Json::array({v.x, v.y, v.z});
+                    } else {
+                        if constexpr (std::is_same_v<T, std::string>) {
+                            require(v.size() <= 4096);
+                        } else if constexpr (std::is_same_v<T, float>) {
+                            require(std::isfinite(v));
+                        }
+                        value = v;
+                    }
                     fields[name]=Json{{"type",field.index()},{"value",value}};
                 },field);
             }
@@ -989,6 +1005,15 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
                         case 2: { auto f=v.get<float>(); require(std::isfinite(f)); field=f; break; }
                         case 3: { auto text=v.get<std::string>(); require(text.size()<=4096); field=std::move(text); break; }
                         case 4: { require(v.is_array() && v.size()==3); Vec3 p{v[0].get<float>(),v[1].get<float>(),v[2].get<float>()}; require(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)); field=p; break; }
+                        case 5: {
+                            auto type = v.at("component").get<std::string>();
+                            auto target = v.at("object").get<int>();
+                            require(!type.empty() && type.size() <= 128 && target >= -1 &&
+                                    (target < 0 || std::size_t(target) < entities.size()));
+                            field = ScriptReference{
+                                type, target < 0 ? Entity{} : entities[std::size_t(target)]};
+                            break;
+                        }
                         default: require(false);
                         }
                         script.fields.emplace(it.key(),std::move(field));

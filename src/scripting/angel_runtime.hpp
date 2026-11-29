@@ -21,12 +21,15 @@ class AngelRuntime {
     };
     // Compile-only: does not initialize globals or execute project source.
     static std::vector<Diagnostic> checkSource(const std::string& source);
+    // Only for a short-lived worker thread, while a main-thread runtime exists.
+    static std::vector<Diagnostic> checkSourceOnWorker(const std::string& source);
     static std::map<std::string,ScriptField> inspectFields(const std::string& source);
     void start(World& world, const AssetManager& assets);
     void update(float dt);
     void setServices(ScriptServices services);
     void postPhysics(const std::vector<ScriptContact>& contacts);
     void postMouse(Entity hovered, bool pressed, bool released);
+    void postLevel(const std::string& name, const std::string& error = {}, bool failed = false);
     void fixedUpdate(float dt);
     void stop();
     void setMouseLock(std::function<bool(bool)> callback);

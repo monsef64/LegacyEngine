@@ -1,6 +1,7 @@
 #pragma once
 #include "animation/animator_controller.hpp"
 #include "core/hierarchy.hpp"
+#include "editor/selection.hpp"
 #include "effects/camera_effects_io.hpp"
 #include "effects/laser_io.hpp"
 #include "effects/light_shafts_io.hpp"
@@ -88,6 +89,30 @@ inline std::string sceneSignature(World& world) {
             scalar(script.enabled);
             scalar(script.path.size());
             result += script.path;
+            scalar(script.fields.size());
+            for (const auto& [name, field] : script.fields) {
+                scalar(name.size());
+                result += name;
+                scalar(field.index());
+                std::visit(
+                    [&](const auto& value) {
+                        using T = std::decay_t<decltype(value)>;
+                        if constexpr (std::is_same_v<T, std::string>) {
+                            scalar(value.size());
+                            result += value;
+                        } else if constexpr (std::is_same_v<T, Vec3>) {
+                            vec(value);
+                        } else if constexpr (std::is_same_v<T, ScriptReference>) {
+                            scalar(value.type.size());
+                            result += value.type;
+                            scalar(value.entity.index);
+                            scalar(value.entity.generation);
+                        } else {
+                            scalar(value);
+                        }
+                    },
+                    field);
+            }
         });
         component(e, ObjectActivity{}, [&](const ObjectActivity& a) { scalar(a.enabled); });
         component(e, PrefabInstance{}, [&](const PrefabInstance& p) {
@@ -337,6 +362,7 @@ class EditorHistory {
         auto signature = sceneSignature(world);
         if (signature == baseline_.signature) {
             baseline_.selection = selection;
+            baseline_.selected = selectionSnapshot(world, selection);
             return;
         }
         push(undo_, std::move(baseline_));
@@ -369,7 +395,11 @@ class EditorHistory {
             error = e.what();
             return false;
         }
-        Entry next{baseline_.scene, selection, baseline_.signature, std::move(action)};
+        Entry next{baseline_.scene,
+                   selection,
+                   baseline_.signature,
+                   std::move(action),
+                   selectionSnapshot(world, selection)};
         push(undo_, std::move(baseline_));
         redo_.clear();
         baseline_ = std::move(next);
@@ -389,15 +419,33 @@ class EditorHistory {
         Entity selection;
         std::string signature;
         std::function<void(bool)> action;
+        std::vector<Entity> selected;
     };
     Entry baseline_;
     std::deque<Entry> undo_, redo_;
     static constexpr std::size_t limit = 64;
+    static std::vector<Entity> selectionSnapshot(World& world, Entity primary) {
+        if (primary == hierarchyPrimary &&
+            std::find(hierarchySelection.begin(), hierarchySelection.end(), primary) !=
+                hierarchySelection.end()) {
+            auto selected = hierarchySelection;
+            selected.erase(std::remove_if(selected.begin(),
+                                          selected.end(),
+                                          [&](Entity e) { return !world.alive(e); }),
+                           selected.end());
+            return selected;
+        }
+        return world.alive(primary) ? std::vector<Entity>{primary} : std::vector<Entity>{};
+    }
     static Entry capture(World& world, Entity selection, std::string signature = {}) {
         if (signature.empty()) {
             signature = sceneSignature(world);
         }
-        return {world.snapshot(), selection, std::move(signature), {}};
+        return {world.snapshot(),
+                selection,
+                std::move(signature),
+                {},
+                selectionSnapshot(world, selection)};
     }
     static void push(std::deque<Entry>& stack, Entry entry) {
         if (stack.size() == limit) {
@@ -430,6 +478,8 @@ class EditorHistory {
         if (!world.alive(selection)) {
             selection = {};
         }
+        hierarchySelection = baseline_.selected;
+        hierarchyPrimary = selection;
         return true;
     }
 };

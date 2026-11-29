@@ -8,9 +8,10 @@ default file picker, with ImGui available as an alternative/fallback.
 
 Floating windows drag only from title bars. The default dock layout places Hierarchy
 left, Inspector right, Scene/Game in the center and Assets/Console below. Console
-is read-only and supports Clear/Copy. There is no internal code editor.
+is read-only and supports Clear/Copy. The integrated code editor is an authoring
+panel, separate from the Console and gameplay UI.
 
-Create `.as` assets in Assets, edit externally, then attach via Add Component >
+Create `.as` assets in Assets, double-click to edit, then attach via Add Component >
 AngelScript and its asset picker. The Assets context action can attach a selected
 `.as` asset to the selected object. See [Learn AngelScript](learn-angelscript.md).
 
@@ -683,3 +684,46 @@ stays capped at 60 Hz during Play. The embedded Game shares the editor's frame
 loop, so ImGui input/layout processing follows Game cadence while playing; this
 is not a separate threaded 60 Hz UI loop. The former editor FPS-limit slider is
 removed; old preference files still load.
+
+
+## Code editor preference
+
+**Settings → Editor Settings → Code editor** selects **Integrated Editor** (default),
+**Code** (VS Code) or **Zed**. The choice is an editor-wide preference, saved independently
+of projects and included in settings undo/redo. Existing settings without the new
+preference select Integrated Editor. The former unused external-editor slot is
+retained only for file compatibility; Sublime is not an offered choice.
+
+Double-click an `.as` asset or use **Edit script** in its context menu. Code/Zed
+launch with a separate filename argument, not shell-interpolated commands. Their
+CLI must be installed/on PATH; Windows Code also checks standard installation
+locations for Code.exe. Launch failures are reported by Assets. The integrated
+panel can be reopened from **Windows → Integrated Editor** or Settings.
+
+### Integrated authoring
+
+- Up to 16 script tabs with full path, dirty marker, syntax highlighting, line
+  numbers, code folding, automatic indentation and paired brackets.
+- Embedded **Roboto Mono** at 17 px; no dependency on installed system fonts.
+- Undo/redo, selection, clipboard, find/replace, multi-cursor editing and bracket
+  matching supplied by the native text editor widget. **Ctrl+S** saves; **Ctrl+F**
+  opens find; **Ctrl+Space** requests completion.
+- Automatic API completion for `self`, supported explicitly typed handles, namespace
+  members and language keywords. Labels show signatures. This is lightweight
+  declaration inference, not a full semantic language server; arbitrary expressions
+  and scope-perfect type inference are not promised.
+- Unsaved buffers compile after a short debounce using the real AngelScript bindings
+  on a bounded background job. Compiler globals are **never executed**. Stale results
+  are ignored. Errors/warnings appear in line markers and a clickable diagnostics
+  list; **Check** requests another compilation.
+- **Save** enforces the runtime's 64 KiB source limit, detects external file changes
+  rather than overwriting them, and writes via sibling temporary/backup files. A
+  leftover `.editor-backup` is a recovery copy: inspect it before removing it. Tabs
+  and application exit prompt Save/Discard/Cancel for unsaved buffers. Hiding the
+  panel keeps its buffers. Tabs remain bound to their original full paths across
+  project changes; switching projects never silently overwrites a different asset.
+
+Authoring buffers are not scene/component properties and do not roll back on Stop.
+Saving does not hot-reload running modules: Stop and Play to load source changes.
+Runtime errors still go to the diagnostics Console; editor markers are compile
+errors, not a debugger. No runtime eval, gameplay UI or script pre-quit hook is added.
