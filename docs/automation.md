@@ -1,5 +1,12 @@
 # Automation and limitations
 
+## Dependency libraries
+
+The separate [Luau prebuilt libraries workflow](../.github/workflows/luau-libraries.yml)
+compiles/publishes static SDKs for the three supported targets. Normal engine
+builds import checksum-pinned binaries, never Luau source. See
+[prebuilt SDKs](luau-prebuilt.md) for platform/ABI constraints.
+
 ## Build workflows
 
 | Actions workflow | Definition | Output |

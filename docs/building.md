@@ -1,6 +1,10 @@
 # Build and manual verification
 Requires a C++17 compiler, CMake 3.20+, Git and platform development libraries.
-CMake fetches SDL3 (if not installed), Jolt, Dear ImGui, ImGuizmo and pinned native Luau.
+CMake fetches SDL3 (if not installed), Jolt, Dear ImGui and ImGuizmo. Luau uses
+[pinned precompiled SDKs](luau-prebuilt.md) for the supported Linux/MinGW-w64
+x64 platforms; normal engine builds do not clone or compile upstream Luau.
+Use the GCC major matching the SDK manifest, or provide a matching prebuilt
+`LEGACY_LUAU_ROOT` for an offline/custom toolchain.
 GLAD, Roboto/Font Awesome fonts, miniaudio, simdjson, nlohmann/json and stb_image
 are included under `third_party/`.
 

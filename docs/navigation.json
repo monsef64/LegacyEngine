@@ -12,6 +12,10 @@
     "title": "Build and manual verification"
   },
   {
+    "file": "luau-prebuilt.md",
+    "title": "Prebuilt Luau libraries"
+  },
+  {
     "file": "architecture.md",
     "title": "Source organization"
   },
