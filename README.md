@@ -38,8 +38,10 @@ Separate Actions workflows build [Windows](.github/workflows/windows.yml) and
 [Linux](.github/workflows/linux.yml). The [Release coordinator](.github/workflows/release.yml)
 gathers engine builds, offline documentation and checksums. The integrated script
 editor is the default; Code and Zed can also open script sources.
-Extract the **legacyengine-docs** artifact and open `index.html` offline; Linux
-packages include the HTML docs as well. See
+Every Linux and Windows engine archive includes the offline HTML manual in
+`docs/` beside the executables, including the experimental Windows 7 build. Open
+`docs/index.html` or use the editor Help menu. A separate **legacyengine-docs**
+artifact is also available. See
 [versioning and publishing](docs/building.md#engine-versions-and-github-releases).
 See [documentation build instructions](docs/index.md#build-this-documentation)
 for offline use.

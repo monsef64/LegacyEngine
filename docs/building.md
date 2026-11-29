@@ -46,7 +46,9 @@ files and rebuild to refresh the runtime copy; no C++ shader strings are maintai
 
 ## Offline scripting reference
 
-The release engine package includes `docs/index.html` and
+Every Linux and Windows engine archive (including the experimental Windows 7
+build) includes the complete offline HTML manual beside the executables:
+`docs/index.html` and
 `docs/scripting-reference.html`. Open **Help > Documentation** or
 **Help > Scripting Reference** in the engine; both work offline and locate the
 manual beside the executable, even after opening a project elsewhere.
@@ -101,7 +103,7 @@ build all packages and publish a development **prerelease** named
 Actions artifacts. Development prereleases do not replace the latest stable release.
 The Release workflow calls the separate **Windows Build**, **Linux Build**,
 **VSC Extension** and **Zed Extension** workflows, waiting for both Windows
-MinGW-w64 variants, Linux/documentation and both extension packages. A failed/cancelled build prevents publication.
+MinGW-w64 variants and Linux, each including offline documentation. A failed/cancelled build prevents publication.
 A draft release is used during upload and is published only once all assets are attached.
 
 The complete release includes:
