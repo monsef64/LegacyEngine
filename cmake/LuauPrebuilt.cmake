@@ -72,12 +72,21 @@ endforeach()
 string(REGEX MATCH "^[0-9]+" _luau_compiler_major "${CMAKE_CXX_COMPILER_VERSION}")
 if(NOT _luau_sdk_revision STREQUAL "${_luau_revision}" OR
    NOT _luau_sdk_platform STREQUAL "${_luau_platform}" OR
-   NOT _luau_sdk_compiler_id STREQUAL "GNU" OR
-   NOT _luau_sdk_compiler_major STREQUAL "${_luau_compiler_major}")
+   NOT _luau_sdk_compiler_id STREQUAL "GNU")
   message(FATAL_ERROR
     "Incompatible Luau SDK: expected ${_luau_revision}, ${_luau_platform}, GCC ${_luau_compiler_major}; "
     "package has ${_luau_sdk_revision}, ${_luau_sdk_platform}, ${_luau_sdk_compiler_id} ${_luau_sdk_compiler_major}. "
     "Use a matching precompiled LEGACY_LUAU_ROOT or rebuild the standalone SDK package.")
+endif()
+# GCC's Linux libstdc++ ABI supports linking libraries built by older GCC
+# with newer consumers. Exact-major matching rejected valid GCC 16 / SDK 13
+# builds. Do not extend that policy to unverified MinGW runtime combinations.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(_luau_compiler_major LESS _luau_sdk_compiler_major)
+    message(FATAL_ERROR "Luau SDK requires GCC ${_luau_sdk_compiler_major} or newer on Linux")
+  endif()
+elseif(NOT _luau_sdk_compiler_major STREQUAL "${_luau_compiler_major}")
+  message(FATAL_ERROR "MinGW Luau SDK requires matching GCC major ${_luau_sdk_compiler_major}; current compiler is ${_luau_compiler_major}")
 endif()
 if(NOT _luau_sdk_package_version EQUAL 1 OR _luau_sdk_extern_c OR
    NOT _luau_sdk_vector_size EQUAL 3 OR _luau_sdk_vector_double OR NOT _luau_sdk_cxx_standard EQUAL 17)
@@ -101,6 +110,39 @@ foreach(_library Common Ast Bytecode Compiler VM)
 endforeach()
 set_target_properties(Luau.Ast Luau.Bytecode Luau.VM PROPERTIES INTERFACE_LINK_LIBRARIES Luau.Common)
 set_target_properties(Luau.Compiler PROPERTIES INTERFACE_LINK_LIBRARIES "Luau.Ast;Luau.Bytecode")
+# Configure-time compilation/linking only: no execution and no project test
+# target. Use real compiler/VM symbols to catch libstdc++, ABI or archive issues.
+function(_legacy_luau_check_link)
+  include(CheckCXXSourceCompiles)
+  include(CMakePushCheckState)
+  cmake_push_check_state(RESET)
+  set(CMAKE_REQUIRED_LIBRARIES Luau.Compiler Luau.VM)
+  set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+  # Recheck on SDK/compiler/flag changes, including local-root replacement.
+  unset(LEGACY_LUAU_LINK_COMPATIBLE CACHE)
+  check_cxx_source_compiles([=[
+    #include <Luau/Compiler.h>
+    #include <lua.h>
+    #include <lualib.h>
+    int main() {
+      auto bytecode = Luau::compile("return 42");
+      lua_State* state = luaL_newstate();
+      if (!state) return 1;
+      int result = luau_load(state, "abi", bytecode.data(), bytecode.size(), 0);
+      lua_close(state);
+      return result;
+    }
+  ]=] LEGACY_LUAU_LINK_COMPATIBLE)
+  cmake_pop_check_state()
+  if(NOT LEGACY_LUAU_LINK_COMPATIBLE)
+    message(FATAL_ERROR
+      "The prebuilt Luau SDK cannot link with this compiler/runtime and flags. "
+      "See CMake's configure log for the linker error. Use a compatible libstdc++/CRT "
+      "or a matching precompiled LEGACY_LUAU_ROOT; Luau will not be compiled from source.")
+  endif()
+endfunction()
+_legacy_luau_check_link()
+
 # Used by the license collector, including LEGACY_LUAU_ROOT overrides.
 file(WRITE "${CMAKE_BINARY_DIR}/luau-sdk-root.txt" "${_luau_root}\n")
 message(STATUS "Using prebuilt Luau SDK: ${_luau_platform} (${_luau_root})")
