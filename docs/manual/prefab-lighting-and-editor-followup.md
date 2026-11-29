@@ -9,27 +9,6 @@
   offsets and spring/damper suspension are retained.
 - Dope Sheet / Curves controls align to the right of the Animation status row.
 
-## Manual verification (no automated tests added or run)
-
-1. Open a dark prefab with no lights. Its geometry should be readable in Scene.
-   Inspect the hierarchy: there must be no injected lights. Save and reopen the
-   prefab; compare its object/component inventory with the original.
-2. Test a prefab with existing lights, many lights, a skybox, camera effects,
-   materials, terrain and linked instances. Studio lights should not cast shadows
-   or enter baked lighting. Verify the light array stays within shader limits.
-3. Exit prefab mode and compare normal Scene/Game lighting before/after. Repeat
-   opening, Save, Exit, Undo/Redo and save/reopen the parent level. No lighting
-   override should persist into Game views, other previews or saved assets.
-4. Load a previously saved vehicle containing antiRollStrength. It should open
-   without error, show no anti-roll field and omit that setting on the next save.
-   Verify Lua definitions/completions no longer advertise it. Drive on slopes,
-   uneven ground, dynamic platforms, jumps and flips. Independent suspension,
-   COM tuning, wheel visuals and Stop rollback must remain intact.
-5. Resize/dock the Animation window at wide and narrow sizes. Dope Sheet/Curves
-   buttons should stay right-aligned, wrap without overlapping track/frame status,
-   and preserve selection, curves, timeline controls and copy/paste operations.
-6. Repeat interactive checks on Linux OpenGL and Windows MinGW-w64.
-
 ## Requested work not implemented in this change
 
 The broader request remains incomplete. The following need further implementation,
@@ -53,3 +32,9 @@ validated paths/manifest limits, bounded streaming, explicit key handling and
 failure-safe output staging. Shipping players must be able to decrypt their data,
 so encryption cannot guarantee protection against extraction. No exporter, player
 or encryption functionality is claimed by this change.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

@@ -43,14 +43,14 @@ struct EditorLayout {
                 {left, y, middle, sceneHeight},
                 {width - right, y, right, remaining},
                 {left, y + sceneHeight, middle * 0.55f, bottom},
-                {left + middle * 0.55f, y + sceneHeight, middle * 0.45f, bottom}};
+                {left, y + sceneHeight, middle, bottom}};
     }
 };
 // Tests/legacy callers retain the fixed-layout fallback; the application opts in.
 inline bool dockedEditor = false;
-inline bool panelOpen[7]{true, true, true, true, true, true, true};
+inline bool panelOpen[7]{true, true, true, false, true, true, true};
 inline const char* panelNames[]{
-    "Hierarchy", "Inspector", "Scene", "Script Editor", "Console", "Assets", "Game"};
+    "Hierarchy", "Inspector", "Scene", "Retired panel", "Console", "Assets", "Game"};
 inline bool* panelVisibility(const char* name) {
     if (dockedEditor) {
         for (int i = 0; i < 7; ++i) {

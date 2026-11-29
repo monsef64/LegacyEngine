@@ -21,17 +21,6 @@ The engine does not create a log file automatically. When launched without a
 terminal, the desktop launcher may capture or discard standard error. Logs are
 flushed immediately; no debug build or command-line option is required.
 
-## What gets reported
-
-- Startup, SDL/renderer initialization, entry into the editor and clean shutdown.
-- Failed initialization, invalid command-line arguments and nonzero exits.
-- Project errors and changes to asset, audio, preview, input/settings, history,
-  material, skybox and Game-rendering error states. A persistent error is not
-  printed again on every frame; clearing and recurring errors are reported again.
-- LegacyScript output (`print` / `debug.log`), warnings, errors, runtime exceptions
-  and script-asset load failures, while keeping the in-editor Console intact.
-- Unhandled C++ exceptions in the application entry point and `std::terminate`.
-
 ## Crash reporting limits
 
 On POSIX systems, SIGSEGV, SIGABRT, SIGILL, SIGFPE and SIGBUS (where available)

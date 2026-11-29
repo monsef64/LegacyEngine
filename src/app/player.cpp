@@ -1,3 +1,4 @@
+#include "scripting/angel_runtime.hpp"
 // Standalone game player: no editor windows, asset browser, project saving or tools.
 #include "animation/animation_system.hpp"
 #include "animation/bone_attachment_system.hpp"
@@ -8,9 +9,12 @@
 #include "gameplay/first_person.hpp"
 #include "gameplay/third_person.hpp"
 #include "levels/level_system.hpp"
+#include "levels/preload_screen.hpp"
 #include "navigation/navigation.hpp"
 #include "particles/particle_update.hpp"
 #include "physics/physics.hpp"
+#include "platform/application_lifecycle.hpp"
+#include "platform/player_debug_console.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/game_export.hpp"
 #include "project/layers.hpp"
@@ -19,10 +23,7 @@
 #include "rendering/scene_surface.hpp"
 #include "rendering/shader_data.hpp"
 #include "scene/scene_camera.hpp"
-#include "scripting/game_services.hpp"
-#include "scripting/script_components.hpp"
-#include "ui/game_ui.hpp"
-#include "ui/script_gui.hpp"
+
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <chrono>
@@ -55,6 +56,7 @@ std::filesystem::path executablePath() {
 #endif
 }
 void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& package) {
+    PlayerDebugConsole debugConsole(window, package.metadata.value("debugMode", false));
     World world;
     const ProjectIO::Meshes meshes{renderer.createMesh(makeGrid(32, 1)),
                                    renderer.createMesh(makePlane(16, 16)),
@@ -62,7 +64,6 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
                                    renderer.createMesh(makeSphere(.5f)),
                                    renderer.createMesh(makeCapsule(.5f, 1)),
                                    renderer.createMesh(makeCone(.5f, 1))};
-    const MeshHandle scriptMeshes[]{meshes[2], meshes[3], meshes[4], meshes[5]};
     std::string source, error, assetDirectory;
     OrbitCamera editorCamera;
     if (!ProjectIO::load((package.root / "Game.legacy").string(),
@@ -76,12 +77,12 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     }
     AssetManager assets;
     assets.root = package.root / "Assets";
-    Prefabs::refreshAll(assets, world, meshes);
+    Prefabs::validateLinks(assets, world, meshes);
     updateHierarchy(world);
     LayerSettings layers;
     layers.load(assets);
     RenderingSettings rendering;
-    rendering.load(assets);
+    rendering.load(assets, true);
     renderer.setShadowSettings(rendering.shadows);
     renderer.setAssetRoot(assets.root);
     TextureQuality::lifecycle(true);
@@ -89,31 +90,25 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     LevelSystem::active = &levels;
     levels.setRoot(assets.root);
     levels.commit(package.metadata.value("startLevel", std::string{}), false);
-    LuaConsole global;
-    ScriptComponents scripts;
+
     Physics physics;
     physics.setAssetRoot(assets.root);
     AnimationSystem animations;
     Navigation::System navigation;
     AudioSystem audio;
     InputState input;
+    AngelRuntime scripting;
+    scripting.setLogger([](const std::string& text) { SDL_Log("AngelScript: %s", text.c_str()); });
+
+    scripting.setInputQuery(
+        [&](const std::string& name, int phase) { return input.button(name, phase); });
     input.window = window;
     InputSettings bindings;
     bindings.load(assets, input);
-    GameUI ui;
-    ScriptGUI gui;
     SceneSurface surface;
-    ui.clicked = [](Entity owner, const std::string& id) {
-        LuaConsole::postEvent(GameUI::clickEvent(owner, id));
-    };
-    auto bindScripts = [&] {
-        global.reset();
-        global.setAssetRoot(assets.root);
-        global.bindWorld(world, meshes[2], meshes[3], meshes[4], meshes[5], meshes[1]);
-        scripts.start(world, assets, scriptMeshes, meshes[1]);
-        if (!source.empty() && !global.execute(source, "Game")) {
-            throw std::runtime_error("Startup script failed; inspect the player log");
-        }
+
+    auto startSystems = [&] {
+        scripting.start(world, assets);
         audio.start(world);
         Particles::reset(world);
         updateHierarchy(world);
@@ -129,14 +124,13 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             navigation.load(nav);
         }
     };
-    GameServices::configure(window,
-                            false,
-                            package.metadata.value("company", std::string{}),
-                            package.metadata.at("name").get<std::string>(),
-                            package.root);
-    GameServices::update(window, true);
-    bindScripts();
-    LuaConsole::postEvent("onLevelLoaded", {levels.current()});
+
+    auto preloaded = preloadBeforePlay(
+        assets, meshes, ProjectIO::encode(world, source, OrbitCamera{}, meshes), renderer, window);
+    startSystems();
+    audio.publishPreloaded(std::move(preloaded.audio), assets.root);
+    animations.publishPreloaded(std::move(preloaded.clips), assets.root);
+
     // Window icon on Linux uses the exported PNG. Windows shell/executable icons
     // and version resources are stamped during native export.
 #ifndef _WIN32
@@ -159,23 +153,15 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
 #endif
     auto last = SDL_GetTicksNS();
     bool running = true, suspended = false;
-    Entity mouseOver{}, pressedObject{};
-    auto notify =
-        [&](Entity entity, const char* event, Entity other = Entity{}, bool collision = false) {
-            if (entity != Entity{} && isActive(world, entity)) {
-                global.objectEvent(entity, event, other, collision);
-                scripts.objectEvent(entity, event, other, collision);
-            }
-        };
     while (running) {
-        const auto frameStarted = SDL_GetTicksNS();
-        GameServices::update(window, true);
-        if (GameServices::quitReady()) {
+
+        if (ApplicationLifecycle::quitReady()) {
             break;
         }
         const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-        if (!focused && !GameServices::pendingQuit()) {
-            LuaConsole::dispatchEvents();
+        if (!focused) {
+            debugConsole.resetInput();
+
             input.releaseMouse();
             input.clear();
             audio.suspend(true);
@@ -183,7 +169,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             SDL_Event wake;
             if (SDL_WaitEvent(&wake)) {
                 if (wake.type == SDL_EVENT_QUIT || wake.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-                    GameServices::requestQuit();
+                    ApplicationLifecycle::requestQuit();
                 } else {
                     SDL_PushEvent(&wake);
                 }
@@ -191,7 +177,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             // Drain non-close events so a background input event cannot spin forever.
             while (SDL_PollEvent(&wake)) {
                 if (wake.type == SDL_EVENT_QUIT || wake.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-                    GameServices::requestQuit();
+                    ApplicationLifecycle::requestQuit();
                 }
             }
             last = SDL_GetTicksNS();
@@ -203,63 +189,71 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             last = SDL_GetTicksNS();
         }
         const auto now = SDL_GetTicksNS();
-        const float dt = std::clamp(float(double(now - last) / 1e9), 0.f, .25f);
+        float dt = std::clamp(float(double(now - last) / 1e9), 0.f, .25f);
         last = now;
         int width = 1, height = 1, logicalW = 1, logicalH = 1;
         SDL_GetWindowSizeInPixels(window, &width, &height);
         SDL_GetWindowSize(window, &logicalW, &logicalH);
         if (width <= 0 || height <= 0) {
-            if (GameServices::pendingQuit()) {
-                scripts.update(dt);
-                LuaConsole::dispatchEvents();
-            }
+
             SDL_Delay(20);
             continue;
         }
         surface.resize(width, height);
-        ui.sync(world, true, assets.root, window);
-        ui.viewport(0, 0, float(logicalW), float(logicalH), width, height);
-        gui.viewport(0, 0, float(logicalW), float(logicalH), width, height);
-        input.enabled = !ui.capturesKeyboard() && !gui.capturesKeyboard();
-        input.mouseEnabled = !ui.capturesMouse() && !gui.capturesMouse();
+
+        input.enabled = !debugConsole.visible();
+        input.mouseEnabled = !debugConsole.visible();
         input.beginFrame();
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            const bool wasConsoleOpen = debugConsole.visible();
+            if (debugConsole.event(event)) {
+                if (wasConsoleOpen != debugConsole.visible()) {
+                    input.releaseMouse();
+                    input.clear();
+                    input.enabled = !debugConsole.visible();
+                    input.mouseEnabled = !debugConsole.visible();
+                }
+                continue;
+            }
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-                GameServices::requestQuit();
+                ApplicationLifecycle::requestQuit();
             }
             if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F11 &&
                 !event.key.repeat) {
                 SDL_SetWindowFullscreen(window,
                                         !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
             }
-            const bool consumed = gui.event(event, window, true, input.mouseLocked) |
-                                  ui.event(event, window, true, input.mouseLocked);
-            if (!consumed) {
-                input.event(event);
-            }
+            input.event(event);
         }
+        input.enabled = !debugConsole.visible();
+        input.mouseEnabled = !debugConsole.visible();
         input.synchronizeKeyboard();
+        levels.preload = [&](LevelSystem::Transition& prepared) {
+            renderer.setAssetRoot(assets.root);
+            return renderer.preloadAssets(prepared.assets);
+        };
         if (auto transition = levels.poll()) {
-            scripts.stop();
-            global.shutdown();
+
+            scripting.stop();
             audio.clear();
             input.releaseMouse();
-            LuaConsole::clearEvents();
-            gui.shutdown();
-            ui.sync(world, false, assets.root, window);
+
             world.restore(transition->level->world);
             source = transition->level->source;
-            Prefabs::refreshAll(assets, world, meshes);
             physics.reset();
             animations.clear();
             levels.commit(transition->name, false);
-            bindScripts();
-            LuaConsole::postEvent("onLevelLoaded", {transition->name});
-            mouseOver = pressedObject = {};
+            startSystems();
+            // Do not advance native simulation by the old frame or loading time.
+            dt = 0;
+            last = SDL_GetTicksNS();
+            audio.publishPreloaded(std::move(transition->audio), assets.root);
+            animations.publishPreloaded(std::move(transition->clips), assets.root);
         }
         if (auto failure = levels.takeFailure()) {
-            LuaConsole::postEvent("onLevelFailedToLoad", {failure->name, failure->error});
+            SDL_LogError(
+                SDL_LOG_CATEGORY_APPLICATION, "Level load failed: %s", failure->error.c_str());
         }
         world.each<CameraEffects>([&](Entity, CameraEffects& fx) {
             const float step = fx.fadeSpeed * dt;
@@ -270,42 +264,25 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             }
         });
         Prefabs::updateDestroyTimers(world, dt);
-        global.update(dt);
-        scripts.update(dt);
+
+        scripting.update(dt);
+        updateHierarchy(world);
         animations.update(world, assets, dt);
-        const auto events = animations.events;
-        for (const auto& call : events) {
-            if (!call.script.empty()) {
-                scripts.callNamed(call.owner, call.script, call.name);
-            } else {
-                notify(call.owner, call.name.c_str());
-            }
-        }
-        LuaConsole::dispatchEvents();
         renderer.updateSkyboxFades(world, dt);
         updateHierarchy(world);
         navigation.update(world, dt);
+
         updateHierarchy(world);
         Terrains::update(world, assets);
         physics.update(world, dt, [&](float fixed) {
             input.beginFixedInput();
-            global.fixedUpdate(fixed);
-            scripts.fixedUpdate(fixed);
+            scripting.fixedUpdate(fixed);
             input.endFixedInput();
             updateCharacterControllers(world, physics);
             updateHierarchy(world);
             BoneAttachments::update(world, assets);
             updateHierarchy(world);
         });
-        const auto triggers = physics.triggerEvents, collisions = physics.collisionEvents;
-        const char* triggerNames[]{"onTriggerEnter", "onTriggerStay", "onTriggerExit"};
-        const char* collisionNames[]{"onCollisionEnter", "onCollisionStay", "onCollisionExit"};
-        for (const auto& hit : triggers) {
-            notify(hit.receiver, triggerNames[hit.phase], hit.other, true);
-        }
-        for (const auto& hit : collisions) {
-            notify(hit.receiver, collisionNames[hit.phase], hit.other, true);
-        }
         const auto active = activeCamera(world);
         if (const auto* tps = world.tryGet<TPSCamera>(active);
             tps && tps->enabled && tps->lockMouse && input.enabled && !input.mouseLocked) {
@@ -313,53 +290,12 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         }
         updateFPSCameras(world, dt, input);
         updateTPSCameras(world, physics, dt, input);
+        updateRecoil(world, dt);
         BoneAttachments::update(world, assets);
         updateHierarchy(world);
         updateCameras(world, dt);
         audio.update(world, assets, true);
-        std::vector<std::pair<Entity, int>> audioEvents;
-        world.each<AudioSource>([&](Entity e, AudioSource& source) {
-            for (int event : source.pendingEvents) {
-                audioEvents.emplace_back(e, event);
-            }
-            source.pendingEvents.clear();
-        });
-        for (const auto& event : audioEvents) {
-            notify(event.first, AudioSource::eventNames[event.second]);
-        }
-        float mx = 0, my = 0;
-        SDL_GetMouseState(&mx, &my);
-        Entity hovered{};
-        const auto mouseCamera = activeCamera(world);
-        if (mouseCamera != Entity{} && input.mouseEnabled && world.has<Transform>(mouseCamera)) {
-            const auto& c = world.get<Camera>(mouseCamera);
-            const auto& pose = world.get<Transform>(mouseCamera);
-            const float u = input.mouseLocked ? .5f : mx / std::max(1, logicalW),
-                        v = input.mouseLocked ? .5f : my / std::max(1, logicalH);
-            if (u >= c.viewportX && u <= c.viewportX + c.viewportWidth && v >= c.viewportY &&
-                v <= c.viewportY + c.viewportHeight) {
-                const auto nearPoint = cameraScreenToWorld(pose, c, {u, v, 0}),
-                           farPoint = cameraScreenToWorld(pose, c, {u, v, 1});
-                RayHit hit;
-                if (physics.raycast({nearPoint, normalize(farPoint - nearPoint)}, c.farClip, hit)) {
-                    hovered = hit.entity;
-                }
-            }
-        }
-        if (hovered != mouseOver) {
-            notify(mouseOver, "onMouseExit");
-            notify(hovered, "onMouseEnter");
-            mouseOver = hovered;
-        }
-        notify(hovered, "onMouseOver");
-        if (input.mousePressed[1]) {
-            pressedObject = hovered;
-            notify(hovered, "onMouseDown");
-        }
-        if (input.mouseReleased[1]) {
-            notify(pressedObject, "onMouseUp");
-            pressedObject = {};
-        }
+        world.each<AudioSource>([](Entity, AudioSource& source) { source.pendingEvents.clear(); });
         Lasers::update(world, physics);
         Particles::update(world,
                           dt,
@@ -381,7 +317,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         if (camera != Entity{} && world.has<Transform>(camera)) {
             auto& c = world.get<Camera>(camera);
             c.aspect = float(width) / height;
-            const auto& pose = world.get<Transform>(camera);
+            const auto pose = recoilCameraPose(world, camera, world.get<Transform>(camera));
             renderer.draw(world,
                           cameraMatrix(pose, c),
                           std::max(1, int(width * c.viewportWidth)),
@@ -394,24 +330,21 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
                           (std::uint64_t(camera.generation) << 32) | camera.index);
         }
         glBindFramebuffer(GL_FRAMEBUFFER, surface.framebuffer);
-        ui.render(width, height, true);
-        gui.render(window, width, height, true, assets.root);
-        GameServices::finishFrame(surface.framebuffer, width, height);
+
+        debugConsole.draw();
+
         glDisable(GL_SCISSOR_TEST);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, surface.framebuffer);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         glBlitFramebuffer(
             0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         SDL_GL_SwapWindow(window);
-        GameServices::paceFrame(frameStarted);
     }
     levels.suspended = true;
-    scripts.stop();
-    global.shutdown();
-    LuaConsole::clearEvents();
+
     input.releaseMouse();
-    gui.shutdown();
-    ui.sync(world, false, assets.root, window);
+
+    scripting.stop();
     audio.clear();
     TextureQuality::lifecycle(false);
 }
@@ -434,6 +367,7 @@ int main(int, char**) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+        SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
         window = SDL_CreateWindow(package.metadata.at("name").get<std::string>().c_str(),
                                   1280,
                                   720,

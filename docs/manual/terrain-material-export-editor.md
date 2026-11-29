@@ -47,7 +47,7 @@ repeat exported-player checks on Linux and Windows MinGW-w64.
 ## Export closure
 
 - Reference a material -> texture/normal, prefab -> model -> embedded material,
-  terrain -> layers/foliage/lightmap, audio and RML -> RCSS -> relative image.
+  terrain -> layers/foliage/lightmap, audio and literal script asset paths.
   Leave unrelated images/models/audio/levels in Assets and export. Exercise all
   registered levels and runtime objects/UI in a clean exported player without the
   source project present. Unused project files should not be packaged.
@@ -58,3 +58,9 @@ repeat exported-player checks on Linux and Windows MinGW-w64.
   of missing entries and referenced symlinks. Unused symlinks must not be traversed.
 - Check Windows/Linux native exports, encryption, chunk settings, icons and
   project Settings still work. Existing output folders must never be overwritten.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

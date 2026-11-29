@@ -73,28 +73,6 @@ leaving the optimization enabled. No hardware-specific FPS increase is promised.
 
 No automated tests are required for this workflow.
 
-- Preview an asymmetric texture with clear top/bottom markings in the asset hover
-  popup and texture picker; compare against the source and check HDR, model and
-  material previews separately (their upload orientation differs).
-- Drag a Hierarchy object onto TPS Follow target; clear it to return to parent
-  follow. Reject self/descendant targets. Save/reload and duplicate the hierarchy.
-- Set `tps.lockMouse=true` in LegacyScript, focus Game in Play, orbit without RMB,
-  then set false. Repeat camera switch, Pause/Stop, Alt-Tab and external Game view.
-  Scene navigation and independent script cursor locks must remain unchanged.
-- Request LOD generation explicitly on a detailed mesh with UV seams. Confirm
-  new assets and fewer triangles, inspect near/far views and differently scaled
-  instances, and verify collision and shadows keep original topology. Repeat
-  after import-scale changes and with missing generated files. Skinned meshes
-  must retain animation and refuse generation rather than lose weights.
-- Bake a large static opaque wall with a small static object behind it. Check the
-  count from both sides and from the wall's edge; peeking silhouettes and holes
-  must remain visible. Repeat with negative scale, rotated walls, near clipping,
-  orthographic camera and more than one viewport.
-- Move/hide/delete an occluder, change its material, undo, switch projects/levels,
-  and reload: stale data must bypass culling, not retain invisible occluders.
-- Verify transparent/animated/water/terrain/physics objects remain unaffected,
-  original shadows remain, and Clear bake restores all render candidates.
-
 ## Visualizing a selected camera
 
 Open **Windows > Occlusion Culling**, enable **Visualize selected camera**, and
@@ -125,3 +103,9 @@ The existing safety limits still apply: two million scanned source triangles and
 terrain may yield limited culling, rather than aggressive/incorrect removal.
 A terrain does not occlude itself; this is not terrain hill-to-hill self-occlusion.
 Previously saved bakes should be regenerated to include terrain signatures.
+
+## AngelScript availability
+
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).

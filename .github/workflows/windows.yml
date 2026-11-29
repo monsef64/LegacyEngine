@@ -1,15 +1,17 @@
-name: Windows x64 build
+name: Windows Build
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches-ignore: [main]
+    tags-ignore: ["**"]
   pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
       engine_version:
-        required: true
+        description: Engine version supplied by the release coordinator
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -49,6 +51,7 @@ jobs:
         shell: pwsh
         env:
           ENGINE_VERSION_OVERRIDE: ${{ inputs.engine_version }}
+          PUBLISH_RELEASE: 'false'
         run: |
           if ($env:ENGINE_VERSION_OVERRIDE) {
             "version=$env:ENGINE_VERSION_OVERRIDE" >> $env:GITHUB_OUTPUT
@@ -63,6 +66,7 @@ jobs:
           install: >-
             git
             python
+            make
             ${{ matrix.prefix }}-gcc
             ${{ matrix.prefix }}-cmake
             ${{ matrix.prefix }}-ninja
@@ -77,20 +81,20 @@ jobs:
           -DBUILD_TESTING=OFF
           -DLEGACY_WINDOWS7=${{ matrix.win7 }}
       - name: Build
-        run: cmake --build build --target LegacyEngine LegacyPlayer --parallel 4
+        run: cmake --build build --target LegacyEngine LegacyPlayer LegacyScriptCheck --parallel 4
       - name: Package executable, runtime DLLs and data
         run: |
           set -euo pipefail
           mkdir -p package/LegacyEngine
-          cp build/LegacyEngine.exe build/LegacyPlayer.exe package/LegacyEngine/
+          cp build/LegacyEngine.exe build/LegacyPlayer.exe build/LegacyScriptCheck.exe package/LegacyEngine/
           # Strip only the distribution copy; retain the build binary for debugging.
-          strip --strip-unneeded package/LegacyEngine/LegacyEngine.exe package/LegacyEngine/LegacyPlayer.exe
+          strip --strip-unneeded package/LegacyEngine/LegacyEngine.exe package/LegacyEngine/LegacyPlayer.exe package/LegacyEngine/LegacyScriptCheck.exe
           cmake -DPLAYER=package/LegacyEngine/LegacyPlayer.exe -P cmake/player_template.cmake
           cp -R data package/LegacyEngine/data
           cp LICENSE package/LegacyEngine/
           # ldd lists transitive dependencies too. Bundle MinGW runtime DLLs,
           # but leave Windows system DLLs to the operating system.
-          { ldd build/LegacyEngine.exe; ldd build/LegacyPlayer.exe; } > build/runtime-dependencies.txt
+          { ldd build/LegacyEngine.exe; ldd build/LegacyPlayer.exe; ldd build/LegacyScriptCheck.exe; } > build/runtime-dependencies.txt
           awk -v root="/${{ matrix.runtime }}/bin/" '$2 == "=>" && index($3, root) == 1 {print $3}' build/runtime-dependencies.txt |
             while IFS= read -r dll; do
               cp "$dll" package/LegacyEngine/

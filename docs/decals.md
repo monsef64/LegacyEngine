@@ -24,24 +24,7 @@ Decals do not write depth, cast shadows or change collision geometry.
 
 Scene/prefab saves, duplication, undo, reset/remove and Play/Stop rollback preserve
 Decal values. New saves use the version-37 legacy text schema; existing projects
-remain readable. The normal JSON/Zstandard project representation is retained.
-
-```lua
-function onStart()
-    local mark = self:getComponent(Decal) or self:addComponent(Decal)
-    mark.texture = "Textures/Impact.png"
-    mark.width = 0.5
-    mark.height = 0.5
-    mark.depth = 0.2
-    mark.opacity = 0.8
-    mark.color = {x = 1, y = 0.8, z = 0.5}
-    mark.sortingOrder = 1
-end
-```
-
-Scripting exposes enabled, texture, width, height, depth, color, opacity and sortingOrder. Color reads return a copy; assign the whole
-vector to update it. Values are validated and asset paths must stay
-project-relative. `@export mark Decal` references an existing component.
+remain readable. Editor assets use JSON; legacy compressed assets remain readable. Exported package chunks use Zstandard.
 
 The Decal texture field uses the shared filtered asset picker, including packed
 model textures. To make an editable standalone copy, right-click a packed texture
@@ -49,3 +32,9 @@ in the Asset browser and choose **Copy texture to Assets folder...**, then selec
 a folder inside the project's Assets directory. Existing files are not replaced.
 The selected Decal's projector box is shown in the editor; an opaque surface must
 intersect that box to receive the projected texture.
+
+## AngelScript availability
+
+This page describes native components and editor authoring. These component-specific
+controls are not AngelScript bindings. The complete current script surface is in
+the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).

@@ -1,0 +1,45 @@
+name: Zed Extension
+
+on:
+  push:
+    branches-ignore: [main]
+    tags-ignore: ["**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  zed:
+    name: Build WASM and package extension
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - name: Synchronize metadata and build adapter
+        run: |
+          python3 tools/sync_angelscript_editors.py
+          cargo build --manifest-path extensions/zed-legacyengine-angelscript/Cargo.toml --release --target wasm32-wasip1
+          cp extensions/zed-legacyengine-angelscript/target/wasm32-wasip1/release/zed_legacyengine_angelscript.wasm extensions/zed-legacyengine-angelscript/extension.wasm
+      - name: Package extension sources and adapter
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          root = Path('extensions/zed-legacyengine-angelscript')
+          with ZipFile('legacyengine-zed-angelscript.zip', 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file() and not set(path.relative_to(root).parts) & {'target', '.git', 'grammars'}:
+                      archive.write(path, Path(root.name) / path.relative_to(root))
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacyengine-zed-angelscript
+          path: legacyengine-zed-angelscript.zip
+          if-no-files-found: error

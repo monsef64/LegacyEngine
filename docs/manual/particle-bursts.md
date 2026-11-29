@@ -10,24 +10,8 @@ remain off by default. They reuse the bundled sprites; no texture import is need
 - **Explosion**: 140 additive fire particles emitted in all directions, expanding
   and slowing rapidly as they fade. It does not apply damage, forces or sound.
 
-```lua
-local particles = self:getComponent(ParticleSystem) or self:addComponent(ParticleSystem)
-particles:setPreset("Blood") -- or "Explosion"
-particles:play()
--- Trigger the burst again later:
-particles:restart()
-```
+## Current scripting scope
 
-As with existing presets, applying one resets its settings and playback state;
-`playOnAwake` is enabled. In runtime scripts call `play()` explicitly to trigger
-immediately. You can then customize any particle field through Inspector or Lua.
-Stop Play discards runtime changes.
-
-## Manual verification
-
-- Verify all five Inspector presets and Lua names remain available.
-- Preview Blood and Explosion: one burst, no looping; particles finish and fade.
-- Restart each effect several times, and pause/resume midway.
-- Confirm sprite-sheet animation remains disabled after applying either preset.
-- Save/reopen an Edit-mode scene with each preset and compare its settings.
-- Verify invalid Lua preset names report the accepted names without altering settings.
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.

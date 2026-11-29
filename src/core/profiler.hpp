@@ -7,7 +7,7 @@
 enum class ProfilePart : std::size_t {
     Events,
     Editor,
-    Scripts,
+    Animation,
     Hierarchy,
     Physics,
     Cameras,
@@ -24,9 +24,9 @@ enum class ProfilePart : std::size_t {
 };
 inline constexpr const char* profileNames[]{"Events / input",
                                             "Editor / panels / assets",
-                                            "Scripts (update)",
+                                            "Animation",
                                             "Hierarchy",
-                                            "Physics + fixed scripts",
+                                            "Physics",
                                             "Camera updates",
                                             "Audio + pose sync",
                                             "Scene render + gizmos",

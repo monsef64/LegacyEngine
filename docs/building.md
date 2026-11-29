@@ -1,25 +1,32 @@
-# Build and test
+# Build and manual verification
 Requires a C++17 compiler, CMake 3.20+, Git and platform development libraries.
-CMake fetches SDL3 (if not installed), Jolt, Dear ImGui, ImGuizmo and Lua.
+CMake fetches SDL3 (if not installed), Jolt, Dear ImGui, ImGuizmo and pinned AngelScript.
 GLAD, Roboto/Font Awesome fonts, miniaudio, simdjson, nlohmann/json and stb_image
 are included under `third_party/`.
 
 On Debian/Ubuntu, install the window/audio/OpenGL development dependencies used
-in [the engine workflow](../.github/workflows/release.yml). Then:
+in [Linux Build](../.github/workflows/linux.yml). Then:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel 2
-ctest --test-dir build --output-on-failure
+cmake --build build --target LegacyEngine LegacyPlayer --parallel 2
 ./build/LegacyEngine
 ```
 
 Use `-DLEGACY_VENDORED_SDL=ON` to force a static vendored SDL build.
 A graphical session and an OpenGL 3.3-capable driver are required at runtime.
-Native file dialogs require a working desktop portal or another SDL dialog backend.
+File and folder selection defaults to Zenity on Linux (`zenity` must be installed)
+and the OS-native dialog on Windows/macOS. **Editor Settings > File picker** can
+switch to the built-in ImGui picker. If the native backend is unavailable, the
+request falls back to ImGui with an explanation; no portal is required.
 Linux CI builds on Ubuntu 24.04; check its run log for the resulting glibc requirement.
-GitHub Actions builds/packages only, with `BUILD_TESTING=OFF`; tests are manual.
-Use `-DBUILD_TESTING=ON` locally to build the optional test executables.
+Test compilation and CTest integration have been removed from the project.
+No test executables are generated, even when an old build cache has
+`BUILD_TESTING=ON`; configuration forces it off before loading dependencies.
+Historical test sources remain in `tests/` for reference, and manual verification
+checklists remain in `docs/manual/`. Reconfigure an existing build directory to
+remove stale test targets; previously built test binaries may remain on disk but
+are no longer built or registered by this project.
 
 For headless graphical checks on Linux:
 
@@ -43,14 +50,6 @@ The release engine package includes `docs/index.html` and
 `docs/scripting-reference.html`. Open **Help > Documentation** or
 **Help > Scripting Reference** in the engine; both work offline and locate the
 manual beside the executable, even after opening a project elsewhere.
-
-For a local build, install `docs/requirements.txt` then run
-`python docs/build.py --output build/docs` beside `build/LegacyEngine`.
-If changing scripting APIs, update `scripts/definitions/legacyengine.lua` and
-`docs/generate_reference.py` examples, then run
-`python docs/generate_reference.py`. Documentation tests reject a stale reference
-or an API without an example. The release workflow builds the complete HTML site,
-includes it in the engine package, and publishes a standalone docs ZIP.
 
 ## Compact release binaries
 
@@ -78,7 +77,6 @@ The combined reduction is about 22.8%. These are executable sizes, **not archive
 or full installation sizes**; Windows builds and other toolchains will differ.
 The full desktop runtime and Windows MinGW package need manual verification.
 
-
 ## Engine versions and GitHub releases
 
 `VERSION` contains the local development baseline (`MAJOR.MINOR.PATCH`), initially
@@ -101,8 +99,9 @@ After these workflow changes land on `main`, eligible pushes to `main` automatic
 build all packages and publish a development **prerelease** named
 `v<VERSION>-dev.<12-character-commit>`. Feature branches and PRs only produce
 Actions artifacts. Development prereleases do not replace the latest stable release.
-The Release workflow waits for Linux, both Windows MinGW-w64 variants,
-documentation, VSIX and the Sublime package. A failed/cancelled build prevents publication.
+The Release workflow calls the separate **Windows Build**, **Linux Build**,
+**VSC Extension** and **Zed Extension** workflows, waiting for both Windows
+MinGW-w64 variants, Linux/documentation and both extension packages. A failed/cancelled build prevents publication.
 A draft release is used during upload and is published only once all assets are attached.
 
 The complete release includes:
@@ -111,7 +110,8 @@ The complete release includes:
 - Windows x64 `.zip`;
 - experimental Windows 7 SP1 x64 `.zip`;
 - offline documentation `.zip`;
-- LegacyScript `.vsix` and Sublime Text 4 `.zip`;
+- VS Code AngelScript `.vsix`;
+- Zed AngelScript sources/WASM adapter `.zip`;
 - `SHA256SUMS.txt` for the downloadable files.
 
 Push a SemVer tag such as `v1.2.3` for a stable release, or `v1.3.0-rc.1` for an RC
@@ -127,7 +127,7 @@ You can still choose a version manually:
 3. Keep **Publish GitHub Release** checked and run the workflow. It validates the version, builds the selected commit, then
    creates `v1.2.3` and a GitHub Release with generated notes. The engine archive
    is named `LegacyEngine-1.2.3-linux-x86_64.tar.gz` and its About window shows
-   `1.2.3`. Both Windows archives, documentation, VSIX, Sublime package and checksums
+   `1.2.3`. Both Windows archives, documentation and checksums
    are attached to that same release.
 
 The result appears at [GitHub Releases](https://github.com/monsef64/LegacyEngine/releases),
@@ -153,7 +153,7 @@ Rerunning an already published release replaces its assets in place.
 ### Manual verification
 
 - Merge an eligible change to `main`; verify a development prerelease appears only after all package jobs succeed.
-- Verify a failed Windows/VSIX/Linux job leaves no newly published release.
+- Verify a failed Windows/Linux job leaves no newly published release.
 - Configure/build locally and open About; check `<VERSION>-dev`.
 - Reconfigure with `-DLEGACY_ENGINE_VERSION=1.2.3-rc.1`; rebuild and check About.
 - Dispatch with **Publish GitHub Release** unchecked; confirm development artifacts and no release.
@@ -177,7 +177,7 @@ In a modern MSYS2 MINGW64 shell with Git, GCC, CMake, Ninja and Python installed
 ```sh
 cmake -S . -B build-win7 -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
-  -DLEGACY_WINDOWS7=ON -DBUILD_TESTING=OFF
+  -DLEGACY_WINDOWS7=ON
 cmake --build build-win7 --target LegacyEngine --parallel 2
 ```
 
@@ -250,12 +250,31 @@ Manual verification (no automated tests required):
 Windows runtime behavior and FPS improvements require manual desktop validation;
 no specific FPS gain is promised by the filesystem cache.
 
-
 Mesh LOD authoring and conservative static-occlusion baking are described in
 [Mesh LOD and baked occlusion](lod-and-occlusion.md). The build fetches
 meshoptimizer v0.22 for opt-in simplification; its MIT notice is packaged under
 `data/license/meshoptimizer.txt`.
 
-
 [Terrain chunks and Navigation](navigation.md) documents smaller camera-culled
 terrain pieces, the Recast/Detour bake window and scriptable Navmesh Agents.
+
+## Lean Jolt build
+
+The static Jolt build excludes its debug renderer, built-in profiler, ObjectStream
+serialization/attribute metadata and C++ RTTI. LegacyEngine uses its own collider
+wireframes, frame profiler and JSON scene serialization; those remain available.
+Jolt's internal type registration and supported collision shapes remain intact.
+This is upstream feature configuration, not a maintained fork of Jolt.
+
+Optimized GNU/Clang builds keep function/data sections and linker garbage
+collection (`LEGACY_SMALL_RELEASE=ON`). `LEGACY_PHYSICS_LTO=ON` additionally enables
+supported IPO for Jolt in Release/MinSizeRel only. The rest of the editor does not
+use whole-program LTO, limiting compiler/linker memory requirements. Unsupported
+IPO toolchains fall back to the section-GC build; set
+`-DLEGACY_PHYSICS_LTO=OFF` to diagnose toolchain/linker issues. Use `-j1` on
+memory-limited systems. Windows builds continue to use MinGW-w64, not MSVC.
+
+Measure the **stripped executable**, not `libJolt.a`: LTO archives contain compiler
+IR and can grow even when the final executable shrinks. Release packaging already
+strips unneeded symbols. Keep the same compiler, configuration and strip options
+when comparing sizes; compressed archive size and Windows results will differ.

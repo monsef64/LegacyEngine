@@ -1,8 +1,8 @@
 # LegacyEngine documentation
 
-[Complete Scripting Reference: every function, method and event with examples](scripting-reference.md)
+[AngelScript API reference](scripting-reference.md)
 
-LegacyEngine is a C++17 3D editor with LegacyScript scripting, built on SDL3 and OpenGL.
+LegacyEngine is a C++17 3D editor with AngelScript scripting, built on SDL3 and OpenGL.
 
 ![LegacyEngine editor](screenshot.png)
 
@@ -10,21 +10,24 @@ LegacyEngine is a C++17 3D editor with LegacyScript scripting, built on SDL3 and
 
 1. [Build and run the engine](building.md), or download an engine release artifact.
 2. Learn the [editor workflow](editor.md) and [project/asset layout](projects.md).
-3. Read the [LegacyScript guide](scripting.md) and [audio/input APIs](audio-input.md).
+3. Start with [Learn AngelScript](learn-angelscript.md), then read the [integration guide](scripting.md) and [API reference](scripting-reference.md).
 4. Create reusable [prefab assets](prefabs.md) or build a [first-person character](first-person.md).
-5. Build a [scripted vehicle](vehicles.md) with suspension, steering and brakes.
+5. Build a [native vehicle](vehicles.md) with suspension, steering and brakes.
 6. Add [water surfaces and bone attachments](water-and-attachments.md).
 7. Configure [lighting](lighting.md), [materials](materials.md), and [skyboxes](skybox.md).
 
+## Learn AngelScript
+
+[Learn AngelScript](learn-angelscript.md) teaches variables/types, lifecycle events,
+conditions, functions, vectors, object handles, timers, loops and helper classes.
+Its examples use current bindings rather than hypothetical engine APIs.
+
 ## Downloadable documentation
 
-The **Release** workflow builds a standalone HTML/CSS site and uploads
-**legacyengine-docs** alongside the engine package and **legacyscript-vsix**.
-Extract the docs artifact and open `index.html` directly in a browser; no server,
-JavaScript, or internet connection is required. Tagged releases also attach
-`legacyengine-docs.zip`. The engine archive includes the same site in `docs/`.
-Open **Help > Documentation** or **Help > Scripting Reference** inside the engine
-to launch the corresponding local HTML page.
+Release packages include the same offline HTML/CSS site in `docs/`. The workflow
+also publishes **legacyengine-docs**; tagged releases attach `legacyengine-docs.zip`.
+Open `index.html` directly without a server, JavaScript or network connection.
+**Help > Documentation** and **Help > AngelScript Reference** open the packaged pages.
 
 ## Build this documentation
 
@@ -33,7 +36,6 @@ Requires Python 3.9 or newer. From the repository root:
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r docs/requirements.txt
-.venv/bin/python -m unittest discover -s docs/tests
 .venv/bin/python docs/build.py --output build/docs
 ```
 
@@ -43,16 +45,16 @@ in `docs/`; `navigation.json` controls their order and titles. Presentation is i
 broken internal links, duplicate destinations, and output paths that could overwrite
 the source tree. Repository-source links point to the revision used for the build.
 
-## New editor and runtime workflows
+## Editor and runtime workflows
 
-- [In-game UI with RmlUi and interactive HUD example](game-ui.md)
+- [Learn AngelScript](learn-angelscript.md): language basics and runnable lessons.
+- [VS Code support](vscode.md) and [Zed support](zed.md): completion, snippets and native compiler diagnostics.
+- [AngelScript integration](scripting.md): attach, run, save and export scripts.
+- [AngelScript API reference](scripting-reference.md): exact bound declarations.
+- [Named input and native audio](audio-input.md).
+- [Gameplay UI availability](game-ui.md).
+- [Camera recoil](recoil.md) and [Animator controllers](animator.md): native authoring.
 
-- [Settings history, Game window and asset controls](editor.md#settings-history-and-play-destination)
-- [Mouse picking and AudioSource event setup](audio-input.md#gameobject-mouse-callbacks)
-- [Object activation and non-blocking waits](scripting.md#object-activity-mouseaudio-callbacks-and-waits)
-- [Callback and wait quick guide](scripting-reference.md#callback-and-wait-quick-guide)
-
-The scripting reference is generated from engine-owned definitions. After changing
-an API or its examples, run `python3 docs/generate_reference.py`, then the docs
-tests and HTML builder above. Use `python3 docs/generate_reference.py --check` to
-check that the committed reference is current.
+The reference is maintained against `src/scripting/angel_runtime.cpp`. When a binding
+changes, update its declaration, example and limitations together, then rebuild the
+manual. The builder validates navigation and local links before publishing files.

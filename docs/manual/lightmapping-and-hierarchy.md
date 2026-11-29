@@ -76,36 +76,6 @@
 - Bake settings live in the window for the editor session and are recorded with
   each output manifest; they are not automatically restored per level.
 
-## Manual checks (no automated tests added or run)
-
-- Export an `Animation` reference in a LegacyScript; drag the Animation component
-  header and then its GameObject onto the export. Verify both assignments resolve
-  and survive save/reload.
-- Duplicate a parent with children/grandchildren. Verify complete hierarchy,
-  world/local transforms, activity, Static flags, Animation components and other
-  component values. Child names stay unchanged; root receives a copy suffix.
-- Copy the same hierarchy, delete the source and paste twice. Verify clipboard
-  independence and separate trees. Internal script references and camera targets
-  must point into the corresponding new tree, not the source or another paste.
-  Duplicate keeps external references; clipboard transfer clears references
-  outside the copied tree rather than binding unrelated entity IDs.
-- Undo/redo duplicate, paste, Static toggles, bake assignment and clear operations.
-- Compare Inspector with the reference: Active/name/Static on the first row,
-  Layer below, compact labeled XYZ rows, and no Tags section.
-- Bake a Static plane/cube with a Static directional light; check shadows, UV
-  orientation/seams, color and nonuniform/mirrored scales. Repeat with point and
-  spot lights and an imported model. Compare with a realtime-only light.
-- Save/reload the level and a prefab. Check atlas assignments and old scene
-  compatibility. Rename/move an atlas or bake folder through the Asset Browser;
-  check updated references in the open world and saved levels/prefabs. If the
-  bake manifest's atlas list no longer matches, expect safe realtime fallback
-  until the manifest is updated or the level is rebaked.
-- Cancel during loading/baking, switch levels/projects, edit the scene mid-bake,
-  try oversized/corrupt geometry and a read-only output folder. Existing bake
-  assignments should remain intact and rejected output should be cleaned up.
-- Verify graphical runtime rendering and Windows MinGW-w64 manually. The Linux
-  build validates compilation/linking, not shader execution or visual quality.
-
 ## Regression checks for moving shadows / ground lighting
 
 - **Rebake once after this update.** Older manifests lack current GI/material metadata and intentionally use
@@ -190,3 +160,9 @@ to the existing direct lighting bake.
    rejected output and unfinished folders should be cleaned up.
 7. Visually verify shader execution and Windows MinGW-w64 separately. Compile/link
    success alone does not establish image quality or runtime performance.
+
+## Current scripting scope
+
+For current scripting checks, use [AngelScript verification](angelscript.md).
+Only callbacks and bindings in the [API reference](../scripting-reference.md) are
+supported; native editor/component checks here do not imply script bindings.
