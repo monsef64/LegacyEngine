@@ -1,17 +1,23 @@
 #include "scripting/angel_runtime.hpp"
+#include "animation/animator_controller.hpp"
 #include "core/hierarchy.hpp"
+#include "project/layers.hpp"
+#include "rendering/texture_quality.hpp"
+#include "scene/scene_camera.hpp"
+#include "scene/skybox_transition.hpp"
 #include <algorithm>
 #include <angelscript.h>
+#include <cctype>
 #include <chrono>
+#include <deque>
 #include <fstream>
 #include <map>
 #include <new>
-#include <scriptstdstring.h>
+#include <random>
 #include <scriptarray.h>
-#include <deque>
+#include <scriptstdstring.h>
 #include <stdexcept>
 #include <type_traits>
-#include "animation/animator_controller.hpp"
 
 namespace {
 void checked(int result) {
@@ -24,6 +30,16 @@ void fail(const char* text) {
     if (auto* context = asGetActiveContext()) {
         context->SetException(text);
     }
+}
+void quaternionDefault(asIScriptGeneric* g) {
+    new (g->GetObject()) Quat{};
+}
+void quaternionCopy(asIScriptGeneric* g) {
+    new (g->GetObject()) Quat(*static_cast<Quat*>(g->GetArgObject(0)));
+}
+void quaternionConstruct(asIScriptGeneric* g) {
+    new (g->GetObject())
+        Quat{g->GetArgFloat(0), g->GetArgFloat(1), g->GetArgFloat(2), g->GetArgFloat(3)};
 }
 struct Object {
     unsigned references = 1;
@@ -219,6 +235,8 @@ struct AngelRuntime::Impl {
         std::array<unsigned,5> audioEvents{};
         std::array<unsigned,6> animationEvents{};
         std::uint64_t animationInstance=0, audioInstance=0;
+        std::string navStatus;
+        bool hadNavAgent = false;
     };
     std::map<std::uint64_t, Entry> entries;
     unsigned moduleId = 0, frameMessages = 0;
@@ -252,6 +270,8 @@ struct AngelRuntime::Impl {
         g->SetReturnByte(runtime->mouseLock && runtime->mouseLock(g->GetArgByte(0) != 0));
     }
 #include "gameplay_bindings.inc"
+#include "input_bindings.inc"
+#include "parity_bindings.inc"
     Impl() {
         engine = asCreateScriptEngine();
         if (!engine) {
@@ -304,6 +324,27 @@ struct AngelRuntime::Impl {
             method("Vector3", "Vector3 opMul(float) const", asFUNCTION(vectorMul));
             method("Vector3", "float length() const", asFUNCTION(vectorLength));
             method("Vector3", "Vector3 normalized() const", asFUNCTION(vectorNormal));
+            checked(engine->RegisterObjectType(
+                "Quaternion", sizeof(Quat), asOBJ_VALUE | asOBJ_POD | asGetTypeTraits<Quat>()));
+            checked(engine->RegisterObjectBehaviour("Quaternion",
+                                                    asBEHAVE_CONSTRUCT,
+                                                    "void f()",
+                                                    asFUNCTION(quaternionDefault),
+                                                    asCALL_GENERIC));
+            checked(engine->RegisterObjectBehaviour("Quaternion",
+                                                    asBEHAVE_CONSTRUCT,
+                                                    "void f(const Quaternion &in)",
+                                                    asFUNCTION(quaternionCopy),
+                                                    asCALL_GENERIC));
+            checked(engine->RegisterObjectBehaviour("Quaternion",
+                                                    asBEHAVE_CONSTRUCT,
+                                                    "void f(float, float, float, float)",
+                                                    asFUNCTION(quaternionConstruct),
+                                                    asCALL_GENERIC));
+            checked(engine->RegisterObjectProperty("Quaternion", "float x", asOFFSET(Quat, x)));
+            checked(engine->RegisterObjectProperty("Quaternion", "float y", asOFFSET(Quat, y)));
+            checked(engine->RegisterObjectProperty("Quaternion", "float z", asOFFSET(Quat, z)));
+            checked(engine->RegisterObjectProperty("Quaternion", "float w", asOFFSET(Quat, w)));
             checked(engine->RegisterObjectType("GameObject", 0, asOBJ_REF));
             checked(engine->RegisterObjectBehaviour(
                 "GameObject", asBEHAVE_ADDREF, "void f()", asFUNCTION(addRef), asCALL_GENERIC));
@@ -322,8 +363,11 @@ struct AngelRuntime::Impl {
             method("GameObject", "string getName() const", asFUNCTION(getName));
             method("GameObject", "void setName(const string &in)", asFUNCTION(setName));
             method("GameObject", "void setActive(bool)", asFUNCTION(setActive));
+            components.allowMutation = [this] { return sceneAllowed(); };
             components.bind(engine);
             bindGameplay();
+            bindInput();
+            bindParity();
         } catch (...) {
             engine->ShutDownAndRelease();
             engine = nullptr;
@@ -336,7 +380,11 @@ struct AngelRuntime::Impl {
         }
     }
     unsigned callDepth=0, callbackCount=0;
-    bool execute(Entry& entry, asIScriptFunction* function, float dt = 0, Entity other = {}) {
+    bool execute(Entry& entry,
+                 asIScriptFunction* function,
+                 float dt = 0,
+                 Entity other = {},
+                 const std::vector<std::string>* strings = nullptr) {
         if (!function || entry.failed) {
             return !entry.failed;
         }
@@ -348,7 +396,12 @@ struct AngelRuntime::Impl {
         }
         int result = context->Prepare(function);
         Object* argument=nullptr;
-        if (result >= 0 && function->GetParamCount()) {
+        if (result >= 0 && strings) {
+            for (asUINT i = 0; i < strings->size() && result >= 0; ++i) {
+                result = context->SetArgObject(i, const_cast<std::string*>(&(*strings)[i]));
+            }
+        }
+        if (result >= 0 && !strings && function->GetParamCount()) {
             int type=0; function->GetParam(0,&type);
             if (type==asTYPEID_FLOAT) result=context->SetArgFloat(0,dt);
             else {
@@ -418,8 +471,32 @@ struct AngelRuntime::Impl {
                 throw std::runtime_error("Rename built-in callback " + name + " to " +
                                          name.substr(2));
             }
+            if (name == "LevelLoaded" || name == "LevelFailedToLoad") {
+                const asUINT count = name == "LevelLoaded" ? 1u : 2u;
+                bool valid = f->GetReturnTypeId() == asTYPEID_VOID && f->GetParamCount() == count;
+                for (asUINT p = 0; valid && p < count; ++p) {
+                    int type = 0;
+                    asDWORD flags = 0;
+                    f->GetParam(p, &type, &flags);
+                    valid = type == module->GetEngine()->GetTypeIdByDecl("string") &&
+                            flags == asTM_NONE;
+                }
+                if (!valid) {
+                    throw std::runtime_error("Level callbacks must take string values: " + name);
+                }
+            }
             const bool contact=name=="CollisionEnter" || name=="CollisionStay" || name=="CollisionExit" || name=="TriggerEnter" || name=="TriggerStay" || name=="TriggerExit";
-            const bool notification=name=="MouseEnter" || name=="MouseExit" || name=="MouseOver" || name=="MouseDown" || name=="MouseUp" || name=="AudioStarted" || name=="AudioFinished" || name=="AudioPaused" || name=="AudioResumed" || name=="AudioStopped" || name=="AnimationFinished" || name=="AnimationRestarted" || name=="AnimationStopped" || name=="AnimationStarted" || name=="AnimationPaused" || name=="AnimationResumed";
+            const bool notification =
+                name == "NavMeshAgentStatusChanged" || name == "NavMeshAgentMoving" ||
+                name == "NavMeshAgentArrived" || name == "NavMeshAgentBlocked" ||
+                name == "NavMeshAgentUnreachable" || name == "NavMeshAgentStopped" ||
+                name == "MouseEnter" || name == "MouseExit" || name == "MouseOver" ||
+                name == "MouseDown" || name == "MouseUp" || name == "AudioStarted" ||
+                name == "AudioFinished" || name == "AudioPaused" || name == "AudioResumed" ||
+                name == "AudioStopped" || name == "AnimationFinished" ||
+                name == "AnimationRestarted" || name == "AnimationStopped" ||
+                name == "AnimationStarted" || name == "AnimationPaused" ||
+                name == "AnimationResumed";
             if (contact || notification) {
                 bool ok=f->GetReturnTypeId()==asTYPEID_VOID && f->GetParamCount()==(contact?1u:0u);
                 if (ok && contact) { int type=0; asDWORD flags=0; f->GetParam(0,&type,&flags); ok=type==module->GetEngine()->GetTypeIdByDecl("GameObject@") && flags==asTM_NONE; }
@@ -491,16 +568,56 @@ struct AngelRuntime::Impl {
                     if (constant) continue;
                     std::visit([&](const auto& value) {
                         using T=std::decay_t<decltype(value)>;
-                        int expected=0;
-                        if constexpr(std::is_same_v<T,bool>) expected=asTYPEID_BOOL;
-                        else if constexpr(std::is_same_v<T,int>) expected=asTYPEID_INT32;
-                        else if constexpr(std::is_same_v<T,float>) expected=asTYPEID_FLOAT;
-                        else if constexpr(std::is_same_v<T,std::string>) expected=engine->GetTypeIdByDecl("string");
-                        else expected=engine->GetTypeIdByDecl("Vector3");
-                        if (type==expected) *static_cast<T*>(entry.module->GetAddressOfGlobalVar(index))=value;
-                        else log(entry.path+": ignored type-changed field "+name);
+                        if constexpr (std::is_same_v<T, ScriptReference>) {
+                            const auto declaration = value.type + "@";
+                            if (type != engine->GetTypeIdByDecl(declaration.c_str())) {
+                                log(entry.path + ": ignored type-changed reference " + name);
+                                return;
+                            }
+                            void* replacement = nullptr;
+                            if (world->alive(value.entity)) {
+                                if (value.type == "GameObject") {
+                                    replacement = new Object{1, world, value.entity};
+                                } else {
+                                    auto it = components.componentTypes.find(value.type);
+                                    if (it != components.componentTypes.end() &&
+                                        it->second(*world, value.entity)) {
+                                        replacement =
+                                            new ComponentHandle{1, world, value.entity, it->second};
+                                    }
+                                }
+                            }
+                            auto** address =
+                                static_cast<void**>(entry.module->GetAddressOfGlobalVar(index));
+                            if (*address) {
+                                engine->ReleaseScriptObject(*address,
+                                                            engine->GetTypeInfoById(type));
+                            }
+                            *address = replacement;
+                        } else {
+                            int expected = 0;
+                            if constexpr (std::is_same_v<T, bool>)
+                                expected = asTYPEID_BOOL;
+                            else if constexpr (std::is_same_v<T, int>)
+                                expected = asTYPEID_INT32;
+                            else if constexpr (std::is_same_v<T, float>)
+                                expected = asTYPEID_FLOAT;
+                            else if constexpr (std::is_same_v<T, std::string>)
+                                expected = engine->GetTypeIdByDecl("string");
+                            else
+                                expected = engine->GetTypeIdByDecl("Vector3");
+                            if (type == expected)
+                                *static_cast<T*>(entry.module->GetAddressOfGlobalVar(index)) =
+                                    value;
+                            else
+                                log(entry.path + ": ignored type-changed field " + name);
+                        }
                     },field);
                 }
+            }
+            if (auto* a = world->tryGet<NavMeshAgent>(entry.entity)) {
+                entry.hadNavAgent = true;
+                entry.navStatus = a->status;
             }
             if (auto* a=world->tryGet<AudioSource>(entry.entity)) { entry.audioEvents=a->eventSequence; entry.audioInstance=a->eventInstance; }
             if (auto* a=world->tryGet<Animation>(entry.entity)) { entry.animationEvents=a->eventSequence; entry.animationInstance=a->eventInstance; }
@@ -565,6 +682,7 @@ struct AngelRuntime::Impl {
         callbackCount = 0;
         sync();
         playbackEvents();
+        navigationEvents();
         if (std::string_view(declaration)=="void Update(float)") advanceTasks(dt);
         for (auto& [key, e] : entries) {
             if (e.started && world->alive(e.entity) && isActive(*world, e.entity) && !scheduled(e.entity)) {
@@ -685,6 +803,16 @@ std::map<std::string,ScriptField> AngelRuntime::inspectFields(const std::string&
             else if (type==asTYPEID_FLOAT) fields[name]=0.0f;
             else if (type==compiler.engine->GetTypeIdByDecl("string")) fields[name]=std::string{};
             else if (type==compiler.engine->GetTypeIdByDecl("Vector3")) fields[name]=Vec3{};
+            else if ((type & asTYPEID_OBJHANDLE) != 0 && (type & asTYPEID_HANDLETOCONST) == 0) {
+                const auto* info = compiler.engine->GetTypeInfoById(type);
+                if (info) {
+                    const std::string typeName = info->GetName();
+                    if (typeName == "GameObject" ||
+                        compiler.components.componentTypes.count(typeName)) {
+                        fields[name] = ScriptReference{typeName, {}};
+                    }
+                }
+            }
         }
     } catch (...) { fields.clear(); }
     return fields;
@@ -692,4 +820,27 @@ std::map<std::string,ScriptField> AngelRuntime::inspectFields(const std::string&
 
 void AngelRuntime::postMouse(Entity hovered,bool pressed,bool released) {
     if (impl_->world) impl_->mouse(hovered,pressed,released);
+}
+
+std::vector<AngelRuntime::Diagnostic> AngelRuntime::checkSourceOnWorker(const std::string& source) {
+    auto diagnostics = checkSource(source);
+    asThreadCleanup();
+    return diagnostics;
+}
+
+void AngelRuntime::postLevel(const std::string& name, const std::string& error, bool failed) {
+    if (!impl_->world) {
+        return;
+    }
+    const std::vector<std::string> args =
+        failed ? std::vector<std::string>{name, error} : std::vector<std::string>{name};
+    const char* declaration =
+        failed ? "void LevelFailedToLoad(string, string)" : "void LevelLoaded(string)";
+    for (auto& pair : impl_->entries) {
+        if (impl_->runnable(&pair.second)) {
+            impl_->execute(
+                pair.second, pair.second.module->GetFunctionByDecl(declaration), 0, {}, &args);
+        }
+    }
+    impl_->flushDestroy();
 }

@@ -62,3 +62,12 @@ Unparent children first to preserve them; editor Undo restores the deleted hiera
   third-person orbit/zoom/shoulder/smoothing with sphere-sweep obstruction checks,
   optional sky-colored ambient illumination, steering rollover assist,
   terrain/mesh Scene picking and nearby object creation.
+
+
+## Authoring and repeated-mesh rendering
+
+- [Integrated Editor](editor.md#code-editor-preference) is the default script editor;
+  choose Code or Zed instead. Native syntax editing, API suggestions and real
+  compile-only buffer diagnostics do not expose runtime eval.
+- [GPU instancing](rendering.md) is enabled by default for compatible opaque mesh
+  batches, with per-object visibility/LOD and safe fallback for separate passes.

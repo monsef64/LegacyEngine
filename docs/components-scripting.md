@@ -70,7 +70,7 @@ methods shown inside its section.
 </div>
 
 <details class="api-component" id="transform" markdown="1">
-<summary><span>Transform</span><span class="api-count">3 properties · 4 commands</span></summary>
+<summary><span>Transform</span><span class="api-count">3 properties · 9 commands</span></summary>
 
 #### Access Transform
 
@@ -98,11 +98,16 @@ if (self.GetComponent(@component))
 - `Vector3 right() const`
 - `Vector3 up() const`
 - `void setEulerAngles(const Vector3 &in degrees)`
+- `Vector3 backward() const`
+- `Vector3 left() const`
+- `Vector3 down() const`
+- `Quaternion get_rotation() const property`
+- `void set_rotation(const Quaternion &in rotation) property`
 
 </details>
 
 <details class="api-component" id="charactercontroller" markdown="1">
-<summary><span>CharacterController</span><span class="api-count">11 properties · 3 commands</span></summary>
+<summary><span>CharacterController</span><span class="api-count">11 properties · 4 commands</span></summary>
 
 #### Access CharacterController
 
@@ -137,11 +142,12 @@ if (self.GetComponent(@component))
 - `void move(const Vector3 &in direction, bool sprint = false)`
 - `void jump()`
 - `void stop()`
+- `void sprint(bool enabled = true)`
 
 </details>
 
 <details class="api-component" id="rigidbody" markdown="1">
-<summary><span>RigidBody</span><span class="api-count">8 properties · 2 commands</span></summary>
+<summary><span>RigidBody</span><span class="api-count">8 properties · 9 commands</span></summary>
 
 #### Access RigidBody
 
@@ -172,6 +178,13 @@ if (self.GetComponent(@component))
 
 - `void addForce(const Vector3 &in value)`
 - `void addImpulse(const Vector3 &in value)`
+- `Vector3 getVelocity() const`
+- `void setVelocity(const Vector3 &in value)`
+- `void addVelocity(const Vector3 &in value)`
+- `void stop()`
+- `void movePosition(const Vector3 &in position)`
+- `void moveRotation(const Vector3 &in degrees)`
+- `void moveRotation(const Quaternion &in rotation)`
 
 </details>
 
@@ -212,7 +225,7 @@ if (self.GetComponent(@component))
 </details>
 
 <details class="api-component" id="camera" markdown="1">
-<summary><span>Camera</span><span class="api-count">15 properties · 2 commands</span></summary>
+<summary><span>Camera</span><span class="api-count">15 properties · 13 commands</span></summary>
 
 #### Access Camera
 
@@ -250,11 +263,22 @@ if (self.GetComponent(@component))
 
 - `GameObject@ getTarget() const`
 - `void setTarget(GameObject@ object)`
+- `void setActive()`
+- `void setShake(float intensity, float seconds)`
+- `void setViewport(float x, float y, float width, float height)`
+- `Vector3 worldToScreen(const Vector3 &in point) const`
+- `Vector3 screenToWorld(const Vector3 &in point) const`
+- `void lookAt(GameObject@ target)`
+- `void lookAt(const Vector3 &in target)`
+- `void trackTarget(GameObject@ target)`
+- `void trackTarget(const Vector3 &in target)`
+- `void setFollowTarget(GameObject@ target, const Vector3 &in offset)`
+- `void setFollowTarget(const Vector3 &in target, const Vector3 &in offset)`
 
 </details>
 
 <details class="api-component" id="fpscamera" markdown="1">
-<summary><span>FPSCamera</span><span class="api-count">4 properties · 0 commands</span></summary>
+<summary><span>FPSCamera</span><span class="api-count">4 properties · 3 commands</span></summary>
 
 #### Access FPSCamera
 
@@ -279,7 +303,9 @@ if (self.GetComponent(@component))
 
 #### Commands and accessors
 
-No additional commands; use the properties and shared methods above.
+- `void setIsFreecam(bool value)`
+- `bool getIsFreecam() const`
+- `void linkToCharacter(CharacterController@ controller, const Vector3 &in offset)`
 
 </details>
 
@@ -328,7 +354,7 @@ if (self.GetComponent(@component))
 </details>
 
 <details class="api-component" id="audiosource" markdown="1">
-<summary><span>AudioSource</span><span class="api-count">9 properties · 8 commands</span></summary>
+<summary><span>AudioSource</span><span class="api-count">9 properties · 17 commands</span></summary>
 
 #### Access AudioSource
 
@@ -366,11 +392,20 @@ if (self.GetComponent(@component))
 - `void playOneShot(const string &in path)`
 - `void fadeIn(float seconds)`
 - `void fadeOut(float seconds)`
+- `float setVolume(float value)`
+- `float setPitch(float value)`
+- `float setPan(float value)`
+- `float setDistance(float value)`
+- `float setSpatialBlend(float value)`
+- `float spatialBlend(float value)`
+- `bool setLooping(bool value)`
+- `void mute()`
+- `void unmute()`
 
 </details>
 
 <details class="api-component" id="audiolistener" markdown="1">
-<summary><span>AudioListener</span><span class="api-count">1 properties · 0 commands</span></summary>
+<summary><span>AudioListener</span><span class="api-count">1 properties · 2 commands</span></summary>
 
 #### Access AudioListener
 
@@ -392,12 +427,13 @@ if (self.GetComponent(@component))
 
 #### Commands and accessors
 
-No additional commands; use the properties and shared methods above.
+- `void pause()`
+- `void start()`
 
 </details>
 
 <details class="api-component" id="animation" markdown="1">
-<summary><span>Animation</span><span class="api-count">9 properties · 5 commands</span></summary>
+<summary><span>Animation</span><span class="api-count">9 properties · 6 commands</span></summary>
 
 #### Access Animation
 
@@ -432,6 +468,7 @@ if (self.GetComponent(@component))
 - `void pause()`
 - `void resume()`
 - `void crossFade(const string &in clip, float seconds)`
+- `void reset()`
 
 </details>
 
@@ -510,7 +547,7 @@ if (self.GetComponent(@component))
 </details>
 
 <details class="api-component" id="meshrenderer" markdown="1">
-<summary><span>MeshRenderer</span><span class="api-count">6 properties · 0 commands</span></summary>
+<summary><span>MeshRenderer</span><span class="api-count">6 properties · 10 commands</span></summary>
 
 #### Access MeshRenderer
 
@@ -537,7 +574,16 @@ if (self.GetComponent(@component))
 
 #### Commands and accessors
 
-No additional commands; use the properties and shared methods above.
+- `void setMaterial(const string &in path)`
+- `void resetMaterialOverrides()`
+- `void setMaterialColor(const Vector3 &in color)`
+- `void setMaterialTexture(const string &in path)`
+- `void setMaterialNormalMap(const string &in path)`
+- `void setMaterialShader(const string &in name)`
+- `void setMaterialNormalStrength(float value)`
+- `void setMaterialTiling(float x, float y)`
+- `void setMaterialAlpha(float value)`
+- `void setMaterialSpecular(float value)`
 
 </details>
 
@@ -656,7 +702,7 @@ No additional commands; use the properties and shared methods above.
 </details>
 
 <details class="api-component" id="skybox" markdown="1">
-<summary><span>Skybox</span><span class="api-count">14 properties · 0 commands</span></summary>
+<summary><span>Skybox</span><span class="api-count">14 properties · 5 commands</span></summary>
 
 #### Access Skybox
 
@@ -691,7 +737,11 @@ if (self.GetComponent(@component))
 
 #### Commands and accessors
 
-No additional commands; use the properties and shared methods above.
+- `void setType(const string &in type)`
+- `void setHDR(const string &in path)`
+- `void setCubemap(const string &in path)`
+- `void setFace(const string &in face, const string &in path)`
+- `void fadeTo(Skybox@ destination, float speed)`
 
 </details>
 
@@ -883,7 +933,7 @@ if (self.GetComponent(@component))
 </details>
 
 <details class="api-component" id="navmeshagent" markdown="1">
-<summary><span>NavMeshAgent</span><span class="api-count">12 properties · 2 commands</span></summary>
+<summary><span>NavMeshAgent</span><span class="api-count">12 properties · 7 commands</span></summary>
 
 #### Access NavMeshAgent
 
@@ -918,6 +968,11 @@ if (self.GetComponent(@component))
 
 - `void setDestination(const Vector3 &in destination)`
 - `void resetPath()`
+- `void stop()`
+- `void start()`
+- `void setSpeed(float speed)`
+- `void setHeightOffset(float height)`
+- `float get_distance() const property`
 
 </details>
 
@@ -1063,7 +1118,7 @@ No additional commands; use the properties and shared methods above.
 </details>
 
 <details class="api-component" id="recoil" markdown="1">
-<summary><span>Recoil</span><span class="api-count">25 properties · 5 commands</span></summary>
+<summary><span>Recoil</span><span class="api-count">25 properties · 7 commands</span></summary>
 
 #### Access Recoil
 
@@ -1114,6 +1169,8 @@ if (self.GetComponent(@component))
 - `void startSequence()`
 - `void stop()`
 - `void reset()`
+- `void playSequence()`
+- `void setSequence(const array<float> &in times, const array<float> &in strengths)`
 
 </details>
 
@@ -1194,7 +1251,7 @@ if (self.GetComponent(@component))
 </details>
 
 <details class="api-component" id="raycast" markdown="1">
-<summary><span>Raycast</span><span class="api-count">8 properties · 0 commands</span></summary>
+<summary><span>Raycast</span><span class="api-count">8 properties · 3 commands</span></summary>
 
 #### Access Raycast
 
@@ -1223,7 +1280,9 @@ if (self.GetComponent(@component))
 
 #### Commands and accessors
 
-No additional commands; use the properties and shared methods above.
+- `RayHit@ castNearest() const`
+- `array<RayHit@>@ castAll() const`
+- `void setLayers(const array<string> &in names)`
 
 </details>
 

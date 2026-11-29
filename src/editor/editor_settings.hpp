@@ -15,7 +15,8 @@ struct EditorSettings {
     bool external = false, visible = false, alwaysShowColliders = false;
     int theme = 0;
     int filePicker = 0;     // 0: Zenity/native (default), 1: ImGui
-    int externalEditor = 0; // 0: VS Code, 1: Sublime Text 4
+    int externalEditor = 0; // Legacy serialized slot; retained for compatibility.
+    int codeEditor = 0;     // 0: Integrated Editor (default), 1: Code, 2: Zed
     float scrollZoomSpeed = 1.f;
     float raycastThickness = 2.f; // viewport pixels; editor gizmo only
     int maxFps = 0;               // legacy persisted field; editor pacing is fixed at 60 Hz
@@ -88,6 +89,17 @@ struct EditorSettings {
                 filePicker = std::clamp(picker, 0, 1);
             }
         }
+        {
+            std::ifstream in(file());
+            std::string line;
+            for (int i = 0; i < 4; ++i) {
+                std::getline(in, line);
+            }
+            int selected = 0;
+            if (in >> selected) {
+                codeEditor = std::clamp(selected, 0, 2);
+            }
+        }
         FilePickerSettings::backend = filePicker;
         if (ImGui::GetCurrentContext()) {
             applyEditorPalette(theme);
@@ -97,10 +109,11 @@ struct EditorSettings {
         std::ostringstream out;
         out.precision(9);
         out << scrollZoomSpeed << ':' << raycastThickness << ':' << maxFps << ':' << autosaveSeconds
-            << ':' << filePicker << ':' << externalEditor << ':' << external << theme
-            << alwaysShowColliders << grid.visible << ':' << grid.cells << ':' << grid.plane << ':'
-            << grid.spacing << ':' << grid.position.x << ':' << grid.position.y << ':'
-            << grid.position.z << ':' << grid.color.x << ':' << grid.color.y << ':' << grid.color.z;
+            << ':' << codeEditor << ':' << filePicker << ':' << externalEditor << ':' << external
+            << theme << alwaysShowColliders << grid.visible << ':' << grid.cells << ':'
+            << grid.plane << ':' << grid.spacing << ':' << grid.position.x << ':' << grid.position.y
+            << ':' << grid.position.z << ':' << grid.color.x << ':' << grid.color.y << ':'
+            << grid.color.z;
         return out.str();
     }
     void save() {
@@ -114,7 +127,8 @@ struct EditorSettings {
                 << grid.color.x << ' ' << grid.color.y << ' ' << grid.color.z << '\n'
                 << autosaveSeconds << '\n'
                 << raycastThickness << ' ' << maxFps << ' ' << scrollZoomSpeed << ' '
-                << externalEditor << ' ' << filePicker;
+                << externalEditor << ' ' << filePicker << '\n'
+                << codeEditor;
         }
     }
 
@@ -132,6 +146,9 @@ struct EditorSettings {
             if (EditorValues::Combo(
                     "Theme", &theme, "Legacy Dark\0Grey\0Classic Light\0Classic Dark\0")) {
                 applyEditorPalette(theme);
+                save();
+            }
+            if (EditorValues::Combo("Code editor", &codeEditor, "Integrated Editor\0Code\0Zed\0")) {
                 save();
             }
             if (EditorValues::Combo("File picker", &filePicker, "Zenity\0ImGui\0")) {

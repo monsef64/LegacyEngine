@@ -1,0 +1,440 @@
+#pragma once
+#include "TextEditor.h"
+#include "editor/editor_layout.hpp"
+#include "editor/editor_theme.hpp"
+#include "script_editor_api.hpp"
+#include "scripting/angel_runtime.hpp"
+#include <chrono>
+#include <fstream>
+#include <future>
+#include <regex>
+#include <set>
+
+// Authoring only: compile unsaved buffers, never initialize/execute project code.
+class ScriptEditor {
+    struct Document {
+        unsigned id = 0, revision = 0;
+        std::filesystem::path path;
+        std::string saved;
+        TextEditor editor;
+        bool dirty = false, needsCheck = true;
+        double changedAt = 0;
+        std::vector<AngelRuntime::Diagnostic> diagnostics;
+    };
+    struct Result {
+        unsigned id, revision;
+        std::vector<AngelRuntime::Diagnostic> diagnostics;
+    };
+    std::vector<std::unique_ptr<Document>> documents;
+    std::future<Result> checking;
+    Json api = Json::object();
+    unsigned nextId = 0, selectId = 0, closeId = 0;
+    bool& visible = panelOpen[3];
+    bool exitDialog = false, exitReady = false;
+    std::string error;
+    static constexpr std::size_t maxBytes = 64 * 1024;
+    void complete(Document& doc, TextEditor::AutoCompleteState& state) {
+        state.suggestions.clear();
+        state.labels.clear();
+        if (state.inComment || state.inString) {
+            return;
+        }
+        auto cursor = state.searchTermStart;
+        std::string prefix = doc.editor.GetSectionText({cursor.line, 0}, cursor);
+        std::string type;
+        std::smatch match;
+        if (std::regex_search(
+                prefix,
+                match,
+                std::regex(R"((Input|Physics|Scene|Levels|Tasks|Events|SaveData)\s*::\s*$)"))) {
+            type = match[1];
+        } else if (std::regex_search(prefix, match, std::regex(R"((\w+)\s*\.\s*$)"))) {
+            const std::string receiver = match[1];
+            if (receiver == "self") {
+                type = "GameObject";
+            } else {
+                const auto before = doc.editor.GetSectionText({0, 0}, cursor);
+                std::regex declaration("\\b(\\w+)\\s*@?\\s+" + receiver + "\\b");
+                for (std::sregex_iterator it(before.begin(), before.end(), declaration), end;
+                     it != end;
+                     ++it) {
+                    if (api.contains((*it)[1].str())) {
+                        type = (*it)[1];
+                    }
+                }
+            }
+            if (type.empty()) {
+                return; // Do not invent members for unknown receivers.
+            }
+        }
+        std::set<std::string> seen;
+        auto append = [&](const Json& items) {
+            for (const auto& item : items) {
+                auto name = item.at("name").get<std::string>();
+                if (name.rfind(state.searchTerm, 0) != 0 || !seen.insert(name).second) {
+                    continue;
+                }
+                state.suggestions.push_back(name);
+                state.labels.push_back(item.at("signature").get<std::string>());
+            }
+        };
+        if (!type.empty()) {
+            if (api.contains(type)) {
+                append(api[type]);
+            }
+        } else {
+            append(api["globals"]);
+            append(api["callbacks"]);
+            for (auto it = api.begin(); it != api.end(); ++it) {
+                if (it.key() != "globals" && it.key() != "callbacks" &&
+                    it.key().rfind(state.searchTerm, 0) == 0 && seen.insert(it.key()).second) {
+                    state.suggestions.push_back(it.key());
+                    state.labels.push_back(it.key());
+                }
+            }
+            if (state.language) {
+                for (const auto& word : state.language->keywords) {
+                    if (word.rfind(state.searchTerm, 0) == 0 && seen.insert(word).second) {
+                        state.suggestions.push_back(word);
+                        state.labels.push_back(word);
+                    }
+                }
+            }
+        }
+    }
+    bool save(Document& doc) {
+        try {
+            const auto text = doc.editor.GetText();
+            if (text.size() > maxBytes) {
+                throw std::runtime_error("Script exceeds the 64 KiB runtime limit");
+            }
+            if (std::filesystem::file_size(doc.path) > maxBytes) {
+                throw std::runtime_error(
+                    "File changed externally beyond the script size limit; save cancelled");
+            }
+            std::ifstream current(doc.path, std::ios::binary);
+            if (!current) {
+                throw std::runtime_error("Script was moved or deleted; save cancelled");
+            }
+            std::string disk{std::istreambuf_iterator<char>(current), {}};
+            if (disk != doc.saved) {
+                throw std::runtime_error(
+                    "File changed outside the editor. Copy your edits, close/discard this tab and reopen before saving");
+            }
+            auto temporary = doc.path;
+            temporary += ".editor-tmp";
+            auto backup = doc.path;
+            backup += ".editor-backup";
+            if (std::filesystem::exists(temporary) || std::filesystem::exists(backup)) {
+                throw std::runtime_error(
+                    "Recovery file exists beside the script; resolve it before saving");
+            }
+            {
+                std::ofstream out(temporary, std::ios::binary);
+                out.write(text.data(), std::streamsize(text.size()));
+                out.close();
+                if (!out) {
+                    std::filesystem::remove(temporary);
+                    throw std::runtime_error("Cannot write script");
+                }
+            }
+            std::filesystem::rename(doc.path, backup);
+            try {
+                std::filesystem::rename(temporary, doc.path);
+            } catch (...) {
+                std::error_code ec;
+                std::filesystem::rename(backup, doc.path, ec);
+                std::filesystem::remove(temporary, ec);
+                throw;
+            }
+            doc.saved = text;
+            doc.dirty = false;
+            std::error_code ec;
+            std::filesystem::remove(backup, ec);
+            return true;
+        } catch (const std::exception& e) {
+            error = e.what();
+            return false;
+        }
+    }
+    bool saveAll() {
+        for (auto& doc : documents) {
+            if (doc->dirty && !save(*doc)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+  public:
+    ScriptEditor() {
+        try {
+            api = parseJson(scriptEditorApi, 512 * 1024);
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
+    }
+    void open(const std::filesystem::path& path) {
+        try {
+            const auto canonical = std::filesystem::canonical(path);
+            for (const auto& doc : documents) {
+                if (doc->path == canonical) {
+                    selectId = doc->id;
+                    visible = true;
+                    return;
+                }
+            }
+            if (documents.size() >= 16) {
+                throw std::runtime_error("Close a script before opening more (16 tab limit)");
+            }
+            if (AssetManager::extension(canonical) != ".as" ||
+                std::filesystem::file_size(canonical) > maxBytes) {
+                throw std::runtime_error("Select an AngelScript asset of at most 64 KiB");
+            }
+            auto doc = std::make_unique<Document>();
+            doc->path = canonical;
+            doc->id = ++nextId;
+            std::ifstream in(canonical, std::ios::binary);
+            if (!in) {
+                throw std::runtime_error("Cannot read script");
+            }
+            doc->saved = {std::istreambuf_iterator<char>(in), {}};
+            doc->editor.SetLanguage(TextEditor::LookupLanguage("AngelScript"));
+            doc->editor.SetTabSize(4);
+            doc->editor.SetInsertSpacesOnTabs(true);
+            doc->editor.SetAutoIndentEnabled(true);
+            doc->editor.SetCompletePairedGlyphs(true);
+            doc->editor.SetShowLineNumbersEnabled(true);
+            doc->editor.SetLineFoldingEnabled(true);
+            doc->editor.SetText(doc->saved);
+            auto* pointer = doc.get();
+            doc->editor.SetChangeCallback([pointer] {
+                pointer->dirty = pointer->editor.GetText() != pointer->saved;
+                ++pointer->revision;
+                pointer->needsCheck = true;
+                pointer->changedAt = ImGui::GetTime();
+                pointer->diagnostics.clear();
+                pointer->editor.ClearMarkers();
+            });
+            TextEditor::AutoCompleteConfig completion;
+            completion.triggerCodePoints = ".:";
+            completion.callback = [this, pointer](TextEditor::AutoCompleteState& state) {
+                complete(*pointer, state);
+            };
+            doc->editor.SetAutoCompleteConfig(&completion);
+            selectId = doc->id;
+            documents.push_back(std::move(doc));
+            visible = true;
+        } catch (const std::exception& e) {
+            error = e.what();
+            visible = true;
+        }
+    }
+    bool hasUnsaved() const {
+        for (const auto& doc : documents) {
+            if (doc->dirty) {
+                return true;
+            }
+        }
+        return false;
+    }
+    void guardExit(bool& requested) {
+        if (requested && hasUnsaved()) {
+            requested = false;
+            exitDialog = true;
+            visible = true;
+        }
+    }
+    bool takeExit() {
+        bool result = exitReady;
+        exitReady = false;
+        return result;
+    }
+    void show() {
+        visible = true;
+    }
+    void draw() {
+        if (checking.valid() &&
+            checking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try {
+                auto result = checking.get();
+                for (auto& doc : documents) {
+                    if (doc->id == result.id && doc->revision == result.revision) {
+                        doc->diagnostics = std::move(result.diagnostics);
+                        doc->editor.ClearMarkers();
+                        for (const auto& d : doc->diagnostics) {
+                            doc->editor.AddMarker(std::size_t(std::max(1, d.row) - 1),
+                                                  d.severity == 0 ? IM_COL32(255, 100, 100, 255)
+                                                                  : IM_COL32(255, 210, 90, 255),
+                                                  0,
+                                                  d.message,
+                                                  d.message);
+                        }
+                    }
+                }
+            } catch (const std::exception& e) {
+                error = e.what();
+            }
+        }
+        for (auto& doc : documents) {
+            if (!checking.valid() && doc->needsCheck && ImGui::GetTime() - doc->changedAt > .6) {
+                auto source = doc->editor.GetText();
+                doc->needsCheck = false;
+                const auto id = doc->id, revision = doc->revision;
+                checking =
+                    std::async(std::launch::async, [id, revision, source = std::move(source)] {
+                        return Result{id, revision, AngelRuntime::checkSourceOnWorker(source)};
+                    });
+                break;
+            }
+        }
+        if (visible) {
+            ImGui::SetNextWindowSize({960, 700}, ImGuiCond_FirstUseEver);
+            if (ImGui::Begin("Integrated Editor", &visible, ImGuiWindowFlags_MenuBar)) {
+                if (!error.empty()) {
+                    ImGui::TextWrapped("%s", error.c_str());
+                    if (ImGui::SmallButton("Dismiss")) {
+                        error.clear();
+                    }
+                }
+                if (documents.empty()) {
+                    ImGui::TextDisabled(
+                        "Double-click an .as asset to edit. Ctrl+S saves; Ctrl+Space completes; Ctrl+F finds.");
+                }
+                if (ImGui::BeginTabBar("Scripts")) {
+                    for (auto& doc : documents) {
+                        bool keep = true;
+                        const std::string title =
+                            doc->path.filename().string() + "###script" + std::to_string(doc->id);
+                        ImGuiTabItemFlags flags =
+                            doc->dirty ? ImGuiTabItemFlags_UnsavedDocument : ImGuiTabItemFlags_None;
+                        if (selectId == doc->id) {
+                            flags |= ImGuiTabItemFlags_SetSelected;
+                            selectId = 0;
+                        }
+                        if (ImGui::BeginTabItem(title.c_str(), &keep, flags)) {
+                            ImGui::TextDisabled("%s", doc->path.string().c_str());
+                            if (ImGui::Button("Save") ||
+                                (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+                                 ImGui::GetIO().KeyCtrl &&
+                                 ImGui::IsKeyPressed(ImGuiKey_S, false))) {
+                                save(*doc);
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Undo")) {
+                                doc->editor.Undo();
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Redo")) {
+                                doc->editor.Redo();
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Find / Replace")) {
+                                doc->editor.OpenFindReplaceWindow();
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Check")) {
+                                doc->needsCheck = true;
+                                doc->changedAt = 0;
+                            }
+                            ImGui::SameLine();
+                            ImGui::TextDisabled("%s",
+                                                doc->needsCheck || checking.valid() ? "Checking…"
+                                                : doc->diagnostics.empty()          ? "Compile OK"
+                                                                           : "See diagnostics");
+                            if (editorCodeFont) {
+                                ImGui::PushFont(editorCodeFont, 17.0f);
+                            }
+                            doc->editor.Render(
+                                "Source",
+                                {0, std::max(100.f, ImGui::GetContentRegionAvail().y - 135)});
+                            if (editorCodeFont) {
+                                ImGui::PopFont();
+                            }
+                            if (ImGui::BeginChild("Diagnostics", {0, 110})) {
+                                for (const auto& d : doc->diagnostics) {
+                                    const std::string label = std::to_string(d.row) + ":" +
+                                                              std::to_string(d.column) + " " +
+                                                              d.message;
+                                    if (ImGui::Selectable(label.c_str())) {
+                                        doc->editor.SetCursor(
+                                            {std::size_t(std::max(1, d.row) - 1),
+                                             std::size_t(std::max(1, d.column) - 1)});
+                                        doc->editor.SetFocus();
+                                    }
+                                }
+                            }
+                            ImGui::EndChild();
+                            ImGui::EndTabItem();
+                        }
+                        if (!keep) {
+                            closeId = doc->id;
+                        }
+                    }
+                    ImGui::EndTabBar();
+                }
+            }
+            ImGui::End();
+        }
+        auto closing = std::find_if(
+            documents.begin(), documents.end(), [&](const auto& d) { return d->id == closeId; });
+        if (closing != documents.end() && !(*closing)->dirty) {
+            documents.erase(closing);
+            closeId = 0;
+        }
+        if (closeId || exitDialog) {
+            ImGui::OpenPopup("Unsaved script changes");
+        }
+        if (ImGui::BeginPopupModal(
+                "Unsaved script changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted(exitDialog ? "Save script buffers before exiting?"
+                                              : "Save this script before closing?");
+            auto finish = [&] {
+                if (exitDialog) {
+                    exitReady = true;
+                    exitDialog = false;
+                } else {
+                    documents.erase(std::remove_if(documents.begin(),
+                                                   documents.end(),
+                                                   [&](const auto& d) { return d->id == closeId; }),
+                                    documents.end());
+                    closeId = 0;
+                }
+                ImGui::CloseCurrentPopup();
+            };
+            if (ImGui::Button("Save")) {
+                bool ok = exitDialog ? saveAll() : false;
+                if (!exitDialog) {
+                    for (auto& d : documents) {
+                        if (d->id == closeId) {
+                            ok = save(*d);
+                        }
+                    }
+                }
+                if (ok) {
+                    finish();
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Discard")) {
+                if (exitDialog) {
+                    for (auto& d : documents) {
+                        d->editor.SetText(d->saved);
+                        d->dirty = false;
+                    }
+                }
+                finish();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                closeId = 0;
+                exitDialog = false;
+                ImGui::CloseCurrentPopup();
+            }
+            if (!error.empty()) {
+                ImGui::TextWrapped("%s", error.c_str());
+            }
+            ImGui::EndPopup();
+        }
+    }
+};

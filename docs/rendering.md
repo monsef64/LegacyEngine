@@ -1,0 +1,55 @@
+# Rendering and GPU instancing
+
+## Automatic GPU instancing
+
+**GPU instancing is enabled by default**, in both editor views and the standalone
+player. Toggle it in **Project → Rendering → GPU instancing**. The setting is
+saved with the project, included in exports and participates in editor undo/redo.
+Old Rendering.json versions without this option default to enabled; new settings
+use version 5. It does not change, merge or rewrite scene geometry.
+
+The opaque mesh pass groups compatible visible draws by:
+
+- selected GPU mesh (after the existing per-view LOD selection);
+- resolved material settings and texture/normal-map paths;
+- checkerboard mode, layer/stencil reference and mirrored winding.
+
+Groups with two or more objects use `glDrawArraysInstanced` under OpenGL 3.3.
+Each instance uploads its model matrix and inverse-scale/rotation normal matrix,
+so rotated, nonuniformly scaled and mirrored transforms retain their individual
+position and lighting. Uploads are bounded to 1024 instances per draw. Singletons
+retain ordinary draws. If the instance buffer cannot be created or the matching shader uniforms are
+unavailable, ordinary draws are used rather than changing object transforms.
+
+Frustum and baked-occlusion checks still run per object before batching. LODs are
+view-local and never mutate scene components, physics meshes or shadow geometry.
+Opaque batching may reorder coplanar geometry; do not rely on draw order to resolve
+z-fighting. Distinct colors/material overrides remain separate batches.
+
+## Paths that retain their existing renderer
+
+- Transparent meshes retain back-to-front sorting and individual draw calls.
+- Lightmapped meshes retain per-object baked texture/grid validation and bindings.
+- Owners with Animation/Animator, line meshes, degenerate-scale objects and invalid
+  material packets bypass this batching path.
+- Shadows, foliage, terrain, particles, water, decals, skyboxes and editor gizmos
+  keep their separate native passes. This change does not claim to instance every
+  pass or automatically share animated poses.
+
+The Rendering window reports objects and instanced draw calls for the **last mesh
+view**, not an aggregate across all editor cameras or a GPU timing measurement.
+The default can reduce submissions for repeated compatible meshes, but it is not
+a promised FPS increase; benchmark your scene and target driver.
+
+## Verification
+
+The renderer/editor/player translation units pass Linux syntax checks. The actual
+OpenGL shader compilation, rendered-image equivalence, draw-call reduction and
+GPU timings still require graphical verification. Check nonuniform/mirrored
+transforms, material overrides, transparent overlap, layer-restricted decals,
+lightmapped objects, LODs, animated owners and repeated Play/Stop/project switches.
+Toggle instancing to compare the same scene; confirm exported Windows/Linux games
+load the saved option and default correctly with older project settings.
+
+See [materials](materials.md), [lighting](lighting.md), and
+[manual verification](../docs/manual/code-editor-instancing.md).

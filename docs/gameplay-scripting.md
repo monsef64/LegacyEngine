@@ -2,7 +2,8 @@
 
 These AngelScript APIs run in editor Play and the exported player. They extend the
 [component API](components-scripting.md); they do **not** restore gameplay UI,
-runtime eval, the internal code editor, Lua, or pre-quit hooks. Built-in callbacks
+runtime eval, Lua, or pre-quit hooks. The native integrated editor is an authoring
+feature, not a gameplay service. Built-in callbacks
 have no `on` prefix. See `data/examples/angelscript/GameplayServices.as`.
 
 ## Native notifications
@@ -46,7 +47,12 @@ Prefab pose uses world position and Euler degrees. Asset paths must be project-r
 Clone preserves authored script fields and remaps native hierarchy/target references;
 it does not copy VM globals, tasks or subscriptions. Spawned/cloned attachments
 Awake/Start on the next script synchronization, never recursively inside the factory.
-Runtime-created objects need authored prefab components for physics/rendering.
+Runtime-created objects can use authored prefab components or the typed
+`object.AddComponent(@handle)` overloads. `object.RemoveComponent(handle)` removes
+an existing component belonging to that object. Both share the scene-command
+limit and are disabled during Stop. Adding an existing component preserves it;
+new components use native defaults (configure required assets/dependencies).
+`Scene::findByComponent("RigidBody")` returns matching objects.
 
 Deletion is queued until callbacks finish; descendants and their modules are removed
 together. Handles never keep a native owner alive. Objects queued for deletion stop
@@ -118,12 +124,26 @@ file loading or eval is involved. Calls can suspend through `Tasks::wait`; succe
 then means execution was accepted, not that its delayed continuation has completed.
 Use named events for decoupled, payload-free broadcasts.
 
-Editable, non-const, unnamespaced global `bool`, `int`, `float`, `string` and `Vector3`
-variables can have authored overrides. In Inspector choose **Inspect script fields**,
+Editable, non-const, unnamespaced global `bool`, `int`, `float`, `string`, `Vector3`,
+`GameObject@` and registered component handles can have authored overrides. In Inspector choose **Inspect script fields**,
 then **Override name**, and edit its typed value. Discovery compiles declarations
 only: it never executes project initializers in the editor. New overrides start at
-zero/false/empty, not the source initializer. **Use source default** removes the
-override. Unsupported types/handles/classes and injected `self` are not exposed.
+zero/false/empty/null, not the source initializer. **Use source default** removes the
+override. Other unsupported types/classes, handles to const and injected `self` are not exposed.
+Reference overrides use an object picker and resolve the requested component before
+Awake. Missing/deleted targets or missing components resolve to null. A selected
+reference is stored by scene object index, not a native/VM pointer; copying forests
+and spawning prefabs remap internal references. Cross-world external prefab
+references clear; same-world duplication retains external references.
+
+```angelscript
+RigidBody@ body; // Inspect script fields > Override body > choose its owner
+void Awake()
+{
+    // Do not overwrite an assigned Inspector reference unconditionally.
+    if (body is null) self.GetComponent(@body);
+}
+```
 
 Overrides apply after source initialization and self assignment but **before Awake**.
 They are not a live binding to the VM: Inspector edits during Play affect a future
@@ -170,3 +190,11 @@ filesystem API is provided. Project scripts remain trusted code.
 
 See the [manual verification checklist](../docs/manual/component-scripting.md) for performed
 VM checks and the remaining graphical/editor/player/Windows verification work.
+
+
+## Lua-parity additions
+
+See the [detailed inventory and remaining gaps](angelscript-parity-additions.md)
+for raw input, quaternion rotation, random, camera/material/skybox helpers,
+component mutation, query components and level notifications. This is an ongoing
+port, not a declaration that every historical Lua service is implemented.

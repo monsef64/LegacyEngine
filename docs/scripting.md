@@ -7,8 +7,10 @@ Start with [Learn AngelScript](learn-angelscript.md) for language basics and pra
 
 1. In Assets, open **Create > AngelScript (.as)** to create a spinning-object example,
    or import `data/examples/angelscript/Spin.as` from the repository.
-2. Edit the `.as` file in your preferred external text editor. Use the Assets
-   **Open file location** action to locate it. There is no internal code editor. [VS Code support](vscode.md) provides external editing assistance.
+2. Double-click the `.as` asset to open the default Integrated Editor. Choose
+   Integrated Editor, Code or Zed in **Settings → Editor Settings → Code editor**.
+   The [integrated authoring guide](editor.md#code-editor-preference) covers diagnostics,
+   completion and unsaved buffers; [VS Code support](vscode.md) is also available.
 3. Select a GameObject with a Transform. In Inspector choose **Add Component >
    AngelScript**, then choose the `.as` asset with its asset picker.
 4. Press Play. The source compiles automatically; `print()` output and compiler/runtime
@@ -84,6 +86,13 @@ void Update(float dt)
 `isButtonDown` means held, `isButtonPressed` means a press edge, and
 `isButtonReleased` means a release edge. Fixed callbacks use fixed-step input edges.
 Configure the referenced actions first; missing/disabled actions return false.
+Raw input is also available under `Input::`: keyboard/mouse/gamepad pressed,
+held and released queries accept names or numeric SDL codes. Mouse position,
+motion, wheel and stick helpers return `Vector3` with `z = 0`. Use
+`Input::getInputAxis` / `Input::getInputVector` for project actions. Cursor capture,
+visibility requests and state queries are available; unfocused gameplay input
+returns neutral values. See the [full addition inventory](angelscript-parity-additions.md).
+
 Transform movement is direct, not a collision-aware character-controller command.
 
 ## Transform values and handles

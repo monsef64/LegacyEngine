@@ -50,7 +50,7 @@ struct EditorLayout {
 inline bool dockedEditor = false;
 inline bool panelOpen[7]{true, true, true, false, true, true, true};
 inline const char* panelNames[]{
-    "Hierarchy", "Inspector", "Scene", "Retired panel", "Console", "Assets", "Game"};
+    "Hierarchy", "Inspector", "Scene", "Integrated Editor", "Console", "Assets", "Game"};
 inline bool* panelVisibility(const char* name) {
     if (dockedEditor) {
         for (int i = 0; i < 7; ++i) {

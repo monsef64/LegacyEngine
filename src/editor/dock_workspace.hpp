@@ -34,6 +34,7 @@ inline void drawWorkspace(const EditorRect& toolbar, bool& reset) {
         ImGui::DockBuilderDockWindow("Prefab Window", prefab);
         ImGui::DockBuilderDockWindow("Inspector", right);
         ImGui::DockBuilderDockWindow("Scene", center);
+        ImGui::DockBuilderDockWindow("Integrated Editor", center);
         ImGui::DockBuilderDockWindow("Game", center);
         ImGui::DockBuilderDockWindow("Assets", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);

@@ -26,6 +26,58 @@
         "float z"
       ],
       "returns": "Vector3"
+    },
+    {
+      "name": "randomFloat",
+      "signature": "float randomFloat(float minimum, float maximum)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float minimum",
+        "float maximum"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "randomInt",
+      "signature": "int randomInt(int minimum, int maximum)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int minimum",
+        "int maximum"
+      ],
+      "returns": "int"
+    },
+    {
+      "name": "randomBool",
+      "signature": "bool randomBool()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "randomString",
+      "signature": "string randomString(int length)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int length"
+      ],
+      "returns": "string"
+    },
+    {
+      "name": "getTextureQuality",
+      "signature": "int getTextureQuality()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "int"
+    },
+    {
+      "name": "setTextureQuality",
+      "signature": "void setTextureQuality(int quality)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int quality"
+      ],
+      "returns": "void"
     }
   ],
   "callbacks": [
@@ -120,6 +172,48 @@
       "params": [
         "GameObject@ other"
       ],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshAgentStatusChanged",
+      "signature": "void NavMeshAgentStatusChanged()",
+      "doc": "Native gameplay notification. No on prefix. See the gameplay scripting manual.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshAgentMoving",
+      "signature": "void NavMeshAgentMoving()",
+      "doc": "Native gameplay notification. No on prefix. See the gameplay scripting manual.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshAgentArrived",
+      "signature": "void NavMeshAgentArrived()",
+      "doc": "Native gameplay notification. No on prefix. See the gameplay scripting manual.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshAgentBlocked",
+      "signature": "void NavMeshAgentBlocked()",
+      "doc": "Native gameplay notification. No on prefix. See the gameplay scripting manual.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshAgentUnreachable",
+      "signature": "void NavMeshAgentUnreachable()",
+      "doc": "Native gameplay notification. No on prefix. See the gameplay scripting manual.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshAgentStopped",
+      "signature": "void NavMeshAgentStopped()",
+      "doc": "Native gameplay notification. No on prefix. See the gameplay scripting manual.",
+      "params": [],
       "returns": ""
     },
     {
@@ -233,6 +327,25 @@
       "doc": "Native gameplay notification. No on prefix. See the gameplay scripting manual.",
       "params": [],
       "returns": ""
+    },
+    {
+      "name": "LevelLoaded",
+      "signature": "void LevelLoaded(string name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "string name"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "LevelFailedToLoad",
+      "signature": "void LevelFailedToLoad(string name, string error)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "string name",
+        "string error"
+      ],
+      "returns": "void"
     }
   ],
   "Input": [
@@ -271,6 +384,280 @@
         "bool locked"
       ],
       "returns": "bool"
+    },
+    {
+      "name": "isKeyPressed",
+      "signature": "bool isKeyPressed(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isKeyPressed",
+      "signature": "bool isKeyPressed(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isKeyDown",
+      "signature": "bool isKeyDown(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isKeyDown",
+      "signature": "bool isKeyDown(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isKeyReleased",
+      "signature": "bool isKeyReleased(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isKeyReleased",
+      "signature": "bool isKeyReleased(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isMouseButtonPressed",
+      "signature": "bool isMouseButtonPressed(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isMouseButtonPressed",
+      "signature": "bool isMouseButtonPressed(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isMouseButtonDown",
+      "signature": "bool isMouseButtonDown(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isMouseButtonDown",
+      "signature": "bool isMouseButtonDown(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isMouseButtonReleased",
+      "signature": "bool isMouseButtonReleased(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isMouseButtonReleased",
+      "signature": "bool isMouseButtonReleased(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isGamepadButtonPressed",
+      "signature": "bool isGamepadButtonPressed(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isGamepadButtonPressed",
+      "signature": "bool isGamepadButtonPressed(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isGamepadButtonDown",
+      "signature": "bool isGamepadButtonDown(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isGamepadButtonDown",
+      "signature": "bool isGamepadButtonDown(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isGamepadButtonReleased",
+      "signature": "bool isGamepadButtonReleased(int code)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int code"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "isGamepadButtonReleased",
+      "signature": "bool isGamepadButtonReleased(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "getMousePosition",
+      "signature": "Vector3 getMousePosition()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "getMouseDelta",
+      "signature": "Vector3 getMouseDelta()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "getMouseWheelDelta",
+      "signature": "Vector3 getMouseWheelDelta()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "lockCursor",
+      "signature": "bool lockCursor()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "unlockCursor",
+      "signature": "bool unlockCursor()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "hideCursor",
+      "signature": "bool hideCursor()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "showCursor",
+      "signature": "bool showCursor()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "isCursorVisible",
+      "signature": "bool isCursorVisible()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "isCursorLocked",
+      "signature": "bool isCursorLocked()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "getInputAxis",
+      "signature": "float getInputAxis(const string &in negativeButton, const string &in positiveButton)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in negativeButton",
+        "const string &in positiveButton"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "getInputVector",
+      "signature": "Vector3 getInputVector(const string &in leftButton, const string &in rightButton, const string &in downButton, const string &in upButton)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in leftButton",
+        "const string &in rightButton",
+        "const string &in downButton",
+        "const string &in upButton"
+      ],
+      "returns": "Vector3"
+    },
+    {
+      "name": "getGamepadAxis",
+      "signature": "float getGamepadAxis(int axis)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int axis"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "getGamepadAxis",
+      "signature": "float getGamepadAxis(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "getGamepadStick",
+      "signature": "Vector3 getGamepadStick(const string &in stick = \"left\")",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in stick = \"left\""
+      ],
+      "returns": "Vector3"
     }
   ],
   "GameObject": [
@@ -384,11 +771,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Transform@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Transform@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Transform@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Transform@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(CharacterController@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "CharacterController@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(CharacterController@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "CharacterController@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(CharacterController@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "CharacterController@ component"
       ],
       "returns": "bool"
     },
@@ -402,11 +825,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(RigidBody@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "RigidBody@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(RigidBody@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "RigidBody@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(Collider@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "Collider@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Collider@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Collider@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Collider@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Collider@ component"
       ],
       "returns": "bool"
     },
@@ -420,11 +879,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Camera@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Camera@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Camera@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Camera@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(FPSCamera@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "FPSCamera@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(FPSCamera@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "FPSCamera@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(FPSCamera@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "FPSCamera@ component"
       ],
       "returns": "bool"
     },
@@ -438,11 +933,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(TPSCamera@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "TPSCamera@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(TPSCamera@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "TPSCamera@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(AudioSource@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "AudioSource@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(AudioSource@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "AudioSource@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(AudioSource@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "AudioSource@ component"
       ],
       "returns": "bool"
     },
@@ -456,11 +987,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(AudioListener@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "AudioListener@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(AudioListener@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "AudioListener@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(Animation@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "Animation@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Animation@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Animation@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Animation@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Animation@ component"
       ],
       "returns": "bool"
     },
@@ -474,11 +1041,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Animator@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Animator@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Animator@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Animator@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(BoneAttachment@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "BoneAttachment@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(BoneAttachment@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "BoneAttachment@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(BoneAttachment@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "BoneAttachment@ component"
       ],
       "returns": "bool"
     },
@@ -492,11 +1095,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(MeshRenderer@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "MeshRenderer@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(MeshRenderer@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "MeshRenderer@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(DirectionalLight@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "DirectionalLight@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(DirectionalLight@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "DirectionalLight@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(DirectionalLight@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "DirectionalLight@ component"
       ],
       "returns": "bool"
     },
@@ -510,11 +1149,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(PointLight@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "PointLight@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(PointLight@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "PointLight@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(SpotLight@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "SpotLight@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(SpotLight@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "SpotLight@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(SpotLight@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "SpotLight@ component"
       ],
       "returns": "bool"
     },
@@ -528,11 +1203,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Skybox@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Skybox@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Skybox@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Skybox@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(Fog@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "Fog@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Fog@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Fog@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Fog@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Fog@ component"
       ],
       "returns": "bool"
     },
@@ -546,11 +1257,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(CloudSystem@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "CloudSystem@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(CloudSystem@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "CloudSystem@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(River@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "River@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(River@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "River@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(River@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "River@ component"
       ],
       "returns": "bool"
     },
@@ -564,11 +1311,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Water@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Water@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Water@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Water@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(Terrain@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "Terrain@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Terrain@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Terrain@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Terrain@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Terrain@ component"
       ],
       "returns": "bool"
     },
@@ -582,11 +1365,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(NavMeshAgent@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "NavMeshAgent@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(NavMeshAgent@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "NavMeshAgent@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(NavMeshObstacle@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "NavMeshObstacle@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(NavMeshObstacle@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "NavMeshObstacle@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(NavMeshObstacle@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "NavMeshObstacle@ component"
       ],
       "returns": "bool"
     },
@@ -600,11 +1419,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Laser@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Laser@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Laser@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Laser@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(Decal@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "Decal@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Decal@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Decal@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Decal@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Decal@ component"
       ],
       "returns": "bool"
     },
@@ -618,11 +1473,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(LightShafts@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "LightShafts@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(LightShafts@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "LightShafts@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(Recoil@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "Recoil@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Recoil@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Recoil@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Recoil@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Recoil@ component"
       ],
       "returns": "bool"
     },
@@ -636,11 +1527,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(ParticleSystem@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "ParticleSystem@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(ParticleSystem@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "ParticleSystem@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(Raycast@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "Raycast@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Raycast@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Raycast@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Raycast@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Raycast@ component"
       ],
       "returns": "bool"
     },
@@ -654,6 +1581,24 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(Vehicle@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "Vehicle@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(Vehicle@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "Vehicle@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(AngelScript@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
@@ -663,11 +1608,47 @@
       "returns": "bool"
     },
     {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(AngelScript@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "AngelScript@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(AngelScript@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "AngelScript@ component"
+      ],
+      "returns": "bool"
+    },
+    {
       "name": "GetComponent",
       "signature": "bool GetComponent(CameraEffects@ &out component) const",
       "doc": "Pass @handle. Returns true and assigns the existing component, or false and null. Does not create components.",
       "params": [
         "CameraEffects@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "AddComponent",
+      "signature": "bool AddComponent(CameraEffects@ &out component)",
+      "doc": "Create a default component if absent; pass @typedHandle. Existing components are retained.",
+      "params": [
+        "CameraEffects@ &out component"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "RemoveComponent",
+      "signature": "bool RemoveComponent(CameraEffects@ component)",
+      "doc": "Remove an existing component belonging to this object. Handle becomes invalid.",
+      "params": [
+        "CameraEffects@ component"
       ],
       "returns": "bool"
     },
@@ -890,6 +1871,50 @@
         "const Vector3 &in degrees"
       ],
       "returns": "void"
+    },
+    {
+      "name": "backward",
+      "signature": "Vector3 backward() const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "left",
+      "signature": "Vector3 left() const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "down",
+      "signature": "Vector3 down() const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "get_rotation",
+      "signature": "Quaternion get_rotation() const property",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Quaternion"
+    },
+    {
+      "name": "rotation",
+      "signature": "Quaternion rotation",
+      "doc": "Native component property accessor. See component reference.",
+      "params": null,
+      "returns": "Quaternion"
+    },
+    {
+      "name": "set_rotation",
+      "signature": "void set_rotation(const Quaternion &in rotation) property",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Quaternion &in rotation"
+      ],
+      "returns": "void"
     }
   ],
   "CharacterController": [
@@ -1007,6 +2032,15 @@
       "doc": "Native component command. See the component scripting reference.",
       "params": [],
       "returns": "void"
+    },
+    {
+      "name": "sprint",
+      "signature": "void sprint(bool enabled = true)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "bool enabled = true"
+      ],
+      "returns": "void"
     }
   ],
   "RigidBody": [
@@ -1095,6 +2129,65 @@
       "doc": "Native component command. See the component scripting reference.",
       "params": [
         "const Vector3 &in value"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "getVelocity",
+      "signature": "Vector3 getVelocity() const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Vector3"
+    },
+    {
+      "name": "setVelocity",
+      "signature": "void setVelocity(const Vector3 &in value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in value"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "addVelocity",
+      "signature": "void addVelocity(const Vector3 &in value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in value"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "stop",
+      "signature": "void stop()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "movePosition",
+      "signature": "void movePosition(const Vector3 &in position)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in position"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "moveRotation",
+      "signature": "void moveRotation(const Vector3 &in degrees)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in degrees"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "moveRotation",
+      "signature": "void moveRotation(const Quaternion &in rotation)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Quaternion &in rotation"
       ],
       "returns": "void"
     }
@@ -1336,6 +2429,109 @@
         "GameObject@ object"
       ],
       "returns": "void"
+    },
+    {
+      "name": "setActive",
+      "signature": "void setActive()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "setShake",
+      "signature": "void setShake(float intensity, float seconds)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float intensity",
+        "float seconds"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setViewport",
+      "signature": "void setViewport(float x, float y, float width, float height)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float x",
+        "float y",
+        "float width",
+        "float height"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "worldToScreen",
+      "signature": "Vector3 worldToScreen(const Vector3 &in point) const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in point"
+      ],
+      "returns": "Vector3"
+    },
+    {
+      "name": "screenToWorld",
+      "signature": "Vector3 screenToWorld(const Vector3 &in point) const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in point"
+      ],
+      "returns": "Vector3"
+    },
+    {
+      "name": "lookAt",
+      "signature": "void lookAt(GameObject@ target)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "GameObject@ target"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "lookAt",
+      "signature": "void lookAt(const Vector3 &in target)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in target"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "trackTarget",
+      "signature": "void trackTarget(GameObject@ target)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "GameObject@ target"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "trackTarget",
+      "signature": "void trackTarget(const Vector3 &in target)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in target"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setFollowTarget",
+      "signature": "void setFollowTarget(GameObject@ target, const Vector3 &in offset)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "GameObject@ target",
+        "const Vector3 &in offset"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setFollowTarget",
+      "signature": "void setFollowTarget(const Vector3 &in target, const Vector3 &in offset)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in target",
+        "const Vector3 &in offset"
+      ],
+      "returns": "void"
     }
   ],
   "FPSCamera": [
@@ -1380,6 +2576,32 @@
       "doc": "Read/write. Range 0..1000. Vector3 reads return copies; assign the whole value back.",
       "params": null,
       "returns": "float"
+    },
+    {
+      "name": "setIsFreecam",
+      "signature": "void setIsFreecam(bool value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "bool value"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "getIsFreecam",
+      "signature": "bool getIsFreecam() const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "linkToCharacter",
+      "signature": "void linkToCharacter(CharacterController@ controller, const Vector3 &in offset)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "CharacterController@ controller",
+        "const Vector3 &in offset"
+      ],
+      "returns": "void"
     }
   ],
   "TPSCamera": [
@@ -1672,6 +2894,83 @@
         "float seconds"
       ],
       "returns": "void"
+    },
+    {
+      "name": "setVolume",
+      "signature": "float setVolume(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "setPitch",
+      "signature": "float setPitch(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "setPan",
+      "signature": "float setPan(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "setDistance",
+      "signature": "float setDistance(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "setSpatialBlend",
+      "signature": "float setSpatialBlend(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "spatialBlend",
+      "signature": "float spatialBlend(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "setLooping",
+      "signature": "bool setLooping(bool value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "bool value"
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "mute",
+      "signature": "void mute()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "unmute",
+      "signature": "void unmute()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
     }
   ],
   "AudioListener": [
@@ -1695,6 +2994,20 @@
       "doc": "Read/write. Range 0..1. Vector3 reads return copies; assign the whole value back.",
       "params": null,
       "returns": "bool"
+    },
+    {
+      "name": "pause",
+      "signature": "void pause()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "start",
+      "signature": "void start()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
     }
   ],
   "Animation": [
@@ -1811,6 +3124,13 @@
         "const string &in clip",
         "float seconds"
       ],
+      "returns": "void"
+    },
+    {
+      "name": "reset",
+      "signature": "void reset()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
       "returns": "void"
     }
   ],
@@ -2086,6 +3406,95 @@
       "doc": "Read/write. Range -1000000..1000000. Vector3 reads return copies; assign the whole value back.",
       "params": null,
       "returns": "string"
+    },
+    {
+      "name": "setMaterial",
+      "signature": "void setMaterial(const string &in path)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in path"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "resetMaterialOverrides",
+      "signature": "void resetMaterialOverrides()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialColor",
+      "signature": "void setMaterialColor(const Vector3 &in color)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const Vector3 &in color"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialTexture",
+      "signature": "void setMaterialTexture(const string &in path)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in path"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialNormalMap",
+      "signature": "void setMaterialNormalMap(const string &in path)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in path"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialShader",
+      "signature": "void setMaterialShader(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialNormalStrength",
+      "signature": "void setMaterialNormalStrength(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialTiling",
+      "signature": "void setMaterialTiling(float x, float y)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float x",
+        "float y"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialAlpha",
+      "signature": "void setMaterialAlpha(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setMaterialSpecular",
+      "signature": "void setMaterialSpecular(float value)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float value"
+      ],
+      "returns": "void"
     }
   ],
   "DirectionalLight": [
@@ -2500,6 +3909,53 @@
       "doc": "Read/write. Range 0..1. Vector3 reads return copies; assign the whole value back.",
       "params": null,
       "returns": "int"
+    },
+    {
+      "name": "setType",
+      "signature": "void setType(const string &in type)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in type"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setHDR",
+      "signature": "void setHDR(const string &in path)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in path"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setCubemap",
+      "signature": "void setCubemap(const string &in path)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in path"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setFace",
+      "signature": "void setFace(const string &in face, const string &in path)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in face",
+        "const string &in path"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "fadeTo",
+      "signature": "void fadeTo(Skybox@ destination, float speed)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "Skybox@ destination",
+        "float speed"
+      ],
+      "returns": "void"
     }
   ],
   "Fog": [
@@ -3131,6 +4587,52 @@
       "doc": "Native component command. See the component scripting reference.",
       "params": [],
       "returns": "void"
+    },
+    {
+      "name": "stop",
+      "signature": "void stop()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "start",
+      "signature": "void start()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "setSpeed",
+      "signature": "void setSpeed(float speed)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float speed"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "setHeightOffset",
+      "signature": "void setHeightOffset(float height)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float height"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "get_distance",
+      "signature": "float get_distance() const property",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "float"
+    },
+    {
+      "name": "distance",
+      "signature": "float distance",
+      "doc": "Native component property accessor. See component reference.",
+      "params": null,
+      "returns": "float"
     }
   ],
   "NavMeshObstacle": [
@@ -3682,6 +5184,23 @@
       "doc": "Native component command. See the component scripting reference.",
       "params": [],
       "returns": "void"
+    },
+    {
+      "name": "playSequence",
+      "signature": "void playSequence()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "void"
+    },
+    {
+      "name": "setSequence",
+      "signature": "void setSequence(const array<float> &in times, const array<float> &in strengths)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const array<float> &in times",
+        "const array<float> &in strengths"
+      ],
+      "returns": "void"
     }
   ],
   "ParticleSystem": [
@@ -4129,6 +5648,29 @@
       "doc": "Read/write. Range 0..4294967295. Vector3 reads return copies; assign the whole value back.",
       "params": null,
       "returns": "uint"
+    },
+    {
+      "name": "castNearest",
+      "signature": "RayHit@ castNearest() const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "RayHit"
+    },
+    {
+      "name": "castAll",
+      "signature": "array<RayHit@>@ castAll() const",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "array<RayHit>"
+    },
+    {
+      "name": "setLayers",
+      "signature": "void setLayers(const array<string> &in names)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const array<string> &in names"
+      ],
+      "returns": "void"
     }
   ],
   "Vehicle": [
@@ -4613,6 +6155,48 @@
       "doc": "Native gameplay API. See the gameplay scripting manual for lifecycle, limits and safety.",
       "params": [],
       "returns": "GameObject"
+    },
+    {
+      "name": "get_gameObject",
+      "signature": "GameObject@ get_gameObject() const property",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "GameObject"
+    },
+    {
+      "name": "gameObject",
+      "signature": "GameObject gameObject",
+      "doc": "Read-only native result property.",
+      "params": null,
+      "returns": "GameObject"
+    },
+    {
+      "name": "get_collider",
+      "signature": "Collider@ get_collider() const property",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Collider"
+    },
+    {
+      "name": "collider",
+      "signature": "Collider collider",
+      "doc": "Read-only native result property.",
+      "params": null,
+      "returns": "Collider"
+    },
+    {
+      "name": "get_transform",
+      "signature": "Transform@ get_transform() const property",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Transform"
+    },
+    {
+      "name": "transform",
+      "signature": "Transform transform",
+      "doc": "Read-only native result property.",
+      "params": null,
+      "returns": "Transform"
     }
   ],
   "SaveData": [
@@ -4814,6 +6398,15 @@
         "const Vector3 &in euler"
       ],
       "returns": "GameObject"
+    },
+    {
+      "name": "findByComponent",
+      "signature": "array<GameObject@>@ findByComponent(const string &in type)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in type"
+      ],
+      "returns": "array<GameObject>"
     }
   ],
   "Levels": [
@@ -4853,6 +6446,136 @@
       "doc": "Native gameplay API. See the gameplay scripting manual for lifecycle, limits and safety.",
       "params": [],
       "returns": "bool"
+    },
+    {
+      "name": "unload",
+      "signature": "bool unload(const string &in name = \"\")",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name = \"\""
+      ],
+      "returns": "bool"
+    },
+    {
+      "name": "restart",
+      "signature": "bool restart()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    }
+  ],
+  "Random": [
+    {
+      "name": "randomFloat",
+      "signature": "float randomFloat(float minimum, float maximum)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float minimum",
+        "float maximum"
+      ],
+      "returns": "float"
+    },
+    {
+      "name": "randomInt",
+      "signature": "int randomInt(int minimum, int maximum)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int minimum",
+        "int maximum"
+      ],
+      "returns": "int"
+    },
+    {
+      "name": "randomBool",
+      "signature": "bool randomBool()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "bool"
+    },
+    {
+      "name": "randomString",
+      "signature": "string randomString(int length)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "int length"
+      ],
+      "returns": "string"
+    }
+  ],
+  "Cameras": [
+    {
+      "name": "getActive",
+      "signature": "GameObject@ getActive()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "GameObject"
+    },
+    {
+      "name": "setActive",
+      "signature": "void setActive(GameObject@ camera)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "GameObject@ camera"
+      ],
+      "returns": "void"
+    },
+    {
+      "name": "create",
+      "signature": "GameObject@ create(const string &in name)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "const string &in name"
+      ],
+      "returns": "GameObject"
+    }
+  ],
+  "Quaternion": [
+    {
+      "name": "x",
+      "signature": "float x",
+      "doc": "Quaternion component. Assign a complete quaternion to Transform.rotation.",
+      "params": null,
+      "returns": "float"
+    },
+    {
+      "name": "y",
+      "signature": "float y",
+      "doc": "Quaternion component. Assign a complete quaternion to Transform.rotation.",
+      "params": null,
+      "returns": "float"
+    },
+    {
+      "name": "z",
+      "signature": "float z",
+      "doc": "Quaternion component. Assign a complete quaternion to Transform.rotation.",
+      "params": null,
+      "returns": "float"
+    },
+    {
+      "name": "w",
+      "signature": "float w",
+      "doc": "Quaternion component. Assign a complete quaternion to Transform.rotation.",
+      "params": null,
+      "returns": "float"
+    },
+    {
+      "name": "Quaternion",
+      "signature": "Quaternion Quaternion()",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [],
+      "returns": "Quaternion"
+    },
+    {
+      "name": "Quaternion",
+      "signature": "Quaternion Quaternion(float x, float y, float z, float w)",
+      "doc": "Native component command. See the component scripting reference.",
+      "params": [
+        "float x",
+        "float y",
+        "float z",
+        "float w"
+      ],
+      "returns": "Quaternion"
     }
   ]
 }

@@ -85,6 +85,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     RenderingSettings rendering;
     rendering.load(assets, true);
     renderer.setShadowSettings(rendering.shadows);
+    renderer.gpuInstancing = rendering.gpuInstancing;
     renderer.setAssetRoot(assets.root);
     TextureQuality::lifecycle(true);
     LevelSystem levels(meshes);
@@ -251,6 +252,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             animations.clear();
             levels.commit(transition->name, false);
             startSystems();
+            scripting.postLevel(transition->name);
             // Do not advance native simulation by the old frame or loading time.
             dt = 0;
             last = SDL_GetTicksNS();
@@ -258,6 +260,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             animations.publishPreloaded(std::move(transition->clips), assets.root);
         }
         if (auto failure = levels.takeFailure()) {
+            scripting.postLevel(failure->name, failure->error, true);
             SDL_LogError(
                 SDL_LOG_CATEGORY_APPLICATION, "Level load failed: %s", failure->error.c_str());
         }

@@ -17,6 +17,8 @@ struct ComponentBindings {
         std::function<void(asIScriptGeneric*)> invoke;
     };
     std::vector<std::unique_ptr<Operation>> operations;
+    std::map<std::string, bool (*)(World&, Entity)> componentTypes;
+    std::function<bool()> allowMutation;
     asIScriptEngine* engine = nullptr;
     const AssetManager* assets = nullptr;
     static void dispatch(asIScriptGeneric* g) {
@@ -28,18 +30,26 @@ struct ComponentBindings {
         auto operation = std::make_unique<Operation>();
         operation->invoke = std::move(function);
         int id = engine->RegisterObjectMethod(type, declaration.c_str(), asFUNCTION(dispatch), asCALL_GENERIC);
-        checked(id);
+        if (id < 0) {
+            throw std::runtime_error(std::string(type) + "::" + declaration +
+                                     ": registration failed " + std::to_string(id));
+        }
         engine->GetFunctionById(id)->SetUserData(operation.get());
         operations.push_back(std::move(operation));
     }
     template<class F> void global(const std::string& declaration,F function) {
         auto operation=std::make_unique<Operation>(); operation->invoke=std::move(function);
         int id=engine->RegisterGlobalFunction(declaration.c_str(),asFUNCTION(dispatch),asCALL_GENERIC);
-        checked(id); engine->GetFunctionById(id)->SetUserData(operation.get());
+        if (id < 0) {
+            throw std::runtime_error(std::string(engine->GetDefaultNamespace()) + "::" +
+                                     declaration + ": registration failed " + std::to_string(id));
+        }
+        engine->GetFunctionById(id)->SetUserData(operation.get());
         operations.push_back(std::move(operation));
     }
     template<class T> static bool contains(World& w, Entity e) { return w.has<T>(e); }
     template<class T> void type(const char* name) {
+        componentTypes[name] = contains<T>;
         checked(engine->RegisterObjectType(name, 0, asOBJ_REF));
         checked(engine->RegisterObjectBehaviour(name, asBEHAVE_ADDREF, "void f()",
             asFUNCTION(handleAddRef), asCALL_GENERIC));
@@ -61,6 +71,46 @@ struct ComponentBindings {
             *output = found ? new ComponentHandle{1, owner->world, owner->entity, contains<T>} : nullptr;
             g->SetReturnByte(found);
         });
+        method("GameObject",
+               "bool AddComponent(" + std::string(name) + "@ &out component)",
+               [this](asIScriptGeneric* g) {
+                   auto* owner = static_cast<Object*>(g->GetObject());
+                   auto** output = static_cast<ComponentHandle**>(g->GetArgAddress(0));
+                   *output = nullptr;
+                   if (!allowMutation || !allowMutation()) {
+                       return;
+                   }
+                   if (!owner->alive()) {
+                       fail("Destroyed GameObject");
+                       return;
+                   }
+                   if (!owner->world->has<T>(owner->entity)) {
+                       owner->world->add(owner->entity, T{});
+                   }
+                   *output = new ComponentHandle{1, owner->world, owner->entity, contains<T>};
+                   g->SetReturnByte(true);
+               });
+        method("GameObject",
+               "bool RemoveComponent(" + std::string(name) + "@ component)",
+               [this](asIScriptGeneric* g) {
+                   auto* owner = static_cast<Object*>(g->GetObject());
+                   auto* component = static_cast<ComponentHandle*>(g->GetArgObject(0));
+                   if (!allowMutation || !allowMutation()) {
+                       return;
+                   }
+                   if (!owner->alive() || !component || component->world != owner->world ||
+                       component->entity != owner->entity || !component->alive()) {
+                       g->SetReturnByte(false);
+                       return;
+                   }
+                   if constexpr (std::is_same_v<T, AudioSource>) {
+                       if (auto* audio = owner->world->tryGet<AudioSource>(owner->entity)) {
+                           audio->stop();
+                       }
+                   }
+                   owner->world->remove<T>(owner->entity);
+                   g->SetReturnByte(true);
+               });
     }
     static void handleAddRef(asIScriptGeneric* g) { ++static_cast<ComponentHandle*>(g->GetObject())->references; }
     static void handleRelease(asIScriptGeneric* g) {

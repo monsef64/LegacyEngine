@@ -20,6 +20,10 @@
     "title": "Editor workflow"
   },
   {
+    "file": "rendering.md",
+    "title": "Rendering and GPU instancing"
+  },
+  {
     "file": "exporting.md",
     "title": "Standalone game export"
   },
@@ -94,6 +98,10 @@
   {
     "file": "gameplay-scripting.md",
     "title": "Gameplay scripting services"
+  },
+  {
+    "file": "angelscript-parity-additions.md",
+    "title": "Lua parity additions and remaining gaps"
   },
   {
     "file": "game-services.md",

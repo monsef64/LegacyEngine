@@ -1,8 +1,10 @@
 #pragma once
 #include "editor/editor_palette.hpp"
+#include "editor_code_font.hpp"
 #include "editor_font.hpp"
 #include "editor_icons.hpp"
 #include <imgui.h>
+inline ImFont* editorCodeFont = nullptr;
 
 // Apply once after context creation. The SDL/OpenGL backends bake fonts at the
 // current framebuffer density (including when moving between DPI displays).
@@ -24,6 +26,10 @@ inline void applyEditorTheme() {
     icons.GlyphMinAdvanceX = 20;
     io.Fonts->AddFontFromMemoryTTF(
         const_cast<unsigned char*>(editorIconData), sizeof(editorIconData), 18, &icons, iconRanges);
+    ImFontConfig code;
+    code.FontDataOwnedByAtlas = false;
+    editorCodeFont = io.Fonts->AddFontFromMemoryTTF(
+        const_cast<unsigned char*>(editorCodeFontData), sizeof(editorCodeFontData), 17.0f, &code);
     ImGui::StyleColorsDark();
     ImGuiStyle& s = ImGui::GetStyle();
     s.AntiAliasedLines = true;

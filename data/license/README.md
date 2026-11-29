@@ -21,6 +21,8 @@ license remains in the repository/package root `LICENSE`.
 | simdjson | vendored 3.12.3 | simdjson.txt |
 | nlohmann/json | vendored `third_party/json` | nlohmann-json.txt |
 | stb_image | vendored `third_party/stb` | stb.txt |
+| Roboto Mono coding font | vendored `third_party/robotomono`, OFL-1.1 | RobotoMono.txt |
+| ImGuiColorTextEdit | pinned in `third_party/texteditor/UPSTREAM`, MIT | ImGuiColorTextEdit.txt |
 | Roboto font | vendored `third_party/roboto` | Roboto.txt |
 | Font Awesome Free | vendored `third_party/fontawesome` | FontAwesome.txt |
 

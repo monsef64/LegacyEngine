@@ -155,3 +155,458 @@ method("GameObject", "void setLayer(int layer)", [](asIScriptGeneric* g) {
     if (!o->alive()) { fail("Destroyed GameObject"); return; }
     o->world->add(o->entity,ObjectLayer{layer});
 });
+
+// Lua-era convenience methods, operating on the same validated live components.
+command<Transform>("Transform", "Vector3 backward() const", [](Transform& c, asIScriptGeneric* g) {
+    result(g, rotateVector(c.rotation, {0, 0, 1}));
+});
+command<Transform>("Transform", "Vector3 left() const", [](Transform& c, asIScriptGeneric* g) {
+    result(g, rotateVector(c.rotation, {-1, 0, 0}));
+});
+command<Transform>("Transform", "Vector3 down() const", [](Transform& c, asIScriptGeneric* g) {
+    result(g, rotateVector(c.rotation, {0, -1, 0}));
+});
+command<RigidBody>("RigidBody",
+                   "Vector3 getVelocity() const",
+                   [](RigidBody& c, asIScriptGeneric* g) { result(g, c.linearVelocity); });
+command<RigidBody>("RigidBody",
+                   "void setVelocity(const Vector3 &in value)",
+                   [](RigidBody& c, asIScriptGeneric* g) {
+                       auto v = read<Vec3>(g);
+                       if (!inRange(v, -1000000, 1000000)) {
+                           fail("Invalid velocity");
+                           return;
+                       }
+                       c.linearVelocity = v;
+                   });
+command<RigidBody>("RigidBody",
+                   "void addVelocity(const Vector3 &in value)",
+                   [](RigidBody& c, asIScriptGeneric* g) {
+                       auto v = read<Vec3>(g), sum = c.linearVelocity + v;
+                       if (!inRange(v, -1000000, 1000000) || !inRange(sum, -1000000, 1000000)) {
+                           fail("Invalid velocity");
+                           return;
+                       }
+                       c.linearVelocity = sum;
+                   });
+command<CharacterController>("CharacterController",
+                             "void sprint(bool enabled = true)",
+                             [](CharacterController& c, asIScriptGeneric* g) {
+                                 c.sprintRequested = read<bool>(g);
+                             });
+command<AudioListener>("AudioListener", "void pause()", [](AudioListener& c, asIScriptGeneric*) {
+    c.enabled = false;
+});
+command<AudioListener>("AudioListener", "void start()", [](AudioListener& c, asIScriptGeneric*) {
+    c.enabled = true;
+});
+
+command<NavMeshAgent>("NavMeshAgent", "void stop()", [](NavMeshAgent& c, asIScriptGeneric*) {
+    c.stopped = true;
+    c.velocity = {};
+});
+command<NavMeshAgent>("NavMeshAgent", "void start()", [](NavMeshAgent& c, asIScriptGeneric*) {
+    c.stopped = false;
+});
+command<NavMeshAgent>("NavMeshAgent",
+                      "void setSpeed(float speed)",
+                      [](NavMeshAgent& c, asIScriptGeneric* g) {
+                          auto value = read<float>(g);
+                          if (!inRange(value, 0, 100)) {
+                              fail("Invalid navigation speed");
+                              return;
+                          }
+                          c.speed = value;
+                      });
+command<NavMeshAgent>("NavMeshAgent",
+                      "void setHeightOffset(float height)",
+                      [](NavMeshAgent& c, asIScriptGeneric* g) {
+                          auto value = read<float>(g);
+                          if (!inRange(value, -1000, 1000)) {
+                              fail("Invalid navigation height");
+                              return;
+                          }
+                          c.heightOffset = value;
+                      });
+method("NavMeshAgent", "float get_distance() const property", [](asIScriptGeneric* g) {
+    auto* h = static_cast<ComponentHandle*>(g->GetObject());
+    auto* c = h->get<NavMeshAgent>();
+    const auto* t = c ? h->world->tryGet<Transform>(h->entity) : nullptr;
+    const auto delta = c && t && c->destinationSet ? c->destination - t->position : Vec3{};
+    result(g, std::sqrt(dot(delta, delta)));
+});
+
+command<AudioSource>("AudioSource",
+                     "float setVolume(float value)",
+                     [](AudioSource& c, asIScriptGeneric* g) {
+                         auto v = read<float>(g);
+                         if (!std::isfinite(v)) {
+                             fail("Invalid volume");
+                             return;
+                         }
+                         result(g, c.setVolume(v));
+                     });
+command<AudioSource>("AudioSource",
+                     "float setPitch(float value)",
+                     [](AudioSource& c, asIScriptGeneric* g) {
+                         auto v = read<float>(g);
+                         if (!std::isfinite(v)) {
+                             fail("Invalid pitch");
+                             return;
+                         }
+                         result(g, c.setPitch(v));
+                     });
+command<AudioSource>("AudioSource",
+                     "float setPan(float value)",
+                     [](AudioSource& c, asIScriptGeneric* g) {
+                         auto v = read<float>(g);
+                         if (!std::isfinite(v)) {
+                             fail("Invalid pan");
+                             return;
+                         }
+                         result(g, c.setPan(v));
+                     });
+command<AudioSource>("AudioSource",
+                     "float setDistance(float value)",
+                     [](AudioSource& c, asIScriptGeneric* g) {
+                         auto v = read<float>(g);
+                         if (!std::isfinite(v)) {
+                             fail("Invalid distance");
+                             return;
+                         }
+                         result(g, c.setDistance(v));
+                     });
+command<AudioSource>("AudioSource",
+                     "float setSpatialBlend(float value)",
+                     [](AudioSource& c, asIScriptGeneric* g) {
+                         auto v = read<float>(g);
+                         if (!std::isfinite(v)) {
+                             fail("Invalid blend");
+                             return;
+                         }
+                         result(g, c.spatialBlend(v));
+                     });
+command<AudioSource>("AudioSource",
+                     "float spatialBlend(float value)",
+                     [](AudioSource& c, asIScriptGeneric* g) {
+                         auto v = read<float>(g);
+                         if (!std::isfinite(v)) {
+                             fail("Invalid blend");
+                             return;
+                         }
+                         result(g, c.spatialBlend(v));
+                     });
+command<AudioSource>("AudioSource",
+                     "bool setLooping(bool value)",
+                     [](AudioSource& c, asIScriptGeneric* g) {
+                         result(g, c.setLooping(read<bool>(g)));
+                     });
+command<AudioSource>("AudioSource", "void mute()", [](AudioSource& c, asIScriptGeneric*) {
+    c.mute();
+});
+command<AudioSource>("AudioSource", "void unmute()", [](AudioSource& c, asIScriptGeneric*) {
+    c.unmute();
+});
+command<Animation>("Animation", "void reset()", [](Animation& c, asIScriptGeneric*) {
+    if (!c.request(AnimationAction::Reset)) {
+        fail("Animation queue full");
+    }
+});
+command<Animation>(
+    "Animation", "void playClip(const string &in path)", [](Animation& c, asIScriptGeneric* g) {
+        auto path = read<std::string>(g);
+        if (!inRange(path, 0, 0) || std::filesystem::path(path).extension() != ".leanim") {
+            fail("Expected .leanim asset");
+            return;
+        }
+        if (!c.request(AnimationAction::PlayClip, path)) {
+            fail("Animation queue full");
+        }
+    });
+command<FPSCamera>("FPSCamera",
+                   "void setIsFreecam(bool value)",
+                   [](FPSCamera& c, asIScriptGeneric* g) { c.isFreecam = read<bool>(g); });
+command<FPSCamera>("FPSCamera", "bool getIsFreecam() const", [](FPSCamera& c, asIScriptGeneric* g) {
+    result(g, c.isFreecam);
+});
+method("FPSCamera",
+       "void linkToCharacter(CharacterController@ controller, const Vector3 &in offset)",
+       [](asIScriptGeneric* g) {
+           auto* h = static_cast<ComponentHandle*>(g->GetObject());
+           auto* target = static_cast<ComponentHandle*>(g->GetArgObject(0));
+           if (!h->get<FPSCamera>()) {
+               return;
+           }
+           auto offset = read<Vec3>(g, 1);
+           if (!target || !target->alive() || target->world != h->world ||
+               !target->world->has<CharacterController>(target->entity) ||
+               !inRange(offset, -1000000, 1000000)) {
+               fail("Invalid character link");
+               return;
+           }
+           if (!setParent(*h->world, h->entity, target->entity)) {
+               fail("Invalid character parent");
+               return;
+           }
+           auto local = localTransform(*h->world, h->entity);
+           local.position = offset;
+           setLocalTransform(*h->world, h->entity, local);
+       });
+command<RigidBody>("RigidBody", "void stop()", [](RigidBody& c, asIScriptGeneric*) {
+    c.linearVelocity = c.angularVelocity = c.force = c.impulse = {};
+});
+method("RigidBody", "void movePosition(const Vector3 &in position)", [](asIScriptGeneric* g) {
+    auto* h = static_cast<ComponentHandle*>(g->GetObject());
+    if (!h->get<RigidBody>()) {
+        return;
+    }
+    auto v = read<Vec3>(g);
+    auto* t = h->world->tryGet<Transform>(h->entity);
+    if (!t || !inRange(v, -1000000, 1000000)) {
+        fail("Invalid body position");
+        return;
+    }
+    t->position = v;
+});
+method("RigidBody", "void moveRotation(const Vector3 &in degrees)", [](asIScriptGeneric* g) {
+    auto* h = static_cast<ComponentHandle*>(g->GetObject());
+    if (!h->get<RigidBody>()) {
+        return;
+    }
+    auto v = read<Vec3>(g);
+    auto* t = h->world->tryGet<Transform>(h->entity);
+    if (!t || !inRange(v, -1000000, 1000000)) {
+        fail("Invalid body rotation");
+        return;
+    }
+    t->rotation = composeRotation(
+        axisAngle({0, 1, 0}, radians(v.y)),
+        composeRotation(axisAngle({1, 0, 0}, radians(v.x)), axisAngle({0, 0, 1}, radians(v.z))));
+});
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterial(const string &in path)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto path = read<std::string>(g);
+                          if (!inRange(path, 0, 0) ||
+                              (!path.empty() &&
+                               std::filesystem::path(path).extension() != ".mat")) {
+                              fail("Expected .mat asset");
+                              return;
+                          }
+                          c.material = path;
+                          c.materialOverrides = 0;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void resetMaterialOverrides()",
+                      [](MeshRenderer& c, asIScriptGeneric*) { c.materialOverrides = 0; });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialColor(const Vector3 &in color)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          next.color = read<Vec3>(g);
+                          if (!validMaterial(next)) {
+                              fail("Invalid material color");
+                              return;
+                          }
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialColor;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialTexture(const string &in path)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          next.texture = read<std::string>(g);
+                          if (!validMaterial(next)) {
+                              fail("Invalid material texture");
+                              return;
+                          }
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialTexture;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialNormalMap(const string &in path)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          next.normalMap = read<std::string>(g);
+                          if (!validMaterial(next)) {
+                              fail("Invalid material normal map");
+                              return;
+                          }
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialNormal;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialShader(const string &in name)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          auto name = read<std::string>(g);
+                          if (name == "Bumped Diffuse") {
+                              name = "Diffuse Bumped";
+                          }
+                          const char* shaders[]{"Diffuse",
+                                                "Diffuse Bumped",
+                                                "Diffuse Transparent",
+                                                "Diffuse Reflection",
+                                                "Stochastic Texture Sampling"};
+                          int index = 0;
+                          while (index < 5 && name != shaders[index]) {
+                              ++index;
+                          }
+                          if (index == 5) {
+                              fail("Invalid material shader");
+                              return;
+                          }
+                          next.shader = index;
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialShader;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialNormalStrength(float value)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          next.normalStrength = read<float>(g);
+                          if (!validMaterial(next)) {
+                              fail("Invalid normal strength");
+                              return;
+                          }
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialStrength;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialTiling(float x, float y)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          next.tilingX = read<float>(g);
+                          next.tilingY = read<float>(g, 1);
+                          if (!validMaterial(next)) {
+                              fail("Invalid material tiling");
+                              return;
+                          }
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialTiling;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialAlpha(float value)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          next.alpha = read<float>(g);
+                          if (!validMaterial(next)) {
+                              fail("Invalid material alpha");
+                              return;
+                          }
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialAlpha;
+                      });
+command<MeshRenderer>("MeshRenderer",
+                      "void setMaterialSpecular(float value)",
+                      [](MeshRenderer& c, asIScriptGeneric* g) {
+                          auto next = c.materialValues;
+                          next.specular = read<float>(g);
+                          if (!validMaterial(next)) {
+                              fail("Invalid material specular");
+                              return;
+                          }
+                          c.materialValues = next;
+                          c.materialOverrides |= MaterialSpecular;
+                      });
+command<Skybox>("Skybox",
+                "void setType(const string &in type)",
+                [](Skybox& c, asIScriptGeneric* g) {
+                    auto v = read<std::string>(g);
+                    if (v != "HDR" && v != "Cubemap" && v != "Textures") {
+                        fail("Invalid skybox type");
+                        return;
+                    }
+                    c.type = v == "HDR" ? 1 : 0;
+                });
+command<Skybox>("Skybox", "void setHDR(const string &in path)", [](Skybox& c, asIScriptGeneric* g) {
+    auto next = c;
+    next.hdr = read<std::string>(g);
+    next.type = 1;
+    if (!validSkybox(next)) {
+        fail("Invalid HDR path");
+        return;
+    }
+    c = next;
+});
+command<Skybox>("Skybox",
+                "void setCubemap(const string &in path)",
+                [](Skybox& c, asIScriptGeneric* g) {
+                    auto next = c;
+                    next.cubemap = read<std::string>(g);
+                    next.type = 0;
+                    if (!validSkybox(next)) {
+                        fail("Invalid cubemap path");
+                        return;
+                    }
+                    c = next;
+                });
+command<Skybox>("Skybox",
+                "void setFace(const string &in face, const string &in path)",
+                [](Skybox& c, asIScriptGeneric* g) {
+                    auto next = c;
+                    auto face = read<std::string>(g);
+                    auto path = read<std::string>(g, 1);
+                    std::string* selected = face == "right"    ? &next.right
+                                            : face == "left"   ? &next.left
+                                            : face == "top"    ? &next.top
+                                            : face == "bottom" ? &next.bottom
+                                            : face == "front"  ? &next.front
+                                            : face == "back"   ? &next.back
+                                                               : nullptr;
+                    if (!selected) {
+                        fail("Invalid cubemap face");
+                        return;
+                    }
+                    *selected = path;
+                    if (!validSkybox(next)) {
+                        fail("Invalid face path");
+                        return;
+                    }
+                    c = next;
+                });
+command<Skybox>(
+    "Skybox",
+    "void setTextures(const string &in right, const string &in left, const string &in top, const string &in bottom, const string &in front, const string &in back)",
+    [](Skybox& c, asIScriptGeneric* g) {
+        auto next = c;
+        int i = 0;
+        for (auto* path :
+             {&next.right, &next.left, &next.top, &next.bottom, &next.front, &next.back}) {
+            *path = read<std::string>(g, i++);
+        }
+        if (!validSkybox(next)) {
+            fail("Invalid skybox textures");
+            return;
+        }
+        c = next;
+    });
+
+command<Transform>("Transform",
+                   "Quaternion get_rotation() const property",
+                   [](Transform& c, asIScriptGeneric* g) { result(g, c.rotation); });
+command<Transform>("Transform",
+                   "void set_rotation(const Quaternion &in rotation) property",
+                   [](Transform& c, asIScriptGeneric* g) {
+                       auto q = read<Quat>(g);
+                       const float length = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+                       if (!std::isfinite(length) || length < 1e-12f) {
+                           fail("Invalid quaternion");
+                           return;
+                       }
+                       c.rotation = normalize(q);
+                   });
+method("RigidBody", "void moveRotation(const Quaternion &in rotation)", [](asIScriptGeneric* g) {
+    auto* h = static_cast<ComponentHandle*>(g->GetObject());
+    if (!h->get<RigidBody>()) {
+        return;
+    }
+    auto q = read<Quat>(g);
+    auto* t = h->world->tryGet<Transform>(h->entity);
+    const float length = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    if (!t || !std::isfinite(length) || length < 1e-12f) {
+        fail("Invalid body quaternion");
+        return;
+    }
+    t->rotation = normalize(q);
+});
