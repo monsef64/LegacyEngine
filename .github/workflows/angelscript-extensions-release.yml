@@ -1,0 +1,77 @@
+name: Publish AngelScript extension assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing angelscript-extensions-v release tag
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: angelscript-extension-assets-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: startsWith(github.event.release.tag_name || inputs.tag, 'angelscript-extensions-v')
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extensions/legacyengine-angelscript/package-lock.json
+      - name: Validate release version and JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, tomllib
+          version = os.environ['RELEASE_TAG'].removeprefix('angelscript-extensions-v')
+          if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+              raise SystemExit('Invalid extension release version')
+          root = pathlib.Path('extensions')
+          versions = [json.loads((root/'legacyengine-angelscript/package.json').read_text())['version'],
+                      tomllib.loads((root/'zed-legacyengine-angelscript/extension.toml').read_text())['version'],
+                      tomllib.loads((root/'zed-legacyengine-angelscript/Cargo.toml').read_text())['package']['version']]
+          if versions != [version] * 3:
+              raise SystemExit('Release tag does not match extension manifests')
+          PY
+          node --check extensions/legacyengine-angelscript/src/extension.js
+          node --check extensions/zed-legacyengine-angelscript/server/server.cjs
+      - name: Package VS Code extension
+        working-directory: extensions/legacyengine-angelscript
+        run: |
+          npm ci --ignore-scripts
+          npm run package -- --out "$RUNNER_TEMP/legacyengine-angelscript-${RELEASE_TAG#angelscript-extensions-v}.vsix"
+      - name: Package Zed development sources and checksums
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, pathlib, shutil, zipfile
+          version = os.environ['RELEASE_TAG'].removeprefix('angelscript-extensions-v')
+          output = pathlib.Path('release-assets')
+          output.mkdir()
+          name = f'legacyengine-angelscript-{version}.vsix'
+          shutil.copyfile(pathlib.Path(os.environ['RUNNER_TEMP'])/name, output/name)
+          root = pathlib.Path('extensions/zed-legacyengine-angelscript')
+          with zipfile.ZipFile(output/f'legacyengine-zed-angelscript-{version}-source.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file() and not set(path.relative_to(root).parts) & {'target', '.git', 'grammars', 'extension.wasm'}:
+                      archive.write(path, pathlib.Path(root.name)/path.relative_to(root))
+          files = sorted(output.iterdir())
+          (output/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in files))
+          PY
+      - name: Attach extension packages to existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" release-assets/* --clobber
