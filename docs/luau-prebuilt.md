@@ -25,10 +25,13 @@ CMake pins the release package version and per-platform SHA-256 values in
 
 ## ABI compatibility
 
-CMake verifies x86_64, platform/CRT, upstream revision, package version, GCC major
-version, C++17 and the default Luau vector/C-linkage settings. Use the GCC major
-recorded in the package manifest; MSVC, other architectures and arbitrary
-compiler/CRT combinations are not supported by these published packages.
+CMake verifies x86_64, platform/CRT, upstream revision, package version, C++17
+and the default Luau vector/C-linkage settings. Linux accepts the SDK's GCC major
+or newer (the published Linux SDK uses GCC 13, so GCC 16 is allowed). MinGW still
+requires the SDK's exact GCC major and matching CRT. A configure-time compile/link
+probe references the actual compiler and VM archives to detect incompatible
+libstdc++ versions, ABI flags or libraries; it does not execute code or add tests.
+MSVC, other architectures and arbitrary runtime combinations are not supported.
 The Linux binary baseline is Ubuntu 24.04, matching engine CI; it is not a promise
 of compatibility with older glibc distributions. Debug engine builds link the
 Release SDK. Custom ABI-changing compiler flags are not supported.
