@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "scripting/gameplay_services.hpp"
 
 // Each attachment owns an isolated module; no Lua runtime or implicit eval API.
 class AngelRuntime {
@@ -20,10 +21,15 @@ class AngelRuntime {
     };
     // Compile-only: does not initialize globals or execute project source.
     static std::vector<Diagnostic> checkSource(const std::string& source);
+    static std::map<std::string,ScriptField> inspectFields(const std::string& source);
     void start(World& world, const AssetManager& assets);
     void update(float dt);
+    void setServices(ScriptServices services);
+    void postPhysics(const std::vector<ScriptContact>& contacts);
+    void postMouse(Entity hovered, bool pressed, bool released);
     void fixedUpdate(float dt);
     void stop();
+    void setMouseLock(std::function<bool(bool)> callback);
     void setInputQuery(std::function<bool(const std::string&, int)> query);
     void setLogger(std::function<void(const std::string&)> logger);
 

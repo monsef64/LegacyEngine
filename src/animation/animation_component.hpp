@@ -19,7 +19,7 @@ struct AnimationPose {
 };
 struct Animation {
     inline static constexpr const char* eventNames[]{
-        "onFinished", "onRestarted", "onStopped", "onStarted", "onPaused", "onResumed"};
+        "AnimationFinished", "AnimationRestarted", "AnimationStopped", "AnimationStarted", "AnimationPaused", "AnimationResumed"};
     std::string clip;
     bool loop = false, playOnStart = false;
     // Runtime state is intentionally not serialized.

@@ -19,8 +19,9 @@ Expand **Material properties** in MeshRenderer to edit the shared asset:
 
 Inspector edits save to the shared material asset and affect its users. Asset-file
 edits are not scene undo operations. Old projects without material assets retain
-inline color, checkerboard and specular settings. Material setters are not exposed
-to AngelScript.
+inline color, checkerboard and specular settings. The MeshRenderer handle exposes material/model asset paths, color and specular.
+Color/specular writes set per-instance overrides; assigning material clears them.
+Deep material-asset editing is not bound. See [component bindings](components-scripting.md).
 
 Rendering uses full-resolution textures with mipmaps and repeat wrapping (not
 Asset Browser thumbnails); each image is limited to 32 MiB encoded and
@@ -80,6 +81,8 @@ and saved materials keep their behavior; the new shader is a separate opt-in mod
 
 ## AngelScript availability
 
-This page describes native components and editor authoring. These component-specific
-controls are not AngelScript bindings. The complete current script surface is in
-the [API reference](scripting-reference.md); start with [Learn AngelScript](learn-angelscript.md).
+This page describes native editor/component behavior. Typed component handles and
+the supported subset of fields/commands are listed in the
+[component scripting catalog](components-scripting.md). Editor tools, asset arrays
+and runtime internals are not automatically reflected. See also the
+[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).

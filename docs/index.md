@@ -50,7 +50,10 @@ the source tree. Repository-source links point to the revision used for the buil
 - [Learn AngelScript](learn-angelscript.md): language basics and runnable lessons.
 - [VS Code support](vscode.md) and [Zed support](zed.md): completion, snippets and native compiler diagnostics.
 - [AngelScript integration](scripting.md): attach, run, save and export scripts.
-- [AngelScript API reference](scripting-reference.md): exact bound declarations.
+- [AngelScript API reference](scripting-reference.md): base declarations.
+- [Gameplay services](gameplay-scripting.md): callbacks, tasks, physics, prefabs, fields, levels and saves.
+- [Component scripting API](components-scripting.md): all 33 Inspector types and native commands.
+- [CharacterController FPS example](first-person.md): native physics movement and jump.
 - [Named input and native audio](audio-input.md).
 - [Gameplay UI availability](game-ui.md).
 - [Camera recoil](recoil.md) and [Animator controllers](animator.md): native authoring.

@@ -7,8 +7,9 @@ Use Inspector to configure mass, gravity, kinematic state and damping. A zero-ma
 body is stationary. Collider shape and owning Transform determine its geometry;
 concave mesh collision should be used for appropriate static environment geometry.
 
-Native gameplay code can supply forces, impulses and controller commands, but
-RigidBody/component lookup and these commands are not AngelScript bindings yet.
+AngelScript uses `self.GetComponent(@body)` for velocities/settings plus addForce and
+addImpulse. `self.GetComponent(@controller)` supplies native move/jump commands.
+See [component bindings](components-scripting.md) and the [FPS example](first-person.md).
 Direct `self.position`/`self.translate` edits move the Transform; they do not
 constitute a force-based or collision-aware movement controller.
 
@@ -36,8 +37,9 @@ settings serve different native purposes; rendering layers are not custom tags.
 
 The native Raycast component exposes its configuration through Inspector, including
 its direction/range and thickness where applicable. Native collision/query services
-support physics-driven features and debug views. No raycast/shape-query function,
-RayHit type or Collider handle is currently bound to AngelScript.
+support physics-driven features and debug views. No raycast/shape-query function or
+RayHit type is currently bound to AngelScript. Collider handles expose settings,
+not contact-query internals.
 
 ## Debugging
 
@@ -47,7 +49,7 @@ a missing script callback. Validate new settings with Play/Pause/Stop and save/r
 
 ## AngelScript availability
 
-The current bindings are owner handles, transforms, names/activity, Vector3,
-logging and named digital input. See [Learn AngelScript](learn-angelscript.md)
+The current bindings include typed handles for all 33 Inspector components,
+reviewed properties/native commands, owner hierarchy, transforms and named input. See [Learn AngelScript](learn-angelscript.md)
 and the [API reference](scripting-reference.md). Native physics implementation
 capabilities should not be mistaken for additional script declarations.

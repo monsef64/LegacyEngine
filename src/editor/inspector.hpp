@@ -22,6 +22,7 @@
 #include "particles/particle_io.hpp"
 #include "project/layers.hpp"
 #include "scene/scene_camera.hpp"
+#include "scripting/angel_runtime.hpp"
 
 #include <ImGuizmo.h>
 #include <SDL3/SDL_log.h>
@@ -32,6 +33,9 @@
 #include <cstring>
 #include <imgui_internal.h>
 #include <map>
+
+inline std::map<std::string,ScriptField> scriptFieldDeclarations;
+inline std::string scriptFieldPath;
 
 // Keep file I/O and declaration parsing out of the per-frame Inspector path.
 // Cache declarations, never field values: Inspector edits and undo remain authoritative.
@@ -2325,6 +2329,41 @@ inline void drawInspector(World& world,
                     });
                     ImGui::TextDisabled(
                         "Lifecycle: Awake, Start, Update(float), FixedUpdate(float), Destroy");
+                    if (ImGui::Button("Inspect script fields") && assets) {
+                        try {
+                            const auto path=assets->resolve(script->path);
+                            if (std::filesystem::file_size(path)>64*1024) throw std::runtime_error("Script too large");
+                            std::ifstream file(path,std::ios::binary);
+                            if (!file) throw std::runtime_error("Cannot open script");
+                            const std::string source{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};
+                            const auto declarations=AngelRuntime::inspectFields(source);
+                            // Cache declarations, not overrides; selecting an override is explicit.
+                            scriptFieldDeclarations=declarations;
+                            scriptFieldPath=(assets->root/script->path).generic_string();
+                        } catch (const std::exception& e) { SDL_Log("Script fields: %s",inspectorError(e).c_str()); }
+                    }
+                    if (assets && scriptFieldPath==(assets->root/script->path).generic_string()) {
+                        for (const auto& [name,value]:scriptFieldDeclarations) {
+                            if (script->fields.count(name)) continue;
+                            if (ImGui::SmallButton(("Override "+name).c_str())) script->fields[name]=value;
+                        }
+                    }
+                    ImGui::TextDisabled("Overrides apply before Awake; remove to use source defaults.");
+                    for (auto it=script->fields.begin();it!=script->fields.end();) {
+                        ImGui::PushID(it->first.c_str());
+                        std::visit([&](auto& value) {
+                            using T=std::decay_t<decltype(value)>;
+                            if constexpr(std::is_same_v<T,bool>) EditorValues::Checkbox(it->first.c_str(),&value);
+                            else if constexpr(std::is_same_v<T,int>) ImGui::InputInt(it->first.c_str(),&value);
+                            else if constexpr(std::is_same_v<T,float>) EditorValues::DragFloat(it->first.c_str(),&value,.02f);
+                            else if constexpr(std::is_same_v<T,Vec3>) editVector(it->first.c_str(),value);
+                            else { char text[4097]{}; std::snprintf(text,sizeof(text),"%s",value.c_str()); if (EditorValues::InputText(it->first.c_str(),text,sizeof(text))) value=text; }
+                        },it->second);
+                        const bool remove=ImGui::SmallButton("Use source default");
+                        ImGui::PopID();
+                        if (remove) it=script->fields.erase(it); else ++it;
+                    }
+
                     if (ImGui::Button("Remove script")) {
                         world.remove<AngelScript>(selected);
                     }

@@ -51,7 +51,9 @@ void Start()
 A variable outside a function is module-global: it retains its value between
 callbacks. Each object attachment gets its own module, even when sharing the same
 source asset. Variables inside a function are local to that invocation. Globals
-reset when the runtime restarts and do **not** become Inspector fields.
+reset when the runtime restarts. Supported primitive/Vector3 globals can receive
+explicit [Inspector overrides](gameplay-scripting.md#cross-script-calls-and-inspector-fields);
+other globals remain runtime-only.
 
 ## 3. Lifecycle and time
 
@@ -185,9 +187,12 @@ void Update(float dt)
 native object alive. `isAlive()` checks the original entity generation. Invalid
 mutations raise an exception rather than accessing reused scene data.
 
-There is no GameObject factory, find-by-name, arbitrary component lookup or prefab
-spawning binding yet. In this initial integration, the engine supplies only the
-attachment's owner; the handle above is an alias of that owner.
+Declare a typed handle (`CharacterController@ controller;`) then call
+`self.GetComponent(@controller)`. The call returns bool and assigns the handle,
+or null when missing. All 33 Inspector types are covered in the
+[component catalog](components-scripting.md). Components have isValid/getOwner;
+hierarchy methods reach parents and children. There is still no object factory,
+find-by-name or prefab-spawn binding. The handle above aliases the owner.
 
 ## 8. Timers without blocking
 
@@ -260,8 +265,15 @@ bindings are not automatically available merely because a language example uses 
 - Use trusted project scripts. There is no hard per-script heap quota; compilation,
   native operations and teardown are not fully preemptible.
 - No runtime eval, filesystem/process APIs, includes/package loader, Inspector field
-  reflection, UI widgets, or automatic bindings for every native component exist.
+  reflection, UI widgets, or reflection of every internal native member exist.
 
 Next: [attach and export scripts](scripting.md), consult the
 [complete bound API](scripting-reference.md), or open the bundled
 [Spin.as](../data/examples/angelscript/Spin.as) source.
+
+## Physics-based character movement
+
+The earlier translate examples teach Transform values, not character physics.
+For walking/jumping, use the [CharacterController FPS lesson](first-person.md):
+get the component handle, submit local direction with move in FixedUpdate, and
+request jump. The native controller applies velocity and gravity; no dt multiplier.

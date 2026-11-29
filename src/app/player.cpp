@@ -1,4 +1,5 @@
 #include "scripting/angel_runtime.hpp"
+#include "scripting/gameplay_host.hpp"
 // Standalone game player: no editor windows, asset browser, project saving or tools.
 #include "animation/animation_system.hpp"
 #include "animation/bone_attachment_system.hpp"
@@ -98,10 +99,15 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     AudioSystem audio;
     InputState input;
     AngelRuntime scripting;
+    configureScriptServices(scripting, world, assets, physics, levels, meshes, [&] { return package.metadata.value("name", std::string("Game")); });
     scripting.setLogger([](const std::string& text) { SDL_Log("AngelScript: %s", text.c_str()); });
 
     scripting.setInputQuery(
         [&](const std::string& name, int phase) { return input.button(name, phase); });
+    scripting.setMouseLock([&](bool locked) {
+        if (locked && !input.enabled) return false;
+        return input.lockCursor(locked);
+    });
     input.window = window;
     InputSettings bindings;
     bindings.load(assets, input);
@@ -283,6 +289,11 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             BoneAttachments::update(world, assets);
             updateHierarchy(world);
         });
+        dispatchScriptContacts(scripting, physics);
+        float mouseX=0,mouseY=0; SDL_GetMouseState(&mouseX,&mouseY);
+        const float u=input.mouseLocked?.5f:mouseX/std::max(1,logicalW);
+        const float v=input.mouseLocked?.5f:mouseY/std::max(1,logicalH);
+        scripting.postMouse(scriptMousePick(world,physics,u,v,input.enabled && input.mouseEnabled),input.mousePressed[1],input.mouseReleased[1]);
         const auto active = activeCamera(world);
         if (const auto* tps = world.tryGet<TPSCamera>(active);
             tps && tps->enabled && tps->lockMouse && input.enabled && !input.mouseLocked) {

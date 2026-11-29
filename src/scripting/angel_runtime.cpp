@@ -7,7 +7,11 @@
 #include <map>
 #include <new>
 #include <scriptstdstring.h>
+#include <scriptarray.h>
+#include <deque>
 #include <stdexcept>
+#include <type_traits>
+#include "animation/animator_controller.hpp"
 
 namespace {
 void checked(int result) {
@@ -185,19 +189,36 @@ void lineCallback(asIScriptContext* context, void* data) {
         context->Abort();
     }
 }
+struct ScriptRayHit {
+    unsigned references=1;
+    World* world=nullptr;
+    RayHit hit;
+    static void addRef(asIScriptGeneric* g) { ++static_cast<ScriptRayHit*>(g->GetObject())->references; }
+    static void release(asIScriptGeneric* g) { auto* h=static_cast<ScriptRayHit*>(g->GetObject()); if (!--h->references) delete h; }
+};
+#include "component_bindings.inc"
 } // namespace
 
 struct AngelRuntime::Impl {
     asIScriptEngine* engine = nullptr;
+    ComponentBindings components;
+    ScriptServices services;
+    std::vector<Entity> pendingDestroy;
+    bool stopping=false;
+    unsigned sceneCommands=0;
     World* world = nullptr;
     const AssetManager* assets = nullptr;
     std::function<void(const std::string&)> logger;
     std::function<bool(const std::string&, int)> inputQuery;
+    std::function<bool(bool)> mouseLock;
     struct Entry {
         Entity entity;
         std::string path, moduleName;
         asIScriptModule* module = nullptr;
-        bool failed = false, started = false;
+        bool failed = false, started = false, destroying = false;
+        std::array<unsigned,5> audioEvents{};
+        std::array<unsigned,6> animationEvents{};
+        std::uint64_t animationInstance=0, audioInstance=0;
     };
     std::map<std::uint64_t, Entry> entries;
     unsigned moduleId = 0, frameMessages = 0;
@@ -226,6 +247,11 @@ struct AngelRuntime::Impl {
                                                            : 1;
         g->SetReturnByte(name.size() <= 128 && self->inputQuery && self->inputQuery(name, phase));
     }
+    static void lockMouse(asIScriptGeneric* g) {
+        auto* runtime = static_cast<Impl*>(g->GetEngine()->GetUserData());
+        g->SetReturnByte(runtime->mouseLock && runtime->mouseLock(g->GetArgByte(0) != 0));
+    }
+#include "gameplay_bindings.inc"
     Impl() {
         engine = asCreateScriptEngine();
         if (!engine) {
@@ -237,6 +263,7 @@ struct AngelRuntime::Impl {
             checked(engine->SetEngineProperty(asEP_INIT_GLOBAL_VARS_AFTER_BUILD, false));
             checked(engine->SetEngineProperty(asEP_MAX_CALL_STACK_SIZE, 128));
             RegisterStdString(engine);
+            RegisterScriptArray(engine,true);
             checked(engine->SetDefaultNamespace("Input"));
             for (const char* declaration : {"bool isButtonDown(const string &in)",
                                             "bool isButtonPressed(const string &in)",
@@ -244,6 +271,7 @@ struct AngelRuntime::Impl {
                 checked(
                     engine->RegisterGlobalFunction(declaration, asFUNCTION(input), asCALL_GENERIC));
             }
+            checked(engine->RegisterGlobalFunction("bool setMouseLocked(bool locked)", asFUNCTION(lockMouse), asCALL_GENERIC));
             checked(engine->SetDefaultNamespace(""));
 
             checked(engine->RegisterGlobalFunction(
@@ -294,6 +322,8 @@ struct AngelRuntime::Impl {
             method("GameObject", "string getName() const", asFUNCTION(getName));
             method("GameObject", "void setName(const string &in)", asFUNCTION(setName));
             method("GameObject", "void setActive(bool)", asFUNCTION(setActive));
+            components.bind(engine);
+            bindGameplay();
         } catch (...) {
             engine->ShutDownAndRelease();
             engine = nullptr;
@@ -305,7 +335,8 @@ struct AngelRuntime::Impl {
             engine->ShutDownAndRelease();
         }
     }
-    bool execute(Entry& entry, asIScriptFunction* function, float dt = 0) {
+    unsigned callDepth=0, callbackCount=0;
+    bool execute(Entry& entry, asIScriptFunction* function, float dt = 0, Entity other = {}) {
         if (!function || entry.failed) {
             return !entry.failed;
         }
@@ -315,17 +346,36 @@ struct AngelRuntime::Impl {
             log(entry.path + ": cannot create execution context");
             return false;
         }
+        int result = context->Prepare(function);
+        Object* argument=nullptr;
+        if (result >= 0 && function->GetParamCount()) {
+            int type=0; function->GetParam(0,&type);
+            if (type==asTYPEID_FLOAT) result=context->SetArgFloat(0,dt);
+            else {
+                argument=new Object{1,world,other};
+                result=context->SetArgObject(0,argument);
+            }
+        }
+        if (result < 0) { context->Release(); if (argument && !--argument->references) delete argument; entry.failed=true; return false; }
+        const bool success=runContext(entry,context);
+        if (argument && !--argument->references) delete argument;
+        return success;
+    }
+    bool runContext(Entry& entry,asIScriptContext* context) {
+        if (++callbackCount>512) { context->Release(); if (callbackCount==513) log("Script callback limit reached (512 per tick)"); return false; }
+        if (++callDepth>8) { --callDepth; context->Release(); entry.failed=true; log("Cross-script call depth exceeded (8)"); return false; }
+        context->SetUserData(&entry);
         Budget budget{0, std::chrono::steady_clock::now() + std::chrono::milliseconds(10)};
         context->SetLineCallback(asFUNCTION(lineCallback), &budget, asCALL_CDECL);
-        int result = context->Prepare(function);
-        if (result >= 0 && function->GetParamCount()) {
-            result = context->SetArgFloat(0, dt);
+        int result=context->Execute();
+        --callDepth;
+        if (result==asEXECUTION_SUSPENDED && waits.count(context) && suspended.size()<128) {
+            suspended.push_back({entry.entity,waits[context],context,updateSequence+1}); waits.erase(context); return true;
         }
-        if (result >= 0) {
-            result = context->Execute();
-        }
+        waits.erase(context);
         if (result != asEXECUTION_FINISHED) {
             entry.failed = true;
+            resetController(entry.entity);
             const char* error =
                 result == asEXECUTION_EXCEPTION ? context->GetExceptionString() : nullptr;
             const int line = result == asEXECUTION_EXCEPTION ? context->GetExceptionLineNumber()
@@ -341,9 +391,20 @@ struct AngelRuntime::Impl {
             execute(e, e.module->GetFunctionByDecl(declaration), dt);
         }
     }
+    void resetController(Entity entity) {
+        if (world && world->alive(entity)) {
+            if (auto* c = world->tryGet<CharacterController>(entity)) {
+                c->movement = {}; c->sprintRequested = c->jumpRequested = false;
+            }
+        }
+    }
     void discard(Entry& e) {
+        resetController(e.entity);
+        e.destroying=true;
+        cancelTasks(e.entity);
         if (e.module) {
             call(e, "void Destroy()");
+            resetController(e.entity);
             engine->DiscardModule(e.moduleName.c_str());
             e.module = nullptr;
         }
@@ -356,6 +417,13 @@ struct AngelRuntime::Impl {
                 name == "onDestroy" || name == "onAwake") {
                 throw std::runtime_error("Rename built-in callback " + name + " to " +
                                          name.substr(2));
+            }
+            const bool contact=name=="CollisionEnter" || name=="CollisionStay" || name=="CollisionExit" || name=="TriggerEnter" || name=="TriggerStay" || name=="TriggerExit";
+            const bool notification=name=="MouseEnter" || name=="MouseExit" || name=="MouseOver" || name=="MouseDown" || name=="MouseUp" || name=="AudioStarted" || name=="AudioFinished" || name=="AudioPaused" || name=="AudioResumed" || name=="AudioStopped" || name=="AnimationFinished" || name=="AnimationRestarted" || name=="AnimationStopped" || name=="AnimationStarted" || name=="AnimationPaused" || name=="AnimationResumed";
+            if (contact || notification) {
+                bool ok=f->GetReturnTypeId()==asTYPEID_VOID && f->GetParamCount()==(contact?1u:0u);
+                if (ok && contact) { int type=0; asDWORD flags=0; f->GetParam(0,&type,&flags); ok=type==module->GetEngine()->GetTypeIdByDecl("GameObject@") && flags==asTM_NONE; }
+                if (!ok) throw std::runtime_error("Invalid gameplay callback signature: "+name);
             }
             if (name == "Awake" || name == "Start" || name == "Destroy" || name == "Update" ||
                 name == "FixedUpdate") {
@@ -415,6 +483,27 @@ struct AngelRuntime::Impl {
             int index = entry.module->GetGlobalVarIndexByName("self");
             *static_cast<Object**>(entry.module->GetAddressOfGlobalVar(index)) =
                 new Object{1, world, entry.entity};
+            if (const auto* attachment=world->tryGet<AngelScript>(entry.entity)) {
+                for (const auto& [name,field]:attachment->fields) {
+                    int index=entry.module->GetGlobalVarIndexByName(name.c_str());
+                    if (index<0 || name=="self") continue;
+                    int type=0; bool constant=false; entry.module->GetGlobalVar(index,nullptr,nullptr,&type,&constant);
+                    if (constant) continue;
+                    std::visit([&](const auto& value) {
+                        using T=std::decay_t<decltype(value)>;
+                        int expected=0;
+                        if constexpr(std::is_same_v<T,bool>) expected=asTYPEID_BOOL;
+                        else if constexpr(std::is_same_v<T,int>) expected=asTYPEID_INT32;
+                        else if constexpr(std::is_same_v<T,float>) expected=asTYPEID_FLOAT;
+                        else if constexpr(std::is_same_v<T,std::string>) expected=engine->GetTypeIdByDecl("string");
+                        else expected=engine->GetTypeIdByDecl("Vector3");
+                        if (type==expected) *static_cast<T*>(entry.module->GetAddressOfGlobalVar(index))=value;
+                        else log(entry.path+": ignored type-changed field "+name);
+                    },field);
+                }
+            }
+            if (auto* a=world->tryGet<AudioSource>(entry.entity)) { entry.audioEvents=a->eventSequence; entry.audioInstance=a->eventInstance; }
+            if (auto* a=world->tryGet<Animation>(entry.entity)) { entry.animationEvents=a->eventSequence; entry.animationInstance=a->eventInstance; }
             validateCallbacks(entry.module);
             call(entry, "void Awake()");
         } catch (const std::exception& e) {
@@ -437,30 +526,34 @@ struct AngelRuntime::Impl {
                 ++i;
             }
         }
-        world->each<AngelScript>([&](Entity e, const AngelScript& script) {
+        std::vector<std::pair<Entity,AngelScript>> candidates;
+        world->each<AngelScript>([&](Entity e,const AngelScript& script) { candidates.emplace_back(e,script); });
+        for (const auto& candidate:candidates) {
+            const auto e=candidate.first; const auto& script=candidate.second;
+            if (!world->alive(e) || scheduled(e)) continue;
             if (!script.enabled || script.path.empty() || !isActive(*world, e)) {
-                return;
+                continue;
             }
             const auto key = (std::uint64_t(e.generation) << 32) | e.index;
             if (entries.count(key)) {
-                return;
+                continue;
             }
             if (entries.size() >= 256) {
                 if (!limitReported) {
                     log("AngelScript attachment limit reached (256)");
                     limitReported = true;
                 }
-                return;
+                continue;
             }
             auto [it, inserted] = entries.emplace(key, Entry{e, script.path, {}});
             if (inserted) {
                 load(it->second);
             }
-        });
+        }
         // All newly loaded active modules awaken before any of them starts.
         for (auto& [key, entry] : entries) {
             if (!entry.failed && !entry.started && world->alive(entry.entity) &&
-                isActive(*world, entry.entity)) {
+                isActive(*world, entry.entity) && !scheduled(entry.entity)) {
                 entry.started = true;
                 call(entry, "void Start()");
             }
@@ -468,12 +561,17 @@ struct AngelRuntime::Impl {
     }
     void tick(const char* declaration, float dt) {
         frameMessages = 0;
+        sceneCommands = 0;
+        callbackCount = 0;
         sync();
+        playbackEvents();
+        if (std::string_view(declaration)=="void Update(float)") advanceTasks(dt);
         for (auto& [key, e] : entries) {
-            if (e.started && world->alive(e.entity) && isActive(*world, e.entity)) {
+            if (e.started && world->alive(e.entity) && isActive(*world, e.entity) && !scheduled(e.entity)) {
                 call(e, declaration, dt);
             }
         }
+        flushDestroy();
     }
 };
 AngelRuntime::AngelRuntime() : impl_(std::make_unique<Impl>()) {}
@@ -485,14 +583,23 @@ void AngelRuntime::setLogger(std::function<void(const std::string&)> logger) {
 }
 void AngelRuntime::start(World& world, const AssetManager& assets) {
     stop();
+    impl_->stopping=false;
     impl_->world = &world;
     impl_->assets = &assets;
+    impl_->components.assets = &assets;
     impl_->frameMessages = 0;
     impl_->limitReported = false;
     impl_->sync();
 }
 void AngelRuntime::update(float dt) {
     if (impl_->world) {
+        ++impl_->updateSequence;
+        for (auto it=impl_->timers.begin();it!=impl_->timers.end();) {
+            it->second-=std::clamp(dt,0.0f,0.25f);
+            if (!impl_->world->alive(it->first)) it=impl_->timers.erase(it);
+            else if (it->second<=0) { impl_->pendingDestroy.push_back(it->first); it=impl_->timers.erase(it); }
+            else ++it;
+        }
         impl_->tick("void Update(float)", dt);
     }
 }
@@ -502,12 +609,19 @@ void AngelRuntime::fixedUpdate(float dt) {
     }
 }
 void AngelRuntime::stop() {
+    impl_->stopping=true;
+    impl_->pendingDestroy.clear();
+    impl_->timers.clear();
+    impl_->eventQueue.clear();
+    impl_->mouseHovered={};
     for (auto& [key, e] : impl_->entries) {
         impl_->discard(e);
     }
     impl_->entries.clear();
     impl_->world = nullptr;
     impl_->assets = nullptr;
+    impl_->components.assets = nullptr;
+    if (impl_->mouseLock) impl_->mouseLock(false);
     impl_->engine->GarbageCollect(asGC_FULL_CYCLE);
 }
 
@@ -541,4 +655,41 @@ std::vector<AngelRuntime::Diagnostic> AngelRuntime::checkSource(const std::strin
         diagnostics.push_back({1, 1, 0, error.what()});
     }
     return diagnostics;
+}
+
+void AngelRuntime::setMouseLock(std::function<bool(bool)> callback) {
+    impl_->mouseLock = std::move(callback);
+}
+
+void AngelRuntime::setServices(ScriptServices services) { impl_->services=std::move(services); }
+void AngelRuntime::postPhysics(const std::vector<ScriptContact>& contacts) {
+    if (!impl_->world) return;
+    impl_->contacts(contacts);
+}
+
+std::map<std::string,ScriptField> AngelRuntime::inspectFields(const std::string& source) {
+    std::map<std::string,ScriptField> fields;
+    if (source.size()>64*1024) return fields;
+    try {
+        Impl compiler;
+        auto* module=compiler.engine->GetModule("fields",asGM_ALWAYS_CREATE);
+        checked(module->AddScriptSection("engine self","GameObject@ self;"));
+        checked(module->AddScriptSection("fields",source.data(),source.size()));
+        if (module->Build()<0) return fields;
+        for (asUINT i=0;i<module->GetGlobalVarCount() && fields.size()<128;++i) {
+            const char* name=nullptr; const char* space=nullptr; int type=0; bool constant=false;
+            module->GetGlobalVar(i,&name,&space,&type,&constant);
+            if (constant || !name || std::string_view(name)=="self" || (space && *space)) continue;
+            if (type==asTYPEID_BOOL) fields[name]=false;
+            else if (type==asTYPEID_INT32) fields[name]=0;
+            else if (type==asTYPEID_FLOAT) fields[name]=0.0f;
+            else if (type==compiler.engine->GetTypeIdByDecl("string")) fields[name]=std::string{};
+            else if (type==compiler.engine->GetTypeIdByDecl("Vector3")) fields[name]=Vec3{};
+        }
+    } catch (...) { fields.clear(); }
+    return fields;
+}
+
+void AngelRuntime::postMouse(Entity hovered,bool pressed,bool released) {
+    if (impl_->world) impl_->mouse(hovered,pressed,released);
 }

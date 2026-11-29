@@ -9,6 +9,8 @@
 #include "animation/bone_attachment.hpp"
 #include "audio/audio_source.hpp"
 #include "core/ecs.hpp"
+#include <map>
+#include <variant>
 #include "core/math.hpp"
 #include "effects/camera_effects.hpp"
 #include "effects/decal.hpp"
@@ -102,10 +104,13 @@ struct RigidBody {
     Vec3 force, impulse;
 };
 
+using ScriptField = std::variant<bool,int,float,std::string,Vec3>;
+
 // AngelScript source asset. Runtime VM state is never serialized.
 struct AngelScript {
     std::string path;
     bool enabled = true;
+    std::map<std::string,ScriptField> fields;
 };
 
 struct EditorComponentPayload {

@@ -6,6 +6,7 @@
 #include "engine_version.hpp"
 #include "platform/application_lifecycle.hpp"
 #include "scripting/angel_runtime.hpp"
+#include "scripting/gameplay_host.hpp"
 #include <cctype>
 #include <imgui_internal.h>
 // LegacyEngine - Scene editing and runtime orchestration.
@@ -316,12 +317,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     bool projectDirty = true;
     InputState input;
     AngelRuntime scripting;
+    configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] { return browser.assets.root.parent_path().filename().string(); });
     scripting.setLogger([&](const std::string& text) {
         diagnostics.message(text);
         SDL_Log("AngelScript: %s", text.c_str());
     });
     scripting.setInputQuery(
         [&](const std::string& name, int phase) { return input.button(name, phase); });
+    scripting.setMouseLock([&](bool locked) {
+        if (locked && !input.enabled) return false;
+        return input.lockCursor(locked);
+    });
     input.window = window;
     InputSettings inputSettings;
     EngineLog::Errors terminalErrors;
@@ -2755,6 +2761,18 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             BoneAttachments::update(world, browser.assets);
             updateHierarchy(world);
         });
+        if (playMode.playing()) {
+            dispatchScriptContacts(scripting, physics);
+            float u=-1,v=-1;
+            if (input.mouseLocked) u=v=.5f;
+            else if (gameWindow) {
+                int w=0,h=0; float x=0,y=0; SDL_GetWindowSize(gameWindow,&w,&h); SDL_GetMouseState(&x,&y);
+                u=x/std::max(1,w); v=y/std::max(1,h);
+            } else if (gameImageSize.x>0 && gameImageSize.y>0) {
+                auto position=ImGui::GetMousePos(); u=(position.x-gameImageOrigin.x)/gameImageSize.x; v=(position.y-gameImageOrigin.y)/gameImageSize.y;
+            }
+            scripting.postMouse(scriptMousePick(world,physics,u,v,gameVisible && input.enabled && input.mouseEnabled),input.mousePressed[1],input.mouseReleased[1]);
+        }
 
         profiler.checkpoint(ProfilePart::Physics);
         updateHierarchy(world);

@@ -14,8 +14,10 @@ does not access GameObjects. WAV/MP3 decoding and device playback use miniaudio.
 OGG and automatic Doppler/occlusion are not supported. Clips are limited to 32 MiB
 encoded / 128 MiB decoded, with a 256 MiB cache and 128 voices.
 
-AudioSource commands, playback callbacks and event waits are **not** AngelScript
-bindings yet. Use Inspector/native authoring rather than undocumented script calls.
+Use `self.GetComponent(@audio)` for clip/settings and native play/stop/pause/resume,
+fade and one-shot commands. Add the component in Inspector first. Playback callbacks
+and suspendable tasks are documented in [gameplay services](gameplay-scripting.md);
+see also the [component catalog](components-scripting.md).
 
 ## Named input actions
 
@@ -43,9 +45,11 @@ requires an owner with a Transform and performs direct transform movement.
 
 ## Script API scope
 
-The three named-action functions above are the current Input namespace. Raw key,
-mouse-axis, cursor-lock and gamepad-axis functions are not exposed to AngelScript.
-Targeted mouse callbacks, audio callbacks and suspendable waits are not available.
+The three named-action functions above read digital actions. `Input::setMouseLocked(bool)`
+requests native cursor capture/release and returns success; capture requires focused
+gameplay input. Raw key/mouse-axis and gamepad-axis functions are not exposed.
+[Gameplay services](gameplay-scripting.md) provide targeted collider mouse callbacks,
+audio callbacks and suspendable waits.
 The built-in FPS/TPS camera components retain their own native input behavior.
 
 See [Learn AngelScript](learn-angelscript.md), [integration](scripting.md), and the

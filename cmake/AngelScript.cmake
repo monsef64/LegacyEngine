@@ -10,10 +10,12 @@ FetchContent_MakeAvailable(angelscript)
 target_compile_definitions(angelscript PUBLIC AS_MAX_PORTABILITY)
 add_library(legacy_scripting STATIC
   src/scripting/angel_runtime.cpp
-  ${angelscript_SOURCE_DIR}/sdk/add_on/scriptstdstring/scriptstdstring.cpp)
+  ${angelscript_SOURCE_DIR}/sdk/add_on/scriptstdstring/scriptstdstring.cpp
+  ${angelscript_SOURCE_DIR}/sdk/add_on/scriptarray/scriptarray.cpp)
 target_include_directories(legacy_scripting PUBLIC src PRIVATE
-  ${angelscript_SOURCE_DIR}/sdk/add_on/scriptstdstring)
-target_link_libraries(legacy_scripting PUBLIC angelscript)
+  ${angelscript_SOURCE_DIR}/sdk/add_on/scriptstdstring
+  ${angelscript_SOURCE_DIR}/sdk/add_on/scriptarray)
+target_link_libraries(legacy_scripting PUBLIC angelscript legacy_json)
 
 # Compile-only editor diagnostics using exactly the runtime's native bindings.
 add_executable(LegacyScriptCheck src/scripting/angel_check.cpp)
