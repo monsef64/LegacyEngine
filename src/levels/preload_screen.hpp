@@ -5,6 +5,46 @@
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
+#include <memory>
+
+// Capture the completed editor back buffer before swap. Reading GL_FRONT later
+// is unreliable on composited desktops and can return a black editor image.
+// Capture only when Play is requested, not on every editor frame.
+class PreloadBackdrop {
+    GLuint texture_ = 0;
+
+  public:
+    PreloadBackdrop() = default;
+    PreloadBackdrop(const PreloadBackdrop&) = delete;
+    PreloadBackdrop& operator=(const PreloadBackdrop&) = delete;
+    ~PreloadBackdrop() {
+        glDeleteTextures(1, &texture_);
+    }
+    GLuint texture() const {
+        return texture_;
+    }
+    void capture(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        GLint readFramebuffer, readBuffer, texture;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+        glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glReadBuffer(GL_BACK);
+        if (!texture_) {
+            glGenTextures(1, &texture_);
+        }
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, width, height, 0);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
+        glReadBuffer(readBuffer);
+    }
+};
 
 // Isolated UI context: editor Play can preload in the middle of its own ImGui
 // frame. Preserve the presented editor image and only add text over Game.
@@ -19,7 +59,11 @@ class PreloadText {
     ImVec2 low_, high_;
 
   public:
-    PreloadText(SDL_Window* window, std::optional<SDL_FRect> area) : window_(window) {
+    PreloadText(SDL_Window* window, std::optional<SDL_FRect> area, GLuint editorSnapshot)
+        : window_(window), snapshot_(editorSnapshot) {
+        if (area && !snapshot_) {
+            throw std::runtime_error("Game view must be presented before preloading");
+        }
         if (!SDL_GL_MakeCurrent(window_, glContext_)) {
             throw std::runtime_error(SDL_GetError());
         }
@@ -33,15 +77,6 @@ class PreloadText {
         high_ = {low_.x + rect.w * width_ / std::max(1, lw),
                  low_.y + rect.h * height_ / std::max(1, lh)};
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        if (area) {
-            glGenTextures(1, &snapshot_);
-            glBindTexture(GL_TEXTURE_2D, snapshot_);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glReadBuffer(GL_FRONT);
-            glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, width_, height_, 0);
-            glReadBuffer(GL_BACK);
-        }
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
         ImGui::GetIO().IniFilename = nullptr;
@@ -53,7 +88,6 @@ class PreloadText {
         ImGui::SetCurrentContext(context_);
         ImGui_ImplOpenGL3_Shutdown();
         ImGui::DestroyContext(context_);
-        glDeleteTextures(1, &snapshot_);
         ImGui::SetCurrentContext(previous_);
         if (previousWindow_) {
             SDL_GL_MakeCurrent(previousWindow_, glContext_);
@@ -75,6 +109,8 @@ class PreloadText {
             draw->AddRectFilled({0, 0}, io.DisplaySize, IM_COL32(0, 0, 0, 255));
         }
         draw->PushClipRect(low_, high_, true);
+        // Loading owns the Game image only; the captured editor stays visible.
+        draw->AddRectFilled(low_, high_, IM_COL32(0, 0, 0, 255));
         const auto size = ImGui::CalcTextSize("Loading..");
         const ImVec2 pos{(low_.x + high_.x - size.x) * .5f, (low_.y + high_.y - size.y) * .5f};
         draw->AddText({pos.x + 1, pos.y + 1}, IM_COL32(0, 0, 0, 255), "Loading..");
@@ -96,7 +132,9 @@ inline LevelSystem::Transition preloadBeforePlay(const AssetManager& assets,
                                                  std::string scene,
                                                  Renderer& renderer,
                                                  SDL_Window* window,
-                                                 std::optional<SDL_FRect> gameArea = std::nullopt) {
+                                                 std::optional<SDL_FRect> gameArea = std::nullopt,
+                                                 GLuint editorSnapshot = 0,
+                                                 bool showLoading = true) {
     SDL_Log("Play preload: preparing scene assets");
     auto job = WorkerPool::shared().submit([assets, meshes, scene = std::move(scene)]() mutable {
         return LevelSystem::prepare(assets, meshes, "", std::move(scene));
@@ -106,7 +144,12 @@ inline LevelSystem::Transition preloadBeforePlay(const AssetManager& assets,
     }
     std::optional<LevelSystem::Transition> prepared;
     SDL_Log("Play preload: initializing loading overlay");
-    PreloadText text(window, gameArea);
+    // Project opens retain the launcher/previous editor until atomic publication.
+    // They must not present a loading frame or disturb the current ImGui context.
+    std::unique_ptr<PreloadText> text;
+    if (showLoading) {
+        text = std::make_unique<PreloadText>(window, gameArea, editorSnapshot);
+    }
     const auto started = SDL_GetTicks();
     for (;;) {
         SDL_Event event;
@@ -129,7 +172,9 @@ inline LevelSystem::Transition preloadBeforePlay(const AssetManager& assets,
             throw std::runtime_error(
                 "Asset preloading timed out (resource/cache budget may be exceeded)");
         }
-        text.draw();
+        if (text) {
+            text->draw();
+        }
         SDL_Delay(1);
     }
 }

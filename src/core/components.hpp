@@ -9,8 +9,6 @@
 #include "animation/bone_attachment.hpp"
 #include "audio/audio_source.hpp"
 #include "core/ecs.hpp"
-#include <map>
-#include <variant>
 #include "core/math.hpp"
 #include "effects/camera_effects.hpp"
 #include "effects/decal.hpp"
@@ -30,8 +28,10 @@
 #include "rendering/skybox.hpp"
 #include "terrain/terrain.hpp"
 #include <functional>
+#include <map>
 #include <string>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 // Human-readable label used by the level object list.
@@ -110,11 +110,11 @@ struct ScriptReference {
 };
 using ScriptField = std::variant<bool, int, float, std::string, Vec3, ScriptReference>;
 
-// AngelScript source asset. Runtime VM state is never serialized.
-struct AngelScript {
+// Luau source asset. Runtime VM state is never serialized.
+struct LuauScript {
     std::string path;
     bool enabled = true;
-    std::map<std::string,ScriptField> fields;
+    std::map<std::string, ScriptField> fields;
 };
 
 struct EditorComponentPayload {

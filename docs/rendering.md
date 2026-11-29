@@ -3,10 +3,10 @@
 ## Automatic GPU instancing
 
 **GPU instancing is enabled by default**, in both editor views and the standalone
-player. Toggle it in **Project → Rendering → GPU instancing**. The setting is
+player. Toggle it in **Project → Engine Settings → GPU instancing**. The setting is
 saved with the project, included in exports and participates in editor undo/redo.
 Old Rendering.json versions without this option default to enabled; new settings
-use version 5. It does not change, merge or rewrite scene geometry.
+use version 6. It does not change, merge or rewrite scene geometry.
 
 The opaque mesh pass groups compatible visible draws by:
 
@@ -36,10 +36,23 @@ z-fighting. Distinct colors/material overrides remain separate batches.
   keep their separate native passes. This change does not claim to instance every
   pass or automatically share animated poses.
 
-The Rendering window reports objects and instanced draw calls for the **last mesh
+The Engine Settings window reports objects and instanced draw calls for the **last mesh
 view**, not an aggregate across all editor cameras or a GPU timing measurement.
 The default can reduce submissions for repeated compatible meshes, but it is not
 a promised FPS increase; benchmark your scene and target driver.
+
+## Backface culling
+
+**Backface culling is enabled by default**. Toggle it beside GPU instancing in
+**Project → Engine Settings**. Both settings save to `Settings/Rendering.json`,
+participate in undo/redo and apply to editor/game views and exported players.
+Versions 1–5 default backface culling to enabled; version 6 stores the option.
+
+When enabled, ordinary mesh/terrain draws reject back-facing triangles. Disabling
+it draws both sides; it does not create missing geometry, repair normals or change
+materials. Dedicated two-sided effects retain their own rendering policy. Skybox
+rendering restores the incoming culling state instead of forcing culling back on.
+This is independent of frustum culling, occlusion culling and GPU instancing.
 
 ## Verification
 

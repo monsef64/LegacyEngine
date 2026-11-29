@@ -1,9 +1,9 @@
-# Scripting compatibility verification
+# Manual scripting scope verification
 
-Use the [AngelScript runtime checklist](angelscript.md) and
-[current API reference](../scripting-reference.md). The previous task/wait and
-source-editor runtime is not supported. Use an elapsed-time variable in Update
-for a non-blocking timer, as shown in [Learn AngelScript](../learn-angelscript.md).
+The engine embeds native Luau for gameplay and provides an integrated authoring
+editor. See the [workflow](../scripting.md) and [runtime checklist](luau.md).
 
-Back up older projects before resaving. Unsupported script component data is
-not converted into AngelScript. No automatic tests are compiled by the project.
+Confirm gameplay UI, runtime source evaluation and pre-quit interception remain
+absent. The Console displays diagnostics only. Opening/editing source belongs to
+the editor, not the exported gameplay API. Do not restore removed gameplay APIs
+while adding script-editor functionality.

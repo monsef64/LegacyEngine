@@ -54,13 +54,13 @@ Transitions contain:
   `==`/`!=`; Int and Float also support `<`, `>`, `<=`, `>=`. Prefer inequalities for
   Float thresholds rather than relying on exact floating-point equality.
 
-## AngelScript availability
+## Luau availability
 
 This page describes native editor/component behavior. Typed component handles and
 the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).
 
 ## Assets, persistence and compatibility
 

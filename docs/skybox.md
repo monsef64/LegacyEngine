@@ -19,9 +19,9 @@ not a runtime reflection-probe system or full image-based lighting implementatio
 
 ## Smooth scripted crossfades
 
-Skybox transition commands are not exposed to AngelScript yet. This heading is
-retained for existing documentation links, not as a callable API promise. Configure
-and preview skyboxes through the editor; do not call undocumented fade functions.
+`fadeSkybox(destination, speed)` or `fadeSkybox(source, destination, speed)`
+starts a smooth transition. `sky:fadeTo(destination, speed)` is the instance form.
+Use the [reference](scripting-reference.md) for texture/HDR assignment methods.
 
 See [lighting](lighting.md), [asset workflows](editor.md), and the
-[complete AngelScript bindings](scripting-reference.md).
+[complete Luau bindings](scripting-reference.md).

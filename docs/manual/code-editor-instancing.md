@@ -9,7 +9,7 @@ compile/authoring checks performed here from required desktop/GPU verification.
 - Built/linked the scripting runtime/checker with the worker-thread diagnostic helper.
 - Compiled the new vendored text editor with the pinned ImGui headers and C++17.
 - Native display-free ImGui walkthrough loaded the real embedded Roboto Mono font,
-  built a 512×128 atlas, rendered AngelScript text and produced two draw lists.
+  built a 512×128 atlas, rendered script text (historical authoring probe; rerun for Luau) and produced two draw lists.
 - A second native walkthrough opened the bundled FPS script through ScriptEditor,
   rendered 30 frames and joined its asynchronous checker before runtime shutdown;
   no buffer changes occurred (dirty=0).
@@ -26,7 +26,7 @@ OpenGL shader compilation, screenshots, GPU performance measurements or Windows 
 - With clean preferences, Integrated Editor must be selected. Old settings without
   a fifth line must keep grid/picker/theme/autosave values and default Integrated.
 - Change each editor choice, restart and verify persistence. Undo/redo the setting.
-- Double-click and context-edit `.as` files, including names with spaces, quotes and
+- Double-click and context-edit `.luau` files, including names with spaces, quotes and
   Unicode. External launches must use argument arrays, not shell strings. Test a
   missing CLI, Linux Code/Zed, Windows Code.exe and Zed installations.
 - Verify integrated panel show/hide, docking, Windows menu and layout reset. Hiding
@@ -37,10 +37,10 @@ OpenGL shader compilation, screenshots, GPU performance measurements or Windows 
 - Syntax colors, clear fixed-width font, line numbers, fold/unfold, indent/unindent,
   paired brackets, word/line selection, clipboard and multiple cursors.
 - Undo/redo through edits, deletes, paste, find/replace and completion.
-- Complete `self.`, `Physics::`, other namespaces and explicit component handles.
+- Complete `self`, catalogued globals and component members.
   Verify missing/unknown receivers do not show invented APIs. Compiler diagnostics
-  remain authoritative for type/scope errors.
-- Edit an unsaved syntax/type error, wait for debounce, inspect markers, click a
+  check syntax only, not API/type correctness.
+- Edit an unsaved syntax error, wait for debounce, inspect markers, click a
   diagnostic to jump. Fix it and verify stale worker results never reappear.
 - Infinite/global print initializers must compile without execution. Oversized
   buffers must fail checking/saving, not silently truncate. Check multiple tabs.

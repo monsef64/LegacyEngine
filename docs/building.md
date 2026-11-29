@@ -1,6 +1,6 @@
 # Build and manual verification
 Requires a C++17 compiler, CMake 3.20+, Git and platform development libraries.
-CMake fetches SDL3 (if not installed), Jolt, Dear ImGui, ImGuizmo and pinned AngelScript.
+CMake fetches SDL3 (if not installed), Jolt, Dear ImGui, ImGuizmo and pinned native Luau.
 GLAD, Roboto/Font Awesome fonts, miniaudio, simdjson, nlohmann/json and stb_image
 are included under `third_party/`.
 
@@ -110,8 +110,6 @@ The complete release includes:
 - Windows x64 `.zip`;
 - experimental Windows 7 SP1 x64 `.zip`;
 - offline documentation `.zip`;
-- VS Code AngelScript `.vsix`;
-- Zed AngelScript sources/WASM adapter `.zip`;
 - `SHA256SUMS.txt` for the downloadable files.
 
 Push a SemVer tag such as `v1.2.3` for a stable release, or `v1.3.0-rc.1` for an RC

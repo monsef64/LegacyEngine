@@ -79,10 +79,10 @@ This is UV-based anti-tiling, not triplanar projection. It does not fix bad mesh
 and costs more texture fetches than Diffuse/Diffuse Bumped. Existing shader choices
 and saved materials keep their behavior; the new shader is a separate opt-in mode.
 
-## AngelScript availability
+## Luau availability
 
 This page describes native editor/component behavior. Typed component handles and
 the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).

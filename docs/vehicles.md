@@ -7,7 +7,7 @@ RigidBody through the editor. Use positive uniform scale and a flat test surface
 Generate or assign wheel visuals through Inspector and tune suspension for the
 body mass. Save the level before testing Play/Stop rollback.
 
-Vehicle simulation is native. `self.GetComponent(@vehicle)` exposes validated tuning,
+Vehicle simulation is native. `self:getComponent(Vehicle)` exposes validated tuning,
 throttle/steering/brake/handbrake commands and read-only speed/groundedWheels.
 See [the component API](components-scripting.md). Direct Transform translation is
 not equivalent to native driving. Do not combine Vehicle and CharacterController
@@ -81,10 +81,10 @@ obstacles/curbs can be missed by wheel rays, and wheels may clip side obstacles.
 No airborne steering is applied. Chassis collisions still use normal physics.
 Desktop driving feel and performance have not been measured or play-tested here.
 
-## AngelScript availability
+## Luau availability
 
 This page describes native editor/component behavior. Typed component handles and
 the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).

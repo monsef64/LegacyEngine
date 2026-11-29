@@ -1,0 +1,1978 @@
+{
+  "globals": [
+    {
+      "name": "Screen",
+      "signature": "Screen.width/height/currentResolution (read-only), brightness (0..1), fullScreen; getResolutions(), getResolution(w,h), setResolution(w,h), takeScreenshot(relativePngPath).",
+      "doc": "Screen.width/height/currentResolution (read-only), brightness (0..1), fullScreen; getResolutions(), getResolution(w,h), setResolution(w,h), takeScreenshot(relativePngPath).",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Game",
+      "signature": "Game.companyName/getDataPath/isEditor/isFocused/userDataPath/engineVersion (read-only), targetFrameRate (-1 or 1..1000), openURL(httpUrl), quit().",
+      "doc": "Game.companyName/getDataPath/isEditor/isFocused/userDataPath/engineVersion (read-only), targetFrameRate (-1 or 1..1000), openURL(httpUrl), quit().",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Game.save/load",
+      "signature": "Game.saveString/Int/Float/Bool/Table/Vector3(key,value); Game.loadString/Int/Float/Bool/Table/Vector3(key,default). Persisted per game; replaces the former Saving namespace.",
+      "doc": "Game.saveString/Int/Float/Bool/Table/Vector3(key,value); Game.loadString/Int/Float/Bool/Table/Vector3(key,default). Persisted per game; replaces the former Saving namespace.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "randomFloat",
+      "signature": "randomFloat(min:number,max:number):number - Uniform finite floating sample; min <= max.",
+      "doc": "randomFloat(min:number,max:number):number - Uniform finite floating sample; min <= max.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "randomInt",
+      "signature": "randomInt(min:integer,max:integer):integer - Inclusive uniform integer sample.",
+      "doc": "randomInt(min:integer,max:integer):integer - Inclusive uniform integer sample.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "randomBool",
+      "signature": "randomBool():boolean - Equally likely true or false.",
+      "doc": "randomBool():boolean - Equally likely true or false.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "randomString",
+      "signature": "randomString(length:integer):string - 0..4096 alphanumeric characters, not cryptographic.",
+      "doc": "randomString(length:integer):string - 0..4096 alphanumeric characters, not cryptographic.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "castShadow",
+      "signature": "MeshRenderer.castShadow: boolean, default true. Controls realtime and baked shadow casting; rebake static lighting after changing.",
+      "doc": "MeshRenderer.castShadow: boolean, default true. Controls realtime and baked shadow casting; rebake static lighting after changing.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Recoil",
+      "signature": "Recoil - Camera > Recoil. Render-only six-axis damped spring, bounded stacking, seeded variation, timed bursts and scheduled sequences. trigger(strength=1), start(), stop(), reset(), playSequence(), setSequence(keys).",
+      "doc": "Recoil - Camera > Recoil. Render-only six-axis damped spring, bounded stacking, seeded variation, timed bursts and scheduled sequences. trigger(strength=1), start(), stop(), reset(), playSequence(), setSequence(keys).",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAnimationRestarted",
+      "signature": "onAnimationRestarted() - Owner callback on replay or loop wrap. Animation.onRestarted is the corresponding wait token.",
+      "doc": "onAnimationRestarted() - Owner callback on replay or loop wrap. Animation.onRestarted is the corresponding wait token.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Random",
+      "signature": "Random.randomFloat(min,max), randomInt(min,max), randomBool(), randomString(length). Also available globally; non-cryptographic.",
+      "doc": "Random.randomFloat(min,max), randomInt(min,max), randomBool(), randomString(length). Also available globally; non-cryptographic.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "AnimationClip",
+      "signature": "AnimationClip(path:string):string - Checked .leanim asset path for Animation.playClip/crossFade.",
+      "doc": "AnimationClip(path:string):string - Checked .leanim asset path for Animation.playClip/crossFade.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "playClip",
+      "signature": "animation:playClip(AnimationClip(path)) - Plays a selected clip; decoding is asynchronous and Stop cancels pending playback.",
+      "doc": "animation:playClip(AnimationClip(path)) - Plays a selected clip; decoding is asynchronous and Stop cancels pending playback.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "global",
+      "signature": "global Type name = default - Inspector fields; int, float, bool, string, Prefab, AnimationClip, Texture, AudioClip and component references.",
+      "doc": "global Type name = default - Inspector fields; int, float, bool, string, Prefab, AnimationClip, Texture, AudioClip and component references.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "File",
+      "signature": "File.open(relativePath,mode), read(handle,format), write(handle,text), close(handle), flush(handle), seek(handle,whence,offset), lines(handleOrPath), rename(old,new), remove(path). Sandboxed under Game.userDataPath.",
+      "doc": "File.open(relativePath,mode), read(handle,format), write(handle,text), close(handle), flush(handle), seek(handle,whence,offset), lines(handleOrPath), rename(old,new), remove(path). Sandboxed under Game.userDataPath.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "OnResolutionChanged",
+      "signature": "OnResolutionChanged(resolution) - resolution has width, height, refreshRate. Also on(eventName, callback).",
+      "doc": "OnResolutionChanged(resolution) - resolution has width, height, refreshRate. Also on(eventName, callback).",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "OnFocusLost",
+      "signature": "OnFocusLost() - native game window lost focus.",
+      "doc": "OnFocusLost() - native game window lost focus.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "OnFocus",
+      "signature": "OnFocus() - native game window gained focus.",
+      "doc": "OnFocus() - native game window gained focus.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "OnUrlOpened",
+      "signature": "OnUrlOpened(url) - OS accepted an HTTP/HTTPS launch request.",
+      "doc": "OnUrlOpened(url) - OS accepted an HTTP/HTTPS launch request.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getTextureQuality",
+      "signature": "getTextureQuality():integer - Effective texture quality: 0 full, 1 half, 2 quarter, 3 eighth.",
+      "doc": "getTextureQuality():integer - Effective texture quality: 0 full, 1 half, 2 quarter, 3 eighth.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setTextureQuality",
+      "signature": "setTextureQuality(quality:integer) - Play-only override 0..3; Stop restores project default.",
+      "doc": "setTextureQuality(quality:integer) - Play-only override 0..3; Stop restores project default.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Decal",
+      "signature": "Decal - Box projection onto opaque depth. Fields: enabled, texture (project-relative image), width, height, depth, color, opacity, sortingOrder, layerMask (unsigned receiver layers). Local XY is the image plane, local Z is projector depth; Transform controls position, rotation and scale. No collider required.",
+      "doc": "Decal - Box projection onto opaque depth. Fields: enabled, texture (project-relative image), width, height, depth, color, opacity, sortingOrder, layerMask (unsigned receiver layers). Local XY is the image plane, local Z is projector depth; Transform controls position, rotation and scale. No collider required.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Vector3",
+      "signature": "Vector3(x,y,z) - Construct a vector table accepted by position, rotation, destination and obstacle vector setters.",
+      "doc": "Vector3(x,y,z) - Construct a vector table accepted by position, rotation, destination and obstacle vector setters.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshObstacle",
+      "signature": "NavMeshObstacle - Dynamic conservative box avoidance for NavMeshAgent. Fields enabled, size and center (local-space Vector3, assign whole vectors). Excluded from navigation bake. No runtime carving; detours are bounded to 32 obstacles.",
+      "doc": "NavMeshObstacle - Dynamic conservative box avoidance for NavMeshAgent. Fields enabled, size and center (local-space Vector3, assign whole vectors). Excluded from navigation bake. No runtime carving; detours are bounded to 32 obstacles.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "NavMeshAgent",
+      "signature": "NavMeshAgent - Transform movement over a baked Recast navmesh. Fields enabled, speed (0..100), heightOffset (-1000..1000 world units), stoppingDistance (0.01..10), stopped, destination (complete world-space vector). Methods setDestination(x,y,z or vector), resetPath(), stop(), start(), setSpeed(speed), setHeightOffset(height). stop/start preserve the route. Read-only hasPath, pathPending, distance (straight-line 3D world-unit distance from agent position to destination; zero without destination/Transform), remainingDistance (path length), velocity, status. Bake static objects/terrains in Windows > Navigation. Use heightOffset to raise centered pivots above the navigation surface (default 0 for foot pivots). No rigidbody/controller/camera movement drivers. updateRotation (default true)/angularSpeed control automatic path-facing heading; NavMeshObstacle boxes support bounded dynamic detours.",
+      "doc": "NavMeshAgent - Transform movement over a baked Recast navmesh. Fields enabled, speed (0..100), heightOffset (-1000..1000 world units), stoppingDistance (0.01..10), stopped, destination (complete world-space vector). Methods setDestination(x,y,z or vector), resetPath(), stop(), start(), setSpeed(speed), setHeightOffset(height). stop/start preserve the route. Read-only hasPath, pathPending, distance (straight-line 3D world-unit distance from agent position to destination; zero without destination/Transform), remainingDistance (path length), velocity, status. Bake static objects/terrains in Windows > Navigation. Use heightOffset to raise centered pivots above the navigation surface (default 0 for foot pivots). No rigidbody/controller/camera movement drivers. updateRotation (default true)/angularSpeed control automatic path-facing heading; NavMeshObstacle boxes support bounded dynamic detours.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "TPSCamera",
+      "signature": "TPSCamera - Third person target/parent follow camera. Fields: enabled, target (GameObject or nil for parent), offset (complete world-space vector), mouseLook, lockMouse (bool, default false; locks cursor only in focused Play), collision, distance/minDistance/maxDistance, yaw/pitch/minPitch/maxPitch (degrees), sensitivity, zoomSpeed, smoothing, shoulder, collisionRadius. Read-only resolvedDistance. During Play, hold right mouse or lock cursor to orbit; wheel zooms. Requires Camera+Transform, colliders for obstruction avoidance; incompatible with FPSCamera. Use Camera APIs on getComponent(Camera).",
+      "doc": "TPSCamera - Third person target/parent follow camera. Fields: enabled, target (GameObject or nil for parent), offset (complete world-space vector), mouseLook, lockMouse (bool, default false; locks cursor only in focused Play), collision, distance/minDistance/maxDistance, yaw/pitch/minPitch/maxPitch (degrees), sensitivity, zoomSpeed, smoothing, shoulder, collisionRadius. Read-only resolvedDistance. During Play, hold right mouse or lock cursor to orbit; wheel zooms. Requires Camera+Transform, colliders for obstruction avoidance; incompatible with FPSCamera. Use Camera APIs on getComponent(Camera).",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "affectEnvironment",
+      "signature": "Skybox.affectEnvironment: boolean, opt-in sky-colored ambient illumination on lit meshes, terrain and foliage; not shadowed GI",
+      "doc": "Skybox.affectEnvironment: boolean, opt-in sky-colored ambient illumination on lit meshes, terrain and foliage; not shadowed GI",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "environmentIntensity",
+      "signature": "Skybox.environmentIntensity: 0..5, default 1; used when affectEnvironment is true",
+      "doc": "Skybox.environmentIntensity: 0..5, default 1; used when affectEnvironment is true",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Water",
+      "signature": "Water - shared River water settings on arbitrary static .mesh or built-in MeshRenderer geometry; mesh (optional asset), shaderStyle (0..7), waveHeight, waveLength, waveSpeed. Upward triangles define buoyancy and contact coverage; not a sealed fluid volume. Ignores own solid collider/rigid-body integration.",
+      "doc": "Water - shared River water settings on arbitrary static .mesh or built-in MeshRenderer geometry; mesh (optional asset), shaderStyle (0..7), waveHeight, waveLength, waveSpeed. Upward triangles define buoyancy and contact coverage; not a sealed fluid volume. Ignores own solid collider/rigid-body integration.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "BoneAttachment",
+      "signature": "BoneAttachment - enabled, source (animated GameObject), node (skeleton index), offset (complete vector), rotation (Euler degrees complete vector). Drives Transform position/rotation from evaluated bone pose; errors are read-only. Avoid dynamic RigidBody and attachment dependency cycles.",
+      "doc": "BoneAttachment - enabled, source (animated GameObject), node (skeleton index), offset (complete vector), rotation (Euler degrees complete vector). Drives Transform position/rotation from evaluated bone pose; errors are read-only. Avoid dynamic RigidBody and attachment dependency cycles.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "shaderStyle",
+      "signature": "Water/River.shaderStyle: 0 Classic, 1 Clear, 2 Ocean, 3 Lake, 4 Rapids, 5 Tropical, 6 Marsh, 7 Industrial canal (screenshot-inspired approximation)",
+      "doc": "Water/River.shaderStyle: 0 Classic, 1 Clear, 2 Ocean, 3 Lake, 4 Rapids, 5 Tropical, 6 Marsh, 7 Industrial canal (screenshot-inspired approximation)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "waveHeight",
+      "signature": "Water/River.waveHeight: 0..3 metres, geometric waves; zero disables displacement",
+      "doc": "Water/River.waveHeight: 0..3 metres, geometric waves; zero disables displacement",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "waveLength",
+      "signature": "Water/River.waveLength: 0.1..100 metres",
+      "doc": "Water/River.waveLength: 0.1..100 metres",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "waveSpeed",
+      "signature": "Water/River.waveSpeed: 0..10 multiplier; Flowing and flow speed also apply",
+      "doc": "Water/River.waveSpeed: 0..10 multiplier; Flowing and flow speed also apply",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Vehicle",
+      "signature": "Vehicle - four-wheel raycast chassis, local -Z forward. enabled; throttle (-1..1), steering (-1..1), brake (0..1), handbrake (boolean). Read-only speed (signed m/s), groundedWheels, isGrounded, wheelCompression (copy, FL/FR/RL/RR). Settings: centerOfMassX, centerOfMassY, centerOfMassZ (local chassis offset metres, default 0; negative Y lowers COM), wheelBase, trackWidth, mountHeight, wheelRadius, suspensionLength, springStrength, suspensionDamping, engineForce, brakeForce, tireGrip, maxSteerAngle (degrees), maxSpeed (m/s). Requires dynamic primitive chassis; adding supplies missing dependencies only.",
+      "doc": "Vehicle - four-wheel raycast chassis, local -Z forward. enabled; throttle (-1..1), steering (-1..1), brake (0..1), handbrake (boolean). Read-only speed (signed m/s), groundedWheels, isGrounded, wheelCompression (copy, FL/FR/RL/RR). Settings: centerOfMassX, centerOfMassY, centerOfMassZ (local chassis offset metres, default 0; negative Y lowers COM), wheelBase, trackWidth, mountHeight, wheelRadius, suspensionLength, springStrength, suspensionDamping, engineForce, brakeForce, tireGrip, maxSteerAngle (degrees), maxSpeed (m/s). Requires dynamic primitive chassis; adding supplies missing dependencies only.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "throttle",
+      "signature": "Vehicle.throttle: -1..1, negative reverse, commands persist until reassigned",
+      "doc": "Vehicle.throttle: -1..1, negative reverse, commands persist until reassigned",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "steering",
+      "signature": "Vehicle.steering: -1..1, positive steers right",
+      "doc": "Vehicle.steering: -1..1, positive steers right",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "brake",
+      "signature": "Vehicle.brake: 0..1, four-wheel service brake",
+      "doc": "Vehicle.brake: 0..1, four-wheel service brake",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "handbrake",
+      "signature": "Vehicle.handbrake: boolean, rear-wheel braking with reduced lateral grip",
+      "doc": "Vehicle.handbrake: boolean, rear-wheel braking with reduced lateral grip",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "groundedWheels",
+      "signature": "Vehicle.groundedWheels: read-only count 0..4",
+      "doc": "Vehicle.groundedWheels: read-only count 0..4",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "wheelCompression",
+      "signature": "Vehicle.wheelCompression: read-only copied array, front-left/front-right/rear-left/rear-right, 0..1",
+      "doc": "Vehicle.wheelCompression: read-only copied array, front-left/front-right/rear-left/rear-right, 0..1",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "CloudSystem",
+      "signature": "CloudSystem - enabled, volumetric (false=2D, true=volume), color, size, coverage, density, scale, speed, opacity, steps (4..24). Vector getters return copies; assign a complete vector table. Requires Transform.",
+      "doc": "CloudSystem - enabled, volumetric (false=2D, true=volume), color, size, coverage, density, scale, speed, opacity, steps (4..24). Vector getters return copies; assign a complete vector table. Requires Transform.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "River",
+      "signature": "River - enabled, color, width, opacity, speed, flowing, flowAmount (0..2), transparent, collisionEffects, collisionStrength (0..2), waveScale, waveStrength, foam, subdivisions (2..32), points (2..64 local vectors). Getters return copies; assign the complete points list to update the curve. Requires Transform; visual water, no fluid physics.",
+      "doc": "River - enabled, color, width, opacity, speed, flowing, flowAmount (0..2), transparent, collisionEffects, collisionStrength (0..2), waveScale, waveStrength, foam, subdivisions (2..32), points (2..64 local vectors). Getters return copies; assign the complete points list to update the curve. Requires Transform; visual water, no fluid physics.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Fog",
+      "signature": "Fog - enabled, color (complete RGB vector), density (0..10), start (>=0), end (>start, <=1000000). Global distance fog; first enabled active entity wins. Use bracket notation for the end field (a Lua keyword).",
+      "doc": "Fog - enabled, color (complete RGB vector), density (0..10), start (>=0), end (>start, <=1000000). Global distance fog; first enabled active entity wins. Use bracket notation for the end field (a Lua keyword).",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "fadeToColor",
+      "signature": "fadeToColor(rgb) -> ColorFade for the current active camera; RGB 0..1, e.g. color.black. Call start(seconds=1) to fade to opaque, stop(seconds=1) to fade to transparent; 0..3600 playing seconds, 0 immediate. Controllers share camera state.",
+      "doc": "fadeToColor(rgb) -> ColorFade for the current active camera; RGB 0..1, e.g. color.black. Call start(seconds=1) to fade to opaque, stop(seconds=1) to fade to transparent; 0..3600 playing seconds, 0 immediate. Controllers share camera state.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "CameraEffects",
+      "signature": "CameraEffects - optional OpenGL camera post effects; enabled, bloom, colorGrading, vignette, depthOfField, motionBlur, filmGrain, chromaticAberration, antiAliasing, ambientOcclusion, nightVision, nausea; bloomIntensity, bloomThreshold, exposure, contrast, saturation, temperature, vignetteIntensity, focusDistance, focusRange, dofStrength, motionStrength, grainIntensity, aberrationStrength, aoIntensity, aoRadius, nightVisionMode (0 green, 1 infrared-style), nightVisionIntensity (0..1), nauseaIntensity (0..1), nauseaSpeed (0..5). All effects default off; motion blur is camera-only; antiAliasing uses FXAA-style filtering.",
+      "doc": "CameraEffects - optional OpenGL camera post effects; enabled, bloom, colorGrading, vignette, depthOfField, motionBlur, filmGrain, chromaticAberration, antiAliasing, ambientOcclusion, nightVision, nausea; bloomIntensity, bloomThreshold, exposure, contrast, saturation, temperature, vignetteIntensity, focusDistance, focusRange, dofStrength, motionStrength, grainIntensity, aberrationStrength, aoIntensity, aoRadius, nightVisionMode (0 green, 1 infrared-style), nightVisionIntensity (0..1), nauseaIntensity (0..1), nauseaSpeed (0..5). All effects default off; motion blur is camera-only; antiAliasing uses FXAA-style filtering.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "LightShafts",
+      "signature": "LightShafts - fast visual shaft; enabled, direction, height, width, endWidth, color, intensity, density, falloff, streaks, fade, nearFade, useBakedTexture and texture",
+      "doc": "LightShafts - fast visual shaft; enabled, direction, height, width, endWidth, color, intensity, density, falloff, streaks, fade, nearFade, useBakedTexture and texture",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Laser",
+      "signature": "Laser - local -Z collider-clipped beam; enabled, color, intensity, range, width, glowWidth, impactSize; hit, endPosition and hitNormal are read-only",
+      "doc": "Laser - local -Z collider-clipped beam; enabled, color, intensity, range, width, glowWidth, impactSize; hit, endPosition and hitNormal are read-only",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "ParticleSystem",
+      "signature": "ParticleSystem - billboard emitter; play(), pause(), resume(), stop(clear=true), restart(), clear(), emit(count), setPreset(Fire/Smoke/Sparkles/Blood/Explosion); configurable emission, shape, motion, color, size and opt-in sprite sheet (useSpriteSheet=false by default); particleCount/isPlaying/paused/time read-only",
+      "doc": "ParticleSystem - billboard emitter; play(), pause(), resume(), stop(clear=true), restart(), clear(), emit(count), setPreset(Fire/Smoke/Sparkles/Blood/Explosion); configurable emission, shape, motion, color, size and opt-in sprite sheet (useSpriteSheet=false by default); particleCount/isPlaying/paused/time read-only",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Animator",
+      "signature": "Animator - controller-backed state machine. Fields controller (.controller asset), enabled, playOnStart; read-only currentState, stateTime, isPlaying, paused, error. Methods setBool(name,value), setInt(name,value), setFloat(name,value), getBool(name), getInt(name), getFloat(name), play(state), crossFade(state,seconds=0.2), stop(), pause(), resume(), hasState(name). States reference .leanim clips with per-state loop. Ordered transitions combine typed conditions, normalized exit time and fade seconds. Edit graph in Windows > Animator. Animator owns the object's Animation backend while running.",
+      "doc": "Animator - controller-backed state machine. Fields controller (.controller asset), enabled, playOnStart; read-only currentState, stateTime, isPlaying, paused, error. Methods setBool(name,value), setInt(name,value), setFloat(name,value), getBool(name), getInt(name), getFloat(name), play(state), crossFade(state,seconds=0.2), stop(), pause(), resume(), hasState(name). States reference .leanim clips with per-state loop. Ordered transitions combine typed conditions, normalized exit time and fade seconds. Edit graph in Windows > Animator. Animator owns the object's Animation backend while running.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Animation",
+      "signature": "Animation - keyframed component; clip, loop, playOnStart; play(), stop(), pause(), resume(), reset(), crossFade(clip, seconds=0.25), playClip(clip); onFinished/onStarted/onRestarted/onStopped/onPaused/onResumed wait tokens; isPlaying is read-only",
+      "doc": "Animation - keyframed component; clip, loop, playOnStart; play(), stop(), pause(), resume(), reset(), crossFade(clip, seconds=0.25), playClip(clip); onFinished/onStarted/onRestarted/onStopped/onPaused/onResumed wait tokens; isPlaying is read-only",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAnimationFinish",
+      "signature": "onAnimationFinish() - targeted animation lifecycle callback",
+      "doc": "onAnimationFinish() - targeted animation lifecycle callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAnimationStart",
+      "signature": "onAnimationStart() - targeted animation lifecycle callback",
+      "doc": "onAnimationStart() - targeted animation lifecycle callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAnimationStopped",
+      "signature": "onAnimationStopped() - targeted animation lifecycle callback",
+      "doc": "onAnimationStopped() - targeted animation lifecycle callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAnimationPause",
+      "signature": "onAnimationPause() - targeted animation lifecycle callback",
+      "doc": "onAnimationPause() - targeted animation lifecycle callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAnimationResume",
+      "signature": "onAnimationResume() - targeted animation lifecycle callback",
+      "doc": "onAnimationResume() - targeted animation lifecycle callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getComponentInParent",
+      "signature": "getComponentInParent(Type) / getComponentInParent(object, Type) / object:getComponentInParent(Type) -> live component or nil; self first, then nearest parent",
+      "doc": "getComponentInParent(Type) / getComponentInParent(object, Type) / object:getComponentInParent(Type) -> live component or nil; self first, then nearest parent",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getComponentInChildren",
+      "signature": "getComponentInChildren(Type) / getComponentInChildren(object, Type) / object:getComponentInChildren(Type) -> live component or nil; self first, then breadth-first descendants",
+      "doc": "getComponentInChildren(Type) / getComponentInChildren(object, Type) / object:getComponentInChildren(Type) -> live component or nil; self first, then breadth-first descendants",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "findComponentInParent",
+      "signature": "findComponentInParent(Type) / findComponentInParent(object, Type) / object:findComponentInParent(Type) -> alias of getComponentInParent",
+      "doc": "findComponentInParent(Type) / findComponentInParent(object, Type) / object:findComponentInParent(Type) -> alias of getComponentInParent",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "findComponentInChildren",
+      "signature": "findComponentInChildren(Type) / findComponentInChildren(object, Type) / object:findComponentInChildren(Type) -> alias of getComponentInChildren",
+      "doc": "findComponentInChildren(Type) / findComponentInChildren(object, Type) / object:findComponentInChildren(Type) -> alias of getComponentInChildren",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "meshDetail",
+      "signature": "Collider.meshDetail: integer 2..15 (default 8), 15 preserves source triangles; lower simplifies the static mesh",
+      "doc": "Collider.meshDetail: integer 2..15 (default 8), 15 preserves source triangles; lower simplifies the static mesh",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onCollisionEnter",
+      "signature": "onCollisionEnter(collider) - solid Rigidbody contact begins; collider exposes gameObject and transform",
+      "doc": "onCollisionEnter(collider) - solid Rigidbody contact begins; collider exposes gameObject and transform",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onCollisionStay",
+      "signature": "onCollisionStay(collider) - solid contact persists during a physics step",
+      "doc": "onCollisionStay(collider) - solid contact persists during a physics step",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onCollisionExit",
+      "signature": "onCollisionExit(collider) - solid contact ends; other collider may be nil if removed",
+      "doc": "onCollisionExit(collider) - solid contact ends; other collider may be nil if removed",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Raycast",
+      "signature": "Raycast - Line, adjustable LineOfSight fan, or Sphere overlap query component",
+      "doc": "Raycast - Line, adjustable LineOfSight fan, or Sphere overlap query component",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "color",
+      "signature": "color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors",
+      "doc": "color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "cast",
+      "signature": "query:cast() -> nearest hit or nil",
+      "doc": "query:cast() -> nearest hit or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "castAll",
+      "signature": "query:castAll() -> distance-sorted distinct hit objects",
+      "doc": "query:castAll() -> distance-sorted distinct hit objects",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setLayers",
+      "signature": "query:setLayers({'Default','Enemies'}) - ignore other layers before finding hits",
+      "doc": "query:setLayers({'Default','Enemies'}) - ignore other layers before finding hits",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "addForce",
+      "signature": "body:addForce(x,y,z) - world force for next fixed step; also accepts a vector table",
+      "doc": "body:addForce(x,y,z) - world force for next fixed step; also accepts a vector table",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "addImpulse",
+      "signature": "body:addImpulse(x,y,z) - world impulse for next fixed step",
+      "doc": "body:addImpulse(x,y,z) - world impulse for next fixed step",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setVelocity",
+      "signature": "body:setVelocity(x,y,z) - metres per second",
+      "doc": "body:setVelocity(x,y,z) - metres per second",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getVelocity",
+      "signature": "body:getVelocity() -> world velocity vector",
+      "doc": "body:getVelocity() -> world velocity vector",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "addVelocity",
+      "signature": "body:addVelocity(x,y,z)",
+      "doc": "body:addVelocity(x,y,z)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "movePosition",
+      "signature": "body:movePosition(x,y,z) - world position, teleport rather than sweep",
+      "doc": "body:movePosition(x,y,z) - world position, teleport rather than sweep",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "moveRotation",
+      "signature": "body:moveRotation(x,y,z) - Euler degrees, or quaternion table",
+      "doc": "body:moveRotation(x,y,z) - Euler degrees, or quaternion table",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onTriggerEnter",
+      "signature": "onTriggerEnter(collider) - non-solid overlap begins",
+      "doc": "onTriggerEnter(collider) - non-solid overlap begins",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onTriggerStay",
+      "signature": "onTriggerStay(collider) - non-solid overlap persists",
+      "doc": "onTriggerStay(collider) - non-solid overlap persists",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onTriggerExit",
+      "signature": "onTriggerExit(collider) - overlap ends; collider may be nil if destroyed",
+      "doc": "onTriggerExit(collider) - overlap ends; collider may be nil if destroyed",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "CharacterController",
+      "signature": "CharacterController - upright capsule movement, grounded jumping and sprinting",
+      "doc": "CharacterController - upright capsule movement, grounded jumping and sprinting",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "FPSCamera",
+      "signature": "FPSCamera - Camera extension with native mouse look and optional freecam movement",
+      "doc": "FPSCamera - Camera extension with native mouse look and optional freecam movement",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "move",
+      "signature": "controller:move(x,z) - persistent local direction; forward is negative Z, no deltaTime multiplication",
+      "doc": "controller:move(x,z) - persistent local direction; forward is negative Z, no deltaTime multiplication",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "jump",
+      "signature": "controller:jump() - request a grounded jump if canJump",
+      "doc": "controller:jump() - request a grounded jump if canJump",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "sprint",
+      "signature": "controller:sprint(enabled=true) - request sprint if canSprint and moving",
+      "doc": "controller:sprint(enabled=true) - request sprint if canSprint and moving",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "linkToCharacter",
+      "signature": "fps:linkToCharacter(controller, x,y,z) - parent using local position offset",
+      "doc": "fps:linkToCharacter(controller, x,y,z) - parent using local position offset",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setIsFreecam",
+      "signature": "fps:setIsFreecam(enabled) - allow unparented free movement",
+      "doc": "fps:setIsFreecam(enabled) - allow unparented free movement",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getIsFreecam",
+      "signature": "fps:getIsFreecam() -> boolean",
+      "doc": "fps:getIsFreecam() -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getForward",
+      "signature": "object:getForward() -> world-space normalized local -Z direction",
+      "doc": "object:getForward() -> world-space normalized local -Z direction",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getBackward",
+      "signature": "object:getBackward() -> world-space normalized local +Z direction",
+      "doc": "object:getBackward() -> world-space normalized local +Z direction",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getRight",
+      "signature": "object:getRight() -> world-space normalized local +X direction",
+      "doc": "object:getRight() -> world-space normalized local +X direction",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getLeft",
+      "signature": "object:getLeft() -> world-space normalized local -X direction",
+      "doc": "object:getLeft() -> world-space normalized local -X direction",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getUp",
+      "signature": "object:getUp() -> world-space normalized local +Y direction",
+      "doc": "object:getUp() -> world-space normalized local +Y direction",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getDown",
+      "signature": "object:getDown() -> world-space normalized local -Y direction",
+      "doc": "object:getDown() -> world-space normalized local -Y direction",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "spawn",
+      "signature": "spawn(prefabPathOrGameObject, position, rotation) -> new GameObject root",
+      "doc": "spawn(prefabPathOrGameObject, position, rotation) -> new GameObject root",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "destroy",
+      "signature": "destroy(gameObject, delay=0) - destroy subtree now or after playing seconds",
+      "doc": "destroy(gameObject, delay=0) - destroy subtree now or after playing seconds",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setCubemap",
+      "signature": "sky:setCubemap(projectRelativeCubemapPath) - select a .cubemap asset",
+      "doc": "sky:setCubemap(projectRelativeCubemapPath) - select a .cubemap asset",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "task",
+      "signature": "task(function() ... end) - run an independent cooperative block; waits pause only that task; call inside lifecycle/object callbacks or tasks",
+      "doc": "task(function() ... end) - run an independent cooperative block; waits pause only that task; call inside lifecycle/object callbacks or tasks",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "waitForSeconds",
+      "signature": "waitForSeconds(seconds) - suspend this callback, not the engine",
+      "doc": "waitForSeconds(seconds) - suspend this callback, not the engine",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "wait",
+      "signature": "wait(seconds) / wait(audioSource.onAudioFinished) - suspend this callback/task until time or the next audio/animation component event",
+      "doc": "wait(seconds) / wait(audioSource.onAudioFinished) - suspend this callback/task until time or the next audio/animation component event",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isActive",
+      "signature": "object:isActive() -> effective activity including parents",
+      "doc": "object:isActive() -> effective activity including parents",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "on",
+      "signature": "on(eventName, callback) -> listener token; receives queued custom events",
+      "doc": "on(eventName, callback) -> listener token; receives queued custom events",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "off",
+      "signature": "off(token) -> boolean; remove this script's listener",
+      "doc": "off(token) -> boolean; remove this script's listener",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "emit",
+      "signature": "emit(eventName, ...) -> boolean; queue up to eight primitive arguments",
+      "doc": "emit(eventName, ...) -> boolean; queue up to eight primitive arguments",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onLevelLoaded",
+      "signature": "onLevelLoaded(name) - destination callback after its scripts start",
+      "doc": "onLevelLoaded(name) - destination callback after its scripts start",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onLevelFailedToLoad",
+      "signature": "onLevelFailedToLoad(name, error) - current level stays active",
+      "doc": "onLevelFailedToLoad(name, error) - current level stays active",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "fadeSkybox",
+      "signature": "fadeSkybox(destination, speed) or fadeSkybox(source, destination, speed) - activate destination after smooth crossfade",
+      "doc": "fadeSkybox(destination, speed) or fadeSkybox(source, destination, speed) - activate destination after smooth crossfade",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "fadeTo",
+      "signature": "sky:fadeTo(destination, speed) - smooth skybox transition",
+      "doc": "sky:fadeTo(destination, speed) - smooth skybox transition",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "loadLevel",
+      "signature": "loadLevel(name=nil) -> accepted, error; switch at next frame boundary",
+      "doc": "loadLevel(name=nil) -> accepted, error; switch at next frame boundary",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "loadLevelAsync",
+      "signature": "loadLevelAsync(name=nil) -> accepted, error; background decoding and asset preloading",
+      "doc": "loadLevelAsync(name=nil) -> accepted, error; background decoding and asset preloading",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "unloadLevel",
+      "signature": "unloadLevel(name=nil) -> accepted, error; unload current level",
+      "doc": "unloadLevel(name=nil) -> accepted, error; unload current level",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "restartLevel",
+      "signature": "restartLevel() -> accepted, error; reload current level from disk",
+      "doc": "restartLevel() -> accepted, error; reload current level from disk",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getCurrentLevel",
+      "signature": "getCurrentLevel() -> string or nil",
+      "doc": "getCurrentLevel() -> string or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setCurrentLevel",
+      "signature": "setCurrentLevel(name) -> accepted, error; alias for loadLevel",
+      "doc": "setCurrentLevel(name) -> accepted, error; alias for loadLevel",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "nextLevel",
+      "signature": "nextLevel() -> accepted, error; next registered level, no wrapping",
+      "doc": "nextLevel() -> accepted, error; next registered level, no wrapping",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "previousLevel",
+      "signature": "previousLevel() -> accepted, error; previous registered level, no wrapping",
+      "doc": "previousLevel() -> accepted, error; previous registered level, no wrapping",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "createAudioSource",
+      "signature": "createAudioSource(owner=self, clipPath=nil) -> AudioSource",
+      "doc": "createAudioSource(owner=self, clipPath=nil) -> AudioSource",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "AudioClip",
+      "signature": "AudioClip(projectRelativeAudioPath) -> AudioClip path",
+      "doc": "AudioClip(projectRelativeAudioPath) -> AudioClip path",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "DirectionalLight",
+      "signature": "DirectionalLight - dynamic directional illumination and shadows",
+      "doc": "DirectionalLight - dynamic directional illumination and shadows",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "PointLight",
+      "signature": "PointLight - dynamic omnidirectional light with range and six shadow faces",
+      "doc": "PointLight - dynamic omnidirectional light with range and six shadow faces",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "SpotLight",
+      "signature": "SpotLight - cone light with innerAngle/outerAngle in degrees; cookie is a project-relative projected RGB/alpha image, empty disables",
+      "doc": "SpotLight - cone light with innerAngle/outerAngle in degrees; cookie is a project-relative projected RGB/alpha image, empty disables",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Texture",
+      "signature": "Texture - export-only image or HDR asset path; global Texture image =",
+      "doc": "Texture - export-only image or HDR asset path; global Texture image =",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "AudioListener",
+      "signature": "AudioListener - receives sound at its GameObject world position; pause() disables reception, start() enables it",
+      "doc": "AudioListener - receives sound at its GameObject world position; pause() disables reception, start() enables it",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "spatialBlend",
+      "signature": "audio:spatialBlend(value) -> 0 (2D) to 1 (3D)",
+      "doc": "audio:spatialBlend(value) -> 0 (2D) to 1 (3D)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setSpatialBlend",
+      "signature": "audio:setSpatialBlend(value) -> alias for spatialBlend",
+      "doc": "audio:setSpatialBlend(value) -> alias for spatialBlend",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "AudioSource",
+      "signature": "AudioSource - audio component type token",
+      "doc": "AudioSource - audio component type token",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "play",
+      "signature": "audio:play() - restart assigned clip",
+      "doc": "audio:play() - restart assigned clip",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "stop",
+      "signature": "audio:stop() - stop and rewind",
+      "doc": "audio:stop() - stop and rewind",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "pause",
+      "signature": "audio:pause()",
+      "doc": "audio:pause()",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "resume",
+      "signature": "audio:resume()",
+      "doc": "audio:resume()",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setPitch",
+      "signature": "audio:setPitch(pitch) -> clamped 0.1 to 4",
+      "doc": "audio:setPitch(pitch) -> clamped 0.1 to 4",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "fadeIn",
+      "signature": "audio:fadeIn(seconds) - restart and fade from silence",
+      "doc": "audio:fadeIn(seconds) - restart and fade from silence",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "fadeOut",
+      "signature": "audio:fadeOut(seconds) - fade then stop",
+      "doc": "audio:fadeOut(seconds) - fade then stop",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setVolume",
+      "signature": "audio:setVolume(volume) -> clamped 0 to 1",
+      "doc": "audio:setVolume(volume) -> clamped 0 to 1",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "mute",
+      "signature": "audio:mute()",
+      "doc": "audio:mute()",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "unmute",
+      "signature": "audio:unmute()",
+      "doc": "audio:unmute()",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setLooping",
+      "signature": "audio:setLooping(enabled) -> boolean",
+      "doc": "audio:setLooping(enabled) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setPan",
+      "signature": "audio:setPan(pan) -> clamped -1 left to 1 right",
+      "doc": "audio:setPan(pan) -> clamped -1 left to 1 right",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setDistance",
+      "signature": "audio:setDistance(distance) -> maximum audible distance (3D)",
+      "doc": "audio:setDistance(distance) -> maximum audible distance (3D)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isPlaying",
+      "signature": "audio:isPlaying() -> boolean",
+      "doc": "audio:isPlaying() -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "playOneShot",
+      "signature": "audio:playOneShot(AudioClip) - overlapping nonlooping clip",
+      "doc": "audio:playOneShot(AudioClip) - overlapping nonlooping clip",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "lockCursor",
+      "signature": "lockCursor() -> boolean; viewport-confined motion, cursor hidden",
+      "doc": "lockCursor() -> boolean; viewport-confined motion, cursor hidden",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "unlockCursor",
+      "signature": "unlockCursor() -> boolean",
+      "doc": "unlockCursor() -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "hideCursor",
+      "signature": "hideCursor() -> boolean",
+      "doc": "hideCursor() -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "showCursor",
+      "signature": "showCursor() -> boolean",
+      "doc": "showCursor() -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isCursorVisible",
+      "signature": "isCursorVisible() -> boolean",
+      "doc": "isCursorVisible() -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isCursorLocked",
+      "signature": "isCursorLocked() -> boolean",
+      "doc": "isCursorLocked() -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isKeyPressed",
+      "signature": "isKeyPressed(keyNameOrScancode) -> boolean",
+      "doc": "isKeyPressed(keyNameOrScancode) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isKeyDown",
+      "signature": "isKeyDown(keyNameOrScancode) -> boolean",
+      "doc": "isKeyDown(keyNameOrScancode) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isKeyReleased",
+      "signature": "isKeyReleased(keyNameOrScancode) -> boolean",
+      "doc": "isKeyReleased(keyNameOrScancode) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isMouseButtonPressed",
+      "signature": "isMouseButtonPressed(buttonNameOrNumber) -> boolean",
+      "doc": "isMouseButtonPressed(buttonNameOrNumber) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isMouseButtonDown",
+      "signature": "isMouseButtonDown(buttonNameOrNumber) -> boolean",
+      "doc": "isMouseButtonDown(buttonNameOrNumber) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isMouseButtonReleased",
+      "signature": "isMouseButtonReleased(buttonNameOrNumber) -> boolean",
+      "doc": "isMouseButtonReleased(buttonNameOrNumber) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getMousePosition",
+      "signature": "getMousePosition() -> {x,y} window pixels",
+      "doc": "getMousePosition() -> {x,y} window pixels",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getMouseDelta",
+      "signature": "getMouseDelta() -> {x,y} relative pixels this frame",
+      "doc": "getMouseDelta() -> {x,y} relative pixels this frame",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getMouseWheelDelta",
+      "signature": "getMouseWheelDelta() -> {x,y} wheel units this frame",
+      "doc": "getMouseWheelDelta() -> {x,y} wheel units this frame",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getInputAxis",
+      "signature": "getInputAxis(negativeButton,positiveButton) -> -1 to 1",
+      "doc": "getInputAxis(negativeButton,positiveButton) -> -1 to 1",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getInputVector",
+      "signature": "getInputVector(leftButton,rightButton,downButton,upButton) -> normalized {x,y}",
+      "doc": "getInputVector(leftButton,rightButton,downButton,upButton) -> normalized {x,y}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isGamepadButtonPressed",
+      "signature": "isGamepadButtonPressed(buttonNameOrNumber) -> boolean",
+      "doc": "isGamepadButtonPressed(buttonNameOrNumber) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isGamepadButtonDown",
+      "signature": "isGamepadButtonDown(buttonNameOrNumber) -> boolean",
+      "doc": "isGamepadButtonDown(buttonNameOrNumber) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getGamepadAxis",
+      "signature": "getGamepadAxis(axisNameOrNumber) -> -1 to 1",
+      "doc": "getGamepadAxis(axisNameOrNumber) -> -1 to 1",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getGamepadStick",
+      "signature": "getGamepadStick(leftOrRight) -> {x,y}",
+      "doc": "getGamepadStick(leftOrRight) -> {x,y}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isButtonPressed",
+      "signature": "isButtonPressed(projectButtonName) -> boolean",
+      "doc": "isButtonPressed(projectButtonName) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isButtonReleased",
+      "signature": "isButtonReleased(projectButtonName) -> boolean",
+      "doc": "isButtonReleased(projectButtonName) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "isButtonDown",
+      "signature": "isButtonDown(projectButtonName) -> boolean",
+      "doc": "isButtonDown(projectButtonName) -> boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "debug",
+      "signature": "debug - safe logging only; no Lua debug introspection",
+      "doc": "debug - safe logging only; no Lua debug introspection",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "log",
+      "signature": "debug.log(...) - write a normal message",
+      "doc": "debug.log(...) - write a normal message",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "error",
+      "signature": "debug.error(...) - write an error without throwing",
+      "doc": "debug.error(...) - write an error without throwing",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "warning",
+      "signature": "debug.warning(...) - write a warning",
+      "doc": "debug.warning(...) - write a warning",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "new",
+      "signature": "GameObject.new(name) / Camera.new(name)",
+      "doc": "GameObject.new(name) / Camera.new(name)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "find",
+      "signature": "GameObject.find(name) -> GameObject or nil",
+      "doc": "GameObject.find(name) -> GameObject or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getActive",
+      "signature": "Camera.getActive() -> Camera GameObject or nil",
+      "doc": "Camera.getActive() -> Camera GameObject or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setPosition",
+      "signature": "object:setPosition(x,y,z) or object:setPosition({x,y,z})",
+      "doc": "object:setPosition(x,y,z) or object:setPosition({x,y,z})",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getPosition",
+      "signature": "object:getPosition() -> position copy",
+      "doc": "object:getPosition() -> position copy",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setRotation",
+      "signature": "object:setRotation(x,y,z) degrees or quaternion/table",
+      "doc": "object:setRotation(x,y,z) degrees or quaternion/table",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getRotation",
+      "signature": "object:getRotation() -> quaternion copy",
+      "doc": "object:getRotation() -> quaternion copy",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setScale",
+      "signature": "object:setScale(x,y,z) or vector",
+      "doc": "object:setScale(x,y,z) or vector",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getScale",
+      "signature": "object:getScale() -> scale copy",
+      "doc": "object:getScale() -> scale copy",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "translate",
+      "signature": "object:translate(x,y,z) or vector",
+      "doc": "object:translate(x,y,z) or vector",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setName",
+      "signature": "object:setName(name)",
+      "doc": "object:setName(name)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getName",
+      "signature": "object:getName() -> string",
+      "doc": "object:getName() -> string",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "destroy",
+      "signature": "destroy(object, delay=0) / object:destroy()",
+      "doc": "destroy(object, delay=0) / object:destroy()",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setActive",
+      "signature": "object:setActive(enabled=true) - activity inherited by children; Camera also selects active camera",
+      "doc": "object:setActive(enabled=true) - activity inherited by children; Camera also selects active camera",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setTarget",
+      "signature": "camera:setTarget(objectOrPositionOrNil)",
+      "doc": "camera:setTarget(objectOrPositionOrNil)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setShake",
+      "signature": "camera:setShake(intensity,seconds)",
+      "doc": "camera:setShake(intensity,seconds)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "createCamera",
+      "signature": "createCamera(name) -> Camera GameObject",
+      "doc": "createCamera(name) -> Camera GameObject",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setActiveCamera",
+      "signature": "setActiveCamera(cameraOrNil)",
+      "doc": "setActiveCamera(cameraOrNil)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getActiveCamera",
+      "signature": "getActiveCamera() -> Camera GameObject or nil",
+      "doc": "getActiveCamera() -> Camera GameObject or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setCameraPosition",
+      "signature": "setCameraPosition(camera, {x,y,z})",
+      "doc": "setCameraPosition(camera, {x,y,z})",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setCameraRotation",
+      "signature": "setCameraRotation(camera, Euler degrees {x,y,z} or quaternion {x,y,z,w})",
+      "doc": "setCameraRotation(camera, Euler degrees {x,y,z} or quaternion {x,y,z,w})",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "lookAt",
+      "signature": "lookAt(camera, worldPositionOrGameObject) - one-shot aim",
+      "doc": "lookAt(camera, worldPositionOrGameObject) - one-shot aim",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setFieldOfView",
+      "signature": "setFieldOfView(camera, degrees)",
+      "doc": "setFieldOfView(camera, degrees)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setProjectionMode",
+      "signature": "setProjectionMode(camera, Perspective | Orthographic)",
+      "doc": "setProjectionMode(camera, Perspective | Orthographic)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setNearClipPlane",
+      "signature": "setNearClipPlane(camera, distance)",
+      "doc": "setNearClipPlane(camera, distance)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setFarClipPlane",
+      "signature": "setFarClipPlane(camera, distance)",
+      "doc": "setFarClipPlane(camera, distance)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setViewport",
+      "signature": "setViewport(camera, x,y,width,height) - normalized top-left viewport",
+      "doc": "setViewport(camera, x,y,width,height) - normalized top-left viewport",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setCameraTarget",
+      "signature": "setCameraTarget(camera, pointOrObjectOrNil) - continuous aim",
+      "doc": "setCameraTarget(camera, pointOrObjectOrNil) - continuous aim",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setFollowTarget",
+      "signature": "setFollowTarget(camera, pointOrObjectOrNil, worldOffset)",
+      "doc": "setFollowTarget(camera, pointOrObjectOrNil, worldOffset)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setCameraShake",
+      "signature": "setCameraShake(camera, intensity, durationSeconds)",
+      "doc": "setCameraShake(camera, intensity, durationSeconds)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "worldToScreen",
+      "signature": "worldToScreen(camera, worldPosition) -> normalized {x,y,zDepth}",
+      "doc": "worldToScreen(camera, worldPosition) -> normalized {x,y,zDepth}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "screenToWorld",
+      "signature": "screenToWorld(camera, normalized {x,y,zDepth}) -> world position",
+      "doc": "screenToWorld(camera, normalized {x,y,zDepth}) -> world position",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Camera",
+      "signature": "Camera - camera component type token",
+      "doc": "Camera - camera component type token",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onMouseDown",
+      "signature": "onMouseDown() - targeted GameObject callback",
+      "doc": "onMouseDown() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onMouseUp",
+      "signature": "onMouseUp() - targeted GameObject callback",
+      "doc": "onMouseUp() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onNavMeshAgentStatusChanged",
+      "signature": "onNavMeshAgentStatusChanged() - NavMeshAgent status edge callback",
+      "doc": "onNavMeshAgentStatusChanged() - NavMeshAgent status edge callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onNavMeshAgentMoving",
+      "signature": "onNavMeshAgentMoving() - NavMeshAgent status edge callback",
+      "doc": "onNavMeshAgentMoving() - NavMeshAgent status edge callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onNavMeshAgentArrived",
+      "signature": "onNavMeshAgentArrived() - NavMeshAgent status edge callback",
+      "doc": "onNavMeshAgentArrived() - NavMeshAgent status edge callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onNavMeshAgentBlocked",
+      "signature": "onNavMeshAgentBlocked() - NavMeshAgent status edge callback",
+      "doc": "onNavMeshAgentBlocked() - NavMeshAgent status edge callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onNavMeshAgentUnreachable",
+      "signature": "onNavMeshAgentUnreachable() - NavMeshAgent status edge callback",
+      "doc": "onNavMeshAgentUnreachable() - NavMeshAgent status edge callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onNavMeshAgentStopped",
+      "signature": "onNavMeshAgentStopped() - NavMeshAgent status edge callback",
+      "doc": "onNavMeshAgentStopped() - NavMeshAgent status edge callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onMouseEnter",
+      "signature": "onMouseEnter() - targeted GameObject callback",
+      "doc": "onMouseEnter() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onMouseExit",
+      "signature": "onMouseExit() - targeted GameObject callback",
+      "doc": "onMouseExit() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onMouseOver",
+      "signature": "onMouseOver() - targeted GameObject callback",
+      "doc": "onMouseOver() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAudioStarted",
+      "signature": "onAudioStarted() - targeted GameObject callback",
+      "doc": "onAudioStarted() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAudioFinished",
+      "signature": "onAudioFinished() - targeted GameObject callback",
+      "doc": "onAudioFinished() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAudioPaused",
+      "signature": "onAudioPaused() - targeted GameObject callback",
+      "doc": "onAudioPaused() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAudioResumed",
+      "signature": "onAudioResumed() - targeted GameObject callback",
+      "doc": "onAudioResumed() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onAudioStopped",
+      "signature": "onAudioStopped() - targeted GameObject callback",
+      "doc": "onAudioStopped() - targeted GameObject callback",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onStart",
+      "signature": "onStart() - called when Execute succeeds",
+      "doc": "onStart() - called when Execute succeeds",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onUpdate",
+      "signature": "onUpdate(deltaTime) - once per frame, seconds",
+      "doc": "onUpdate(deltaTime) - once per frame, seconds",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onFixedUpdate",
+      "signature": "onFixedUpdate(deltaTime) - before each 1/60 s physics step",
+      "doc": "onFixedUpdate(deltaTime) - before each 1/60 s physics step",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onDestroy",
+      "signature": "onDestroy() - object destruction or runtime shutdown/reset",
+      "doc": "onDestroy() - object destruction or runtime shutdown/reset",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "createGameObject",
+      "signature": "createGameObject(name) -> GameObject",
+      "doc": "createGameObject(name) -> GameObject",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "destroyGameObject",
+      "signature": "destroyGameObject(gameObject) - immediately destroy object and all descendants",
+      "doc": "destroyGameObject(gameObject) - immediately destroy object and all descendants",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getComponent",
+      "signature": "getComponent(Type) / getComponent(gameObject, Type) / object.getComponent(Type) -> live component or nil",
+      "doc": "getComponent(Type) / getComponent(gameObject, Type) / object.getComponent(Type) -> live component or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "addComponent",
+      "signature": "addComponent(gameObject, componentType) / component:addComponent(Type) -> live component on the same owner",
+      "doc": "addComponent(gameObject, componentType) / component:addComponent(Type) -> live component on the same owner",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "removeComponent",
+      "signature": "removeComponent(gameObject, componentType)",
+      "doc": "removeComponent(gameObject, componentType)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "findGameObjectByName",
+      "signature": "findGameObjectByName(name) -> GameObject or nil",
+      "doc": "findGameObjectByName(name) -> GameObject or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "findGameObjectsByComponent",
+      "signature": "findGameObjectsByComponent(componentType) -> GameObject[]",
+      "doc": "findGameObjectsByComponent(componentType) -> GameObject[]",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setParent",
+      "signature": "setParent(child, parentOrNil) - keep world pose; reject cycles",
+      "doc": "setParent(child, parentOrNil) - keep world pose; reject cycles",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getParent",
+      "signature": "getParent(child) -> GameObject or nil",
+      "doc": "getParent(child) -> GameObject or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Transform",
+      "signature": "Transform - component type token",
+      "doc": "Transform - component type token",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "RigidBody",
+      "signature": "RigidBody - component type token",
+      "doc": "RigidBody - component type token",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Collider",
+      "signature": "Collider - component type token",
+      "doc": "Collider - component type token",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "BoxCollider",
+      "signature": "BoxCollider - alias of Collider",
+      "doc": "BoxCollider - alias of Collider",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "Skybox",
+      "signature": "Skybox - component type token; first enabled Skybox supplies scene background",
+      "doc": "Skybox - component type token; first enabled Skybox supplies scene background",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setType",
+      "signature": "sky:setType('Textures'|'HDR') - Cubemap or HDR skybox (Textures is a legacy alias)",
+      "doc": "sky:setType('Textures'|'HDR') - Cubemap or HDR skybox (Textures is a legacy alias)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setHDR",
+      "signature": "sky:setHDR(Texture) - project .hdr panorama; nil clears",
+      "doc": "sky:setHDR(Texture) - project .hdr panorama; nil clears",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setFace",
+      "signature": "sky:setFace(face,Texture) - right/left/top/bottom/front/back; nil clears",
+      "doc": "sky:setFace(face,Texture) - right/left/top/bottom/front/back; nil clears",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setTextures",
+      "signature": "sky:setTextures(right,left,top,bottom,front,back)",
+      "doc": "sky:setTextures(right,left,top,bottom,front,back)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "hdr",
+      "signature": "Skybox.hdr: project-relative Radiance .hdr panorama",
+      "doc": "Skybox.hdr: project-relative Radiance .hdr panorama",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "MeshRenderer",
+      "signature": "MeshRenderer - component type token",
+      "doc": "MeshRenderer - component type token",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "material",
+      "signature": "MeshRenderer.material: project-relative .mat asset path",
+      "doc": "MeshRenderer.material: project-relative .mat asset path",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterial",
+      "signature": "mesh:setMaterial(path) - assign .mat asset, reset overrides",
+      "doc": "mesh:setMaterial(path) - assign .mat asset, reset overrides",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialColor",
+      "signature": "mesh:setMaterialColor(r,g,b) - instance color override",
+      "doc": "mesh:setMaterialColor(r,g,b) - instance color override",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialTexture",
+      "signature": "mesh:setMaterialTexture(Texture) - instance albedo override; nil clears",
+      "doc": "mesh:setMaterialTexture(Texture) - instance albedo override; nil clears",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialNormalMap",
+      "signature": "mesh:setMaterialNormalMap(Texture) - instance normal map override; nil clears",
+      "doc": "mesh:setMaterialNormalMap(Texture) - instance normal map override; nil clears",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialShader",
+      "signature": "mesh:setMaterialShader('Diffuse'|'Diffuse Bumped'|'Diffuse Transparent'|'Diffuse Reflection'|'Stochastic Texture Sampling')",
+      "doc": "mesh:setMaterialShader('Diffuse'|'Diffuse Bumped'|'Diffuse Transparent'|'Diffuse Reflection'|'Stochastic Texture Sampling')",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialNormalStrength",
+      "signature": "mesh:setMaterialNormalStrength(value) - 0..4",
+      "doc": "mesh:setMaterialNormalStrength(value) - 0..4",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialTiling",
+      "signature": "mesh:setMaterialTiling(x,y) - nonzero UV repeat scale",
+      "doc": "mesh:setMaterialTiling(x,y) - nonzero UV repeat scale",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "centerOfMassX",
+      "signature": "Vehicle.centerOfMassX: -10..10 local metres, default 0. Chassis center-of-mass offset; collision geometry stays in place.",
+      "doc": "Vehicle.centerOfMassX: -10..10 local metres, default 0. Chassis center-of-mass offset; collision geometry stays in place.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "centerOfMassY",
+      "signature": "Vehicle.centerOfMassY: -10..10 local metres, default 0. Negative values lower the chassis center of mass without locking rotation.",
+      "doc": "Vehicle.centerOfMassY: -10..10 local metres, default 0. Negative values lower the chassis center of mass without locking rotation.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "centerOfMassZ",
+      "signature": "Vehicle.centerOfMassZ: -10..10 local metres, default 0. Chassis center-of-mass offset along local Z.",
+      "doc": "Vehicle.centerOfMassZ: -10..10 local metres, default 0. Chassis center-of-mass offset along local Z.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialAlpha",
+      "signature": "mesh:setMaterialAlpha(value) - 0..1 opacity multiplier for Diffuse Transparent; defaults to 1.",
+      "doc": "mesh:setMaterialAlpha(value) - 0..1 opacity multiplier for Diffuse Transparent; defaults to 1.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "setMaterialSpecular",
+      "signature": "mesh:setMaterialSpecular(value) - 0..1",
+      "doc": "mesh:setMaterialSpecular(value) - 0..1",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "resetMaterialOverrides",
+      "signature": "mesh:resetMaterialOverrides() - restore shared asset properties",
+      "doc": "mesh:resetMaterialOverrides() - restore shared asset properties",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "ObjectName",
+      "signature": "ObjectName - component type token",
+      "doc": "ObjectName - component type token",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "LuauScript",
+      "signature": "LuauScript - attached script component (path, enabled)",
+      "doc": "LuauScript - attached script component (path, enabled)",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "self",
+      "signature": "self - GameObject owning the attached Lua Script",
+      "doc": "self - GameObject owning the attached Lua Script",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "enabled",
+      "signature": "LuauScript.enabled: boolean",
+      "doc": "LuauScript.enabled: boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "path",
+      "signature": "LuauScript.path: relative asset path",
+      "doc": "LuauScript.path: relative asset path",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "parent",
+      "signature": "GameObject.parent: GameObject or nil",
+      "doc": "GameObject.parent: GameObject or nil",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "position",
+      "signature": "Transform.position: {x,y,z}",
+      "doc": "Transform.position: {x,y,z}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "rotation",
+      "signature": "Transform.rotation: quaternion {x,y,z,w}",
+      "doc": "Transform.rotation: quaternion {x,y,z,w}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "scale",
+      "signature": "Transform.scale: {x,y,z}",
+      "doc": "Transform.scale: {x,y,z}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "mass",
+      "signature": "RigidBody.mass: number",
+      "doc": "RigidBody.mass: number",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "useGravity",
+      "signature": "RigidBody.useGravity: boolean",
+      "doc": "RigidBody.useGravity: boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "floatOnRivers",
+      "signature": "RigidBody.floatOnRivers: boolean, default false. Dynamic bodies with gravity and primitive non-trigger colliders receive river buoyancy, water drag and gentle bobbing.",
+      "doc": "RigidBody.floatOnRivers: boolean, default false. Dynamic bodies with gravity and primitive non-trigger colliders receive river buoyancy, water drag and gentle bobbing.",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "linearVelocity",
+      "signature": "RigidBody.linearVelocity: {x,y,z}",
+      "doc": "RigidBody.linearVelocity: {x,y,z}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "angularVelocity",
+      "signature": "RigidBody.angularVelocity: {x,y,z}",
+      "doc": "RigidBody.angularVelocity: {x,y,z}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "shape",
+      "signature": "Collider.shape: Box | Sphere | Capsule | Cone | Mesh; Collider.model selects a static .mesh triangle source",
+      "doc": "Collider.shape: Box | Sphere | Capsule | Cone | Mesh; Collider.model selects a static .mesh triangle source",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "radius",
+      "signature": "Collider.radius: number",
+      "doc": "Collider.radius: number",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "height",
+      "signature": "Collider.height: number",
+      "doc": "Collider.height: number",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "size",
+      "signature": "Collider.size: {x,y,z}",
+      "doc": "Collider.size: {x,y,z}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "center",
+      "signature": "Collider.center: {x,y,z}",
+      "doc": "Collider.center: {x,y,z}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "friction",
+      "signature": "Collider.friction: number",
+      "doc": "Collider.friction: number",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "bounciness",
+      "signature": "Collider.bounciness: number",
+      "doc": "Collider.bounciness: number",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "mesh",
+      "signature": "MeshRenderer.mesh: Cube | Sphere | Capsule | Cone | Plane",
+      "doc": "MeshRenderer.mesh: Cube | Sphere | Capsule | Cone | Plane",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "color",
+      "signature": "MeshRenderer.color: {x,y,z}",
+      "doc": "MeshRenderer.color: {x,y,z}",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "checkerboard",
+      "signature": "MeshRenderer.checkerboard: boolean",
+      "doc": "MeshRenderer.checkerboard: boolean",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "specular",
+      "signature": "MeshRenderer.specular: number",
+      "doc": "MeshRenderer.specular: number",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "name",
+      "signature": "GameObject.name: string",
+      "doc": "GameObject.name: string",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "value",
+      "signature": "ObjectName.value: string",
+      "doc": "ObjectName.value: string",
+      "params": [],
+      "returns": ""
+    }
+  ]
+}

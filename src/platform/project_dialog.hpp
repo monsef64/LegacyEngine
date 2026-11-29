@@ -57,7 +57,7 @@ class ProjectDialog {
                                {"Wavefront OBJ", "obj"},
                                {"Half-Life MDL", "mdl"},
                                {"LegacyEngine Mesh", "lemesh"},
-                               {"AngelScript", "as"},
+                               {"LuauScript", "as"},
                                {"Images", "png;jpg;jpeg;bmp;tga;hdr"},
                                {"Audio", "wav;mp3;ogg;flac"},
                                {"All files", "*"}};

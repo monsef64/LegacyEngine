@@ -5,8 +5,9 @@
 #include "effects/laser_update.hpp"
 #include "engine_version.hpp"
 #include "platform/application_lifecycle.hpp"
-#include "scripting/angel_runtime.hpp"
 #include "scripting/gameplay_host.hpp"
+#include "scripting/luau_platform.hpp"
+#include "scripting/luau_runtime.hpp"
 #include <cctype>
 #include <imgui_internal.h>
 // LegacyEngine - Scene editing and runtime orchestration.
@@ -318,17 +319,21 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     std::string currentProject, projectError, savedProjectState, lastWindowTitle, backupStatus;
     bool projectDirty = true;
     InputState input;
-    AngelRuntime scripting;
+    LuauRuntime scripting;
     ScriptEditor scriptEditor;
-    configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] { return browser.assets.root.parent_path().filename().string(); });
+    configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] {
+        return browser.assets.root.parent_path().filename().string();
+    });
     scripting.setLogger([&](const std::string& text) {
         diagnostics.message(text);
-        SDL_Log("AngelScript: %s", text.c_str());
+        SDL_Log("LuauScript: %s", text.c_str());
     });
     scripting.setInputQuery(
         [&](const std::string& name, int phase) { return input.button(name, phase); });
     scripting.setMouseLock([&](bool locked) {
-        if (locked && !input.enabled) return false;
+        if (locked && !input.enabled) {
+            return false;
+        }
         return input.lockCursor(locked);
     });
     input.window = window;
@@ -349,6 +354,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     };
     ImVec2 gameImageOrigin{}, gameImageSize{};
     bool playAfterGameFrame = false;
+    PreloadBackdrop playLoadingBackdrop;
     bool tpsMouseOwned = false;
     bool showFPS = false, showGameColliders = false, showProfiler = false;
     FrameProfiler profiler;
@@ -433,14 +439,18 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             renderer.setAssetRoot(assets.root);
             renderer.setShadowSettings(renderingSettings.shadows);
             renderer.gpuInstancing = renderingSettings.gpuInstancing;
+            renderer.backfaceCulling = renderingSettings.backfaceCulling;
             auto prepared = preloadBeforePlay(
                 assets,
                 projectMeshes,
                 ProjectIO::encode(loadedWorld, source, loadedCamera, projectMeshes),
                 renderer,
-                window);
+                window,
+                std::nullopt,
+                0,
+                false); // Keep the launcher/previous editor visible until fully ready.
             // Warm first-use terrain/foliage, sky, materials and lightmaps into a
-            // private surface. Only the loading screen is presented, never this
+            // private surface. Keep the previous UI presented, never this
             // partial editor frame. Ordinary draws also wait on new asset misses.
             {
                 SceneSurface warm;
@@ -489,6 +499,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             renderingSettings.apply();
             renderer.setShadowSettings(renderingSettings.shadows);
             renderer.gpuInstancing = renderingSettings.gpuInstancing;
+            renderer.backfaceCulling = renderingSettings.backfaceCulling;
             renderer.setAssetRoot(browser.assets.root);
             error = e.what();
             return false;
@@ -1361,7 +1372,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (ImGui::MenuItem("Layers")) {
                     layerSettings.visible = true;
                 }
-                if (ImGui::MenuItem("Rendering")) {
+                if (ImGui::MenuItem("Engine Settings")) {
                     renderingSettings.visible = true;
                 }
                 if (ImGui::BeginMenu("Levels",
@@ -1434,7 +1445,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     openManual("index.html");
                 }
 
-                if (ImGui::MenuItem("AngelScript Reference")) {
+                if (ImGui::MenuItem("Luau Script Reference")) {
                     openManual("scripting-reference.html");
                 }
                 if (ImGui::MenuItem("GitHub")) {
@@ -1508,8 +1519,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::SetNextWindowSize(ImVec2(540, 320), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSizeConstraints(ImVec2(360, 220),
                                                 ImGui::GetMainViewport()->WorkSize);
-            if (ImGui::Begin("Rendering", &renderingSettings.visible)) {
+            if (ImGui::Begin("Engine Settings", &renderingSettings.visible)) {
                 ImGui::SeparatorText("Rendering");
+                if (ImGui::Checkbox("Backface culling", &renderingSettings.backfaceCulling)) {
+                    const bool after = renderingSettings.backfaceCulling;
+                    renderingSettings.backfaceCulling = !after;
+                    history.perform(world, selectedEntity, [&, after](bool forward) {
+                        renderingSettings.backfaceCulling = forward ? after : !after;
+                        renderer.backfaceCulling = renderingSettings.backfaceCulling;
+                        renderingSettings.save(browser.assets);
+                    });
+                }
                 if (ImGui::Checkbox("GPU instancing", &renderingSettings.gpuInstancing)) {
                     const bool after = renderingSettings.gpuInstancing;
                     renderingSettings.gpuInstancing = !after;
@@ -1715,7 +1735,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (ImGui::BeginPopupModal(
                 "About LegacyEngine", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::Text("LegacyEngine %s", EngineVersion::version);
-            ImGui::TextUnformatted("3D scene editor with AngelScript");
+            ImGui::TextUnformatted("3D scene editor with LuauScript");
             ImGui::TextUnformatted("SDL3 / OpenGL / Dear ImGui / Jolt");
             if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 ImGui::CloseCurrentPopup();
@@ -1864,11 +1884,12 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     renderer,
                     gameWindow ? gameWindow : window,
                     gameWindow ? std::nullopt
-                               : std::optional<SDL_FRect>{
-                                     SDL_FRect{gameImageOrigin.x - ImGui::GetMainViewport()->Pos.x,
-                                               gameImageOrigin.y - ImGui::GetMainViewport()->Pos.y,
-                                               gameImageSize.x,
-                                               gameImageSize.y}});
+                               : std::optional<SDL_FRect>{SDL_FRect{
+                                     gameImageOrigin.x - ImGui::GetMainViewport()->Pos.x,
+                                     gameImageOrigin.y - ImGui::GetMainViewport()->Pos.y,
+                                     gameImageSize.x,
+                                     gameImageSize.y}},
+                    gameWindow ? 0 : playLoadingBackdrop.texture());
             } catch (const std::exception& e) {
                 projectError = e.what();
                 SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Play preload failed: %s", e.what());
@@ -2780,6 +2801,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
         renderer.setShadowSettings(renderingSettings.shadows);
         renderer.gpuInstancing = renderingSettings.gpuInstancing;
+        renderer.backfaceCulling = renderingSettings.backfaceCulling;
         renderer.setAssetRoot(browser.assets.root);
         renderer.updateSkyboxFades(world, playMode.playing() ? std::min(seconds, .25f) : 0.0f);
         updateHierarchy(world);
@@ -2804,15 +2826,26 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         });
         if (playMode.playing()) {
             dispatchScriptContacts(scripting, physics);
-            float u=-1,v=-1;
-            if (input.mouseLocked) u=v=.5f;
-            else if (gameWindow) {
-                int w=0,h=0; float x=0,y=0; SDL_GetWindowSize(gameWindow,&w,&h); SDL_GetMouseState(&x,&y);
-                u=x/std::max(1,w); v=y/std::max(1,h);
-            } else if (gameImageSize.x>0 && gameImageSize.y>0) {
-                auto position=ImGui::GetMousePos(); u=(position.x-gameImageOrigin.x)/gameImageSize.x; v=(position.y-gameImageOrigin.y)/gameImageSize.y;
+            float u = -1, v = -1;
+            if (input.mouseLocked) {
+                u = v = .5f;
+            } else if (gameWindow) {
+                int w = 0, h = 0;
+                float x = 0, y = 0;
+                SDL_GetWindowSize(gameWindow, &w, &h);
+                SDL_GetMouseState(&x, &y);
+                u = x / std::max(1, w);
+                v = y / std::max(1, h);
+            } else if (gameImageSize.x > 0 && gameImageSize.y > 0) {
+                auto position = ImGui::GetMousePos();
+                u = (position.x - gameImageOrigin.x) / gameImageSize.x;
+                v = (position.y - gameImageOrigin.y) / gameImageSize.y;
             }
-            scripting.postMouse(scriptMousePick(world,physics,u,v,gameVisible && input.enabled && input.mouseEnabled),input.mousePressed[1],input.mouseReleased[1]);
+            scripting.postMouse(
+                scriptMousePick(
+                    world, physics, u, v, gameVisible && input.enabled && input.mouseEnabled),
+                input.mousePressed[1],
+                input.mouseReleased[1]);
         }
 
         profiler.checkpoint(ProfilePart::Physics);
@@ -2878,6 +2911,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
         renderer.setShadowSettings(renderingSettings.shadows);
         renderer.gpuInstancing = renderingSettings.gpuInstancing;
+        renderer.backfaceCulling = renderingSettings.backfaceCulling;
         renderer.setAssetRoot(browser.assets.root);
         if (width > 0 && height > 0) {
             // The Scene/level view never renders at the faster Game cadence.
@@ -3043,6 +3077,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             }
             if (gameVisible && playMode.active()) {
+                GameServices::finishFrame(
+                    gameSurface.framebuffer, gameSurface.width, gameSurface.height);
                 glBindFramebuffer(GL_FRAMEBUFFER, gameSurface.framebuffer);
             }
             if (gameWindow && gameVisible) {
@@ -3225,6 +3261,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (!running && scriptEditor.hasUnsaved()) {
             running = true;
             exitRequested = true;
+        }
+        if (playAfterGameFrame && !separateGame) {
+            playLoadingBackdrop.capture(width, height);
         }
         SDL_GL_SwapWindow(window);
         if (playMode.active()) {

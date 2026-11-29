@@ -33,6 +33,8 @@
 class Renderer {
   public:
     std::string materialError, modelError;
+    bool backfaceCulling =
+        true; // Ordinary mesh/terrain faces; special two-sided passes retain their own policy.
     bool gpuInstancing = true; // Opaque compatible meshes batch automatically.
     unsigned instancedDrawCalls = 0, instancedObjects = 0;
     Occlusion::Bake occlusion;

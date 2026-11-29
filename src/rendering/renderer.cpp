@@ -514,6 +514,12 @@ void Renderer::draw(World& world,
                     std::uint64_t cameraKey,
                     Entity visibilityCamera,
                     bool prefabPreview) {
+    if (backfaceCulling) {
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK);
+    } else {
+        glDisable(GL_CULL_FACE);
+    }
     CameraEffects composed = effects ? *effects : CameraEffects{};
     if (!composingEffects_) {
         bool found = false;
@@ -1444,6 +1450,12 @@ void Renderer::prepareLighting(World& world,
                                const Mat4& viewProjection,
                                Vec3 cameraPosition,
                                bool prefabPreview) {
+    if (backfaceCulling) {
+        glEnable(GL_CULL_FACE);
+        glCullFace(GL_BACK);
+    } else {
+        glDisable(GL_CULL_FACE);
+    }
     auto& lights = lights_;
     Lighting::gather(world, viewProjection, cameraPosition, lights, shadowSettings_.mode == 0);
     if (prefabPreview) {

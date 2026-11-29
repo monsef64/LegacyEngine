@@ -11,9 +11,9 @@ left, Inspector right, Scene/Game in the center and Assets/Console below. Consol
 is read-only and supports Clear/Copy. The integrated code editor is an authoring
 panel, separate from the Console and gameplay UI.
 
-Create `.as` assets in Assets, double-click to edit, then attach via Add Component >
-AngelScript and its asset picker. The Assets context action can attach a selected
-`.as` asset to the selected object. See [Learn AngelScript](learn-angelscript.md).
+Create `.luau` assets in Assets, double-click to edit, then attach via Add Component >
+Luau Script and its asset picker. The Assets context action can attach a selected
+`.luau` asset to the selected object. See [Learn Luau](learn-luau.md).
 
 Scene navigation: hold **right mouse** to look and move with WASD/QE. The cursor
 is hidden during look and restored on release or focus loss. Shift moves faster;
@@ -208,7 +208,7 @@ The Assets spacing slider sits left of the view-mode buttons. It changes grid
 cell spacing only and is disabled in list view. Inspector's header displays the
 object name, layer and unlabeled Active checkbox on a single row. Scene editing
 always uses freecam controls; the old toolbar toggle has been removed (Game
-FPSCamera movement settings are unchanged). Layers and Rendering are available
+FPSCamera movement settings are unchanged). Layers and Engine Settings are available
 directly from Project, without a Project Settings submenu.
 
 See [static 3D model import](models.md) for Assimp format choices, baked model
@@ -604,11 +604,14 @@ behavior.
 
 ### Loading feedback inside Game
 
-Startup/Play preloading shows only centered `Loading..` text over the Game view,
+Play preloading shows only centered `Loading..` text over the Game view,
 not a full-editor loading screen or progress bar. In a separate Game window and
 in exported games, the text is centered in that window. Level transitions show
 the same text in the rendered Game surface while staged assets load. Dependency
 preloading remains enabled; scripts still start only after required assets are ready.
+During blocking Play preload the surrounding editor remains a frozen snapshot,
+not an independently interactive UI. It is captured from the completed back buffer
+before swap rather than read from an unreliable composited front buffer.
 
 ### Saving added prefab children and keeping instance assignments
 
@@ -666,8 +669,9 @@ and Settings are protected from accidental reuse. Both picker modes support
 folder creation and cancellation without leaving the launcher.
 
 The editor is revealed only after its saved current scene and referenced assets
-have been prepared. A Loading screen replaces progressive first-open object and
-texture appearance. A failed startup open stays in the launcher; a failed later
+have been prepared and first-use rendering has warmed privately. Project opening
+keeps the launcher or previous editor image visible; it does not present a black
+loading screen or a partially loaded editor. A failed startup open stays in the launcher; a failed later
 open keeps the previous editor world. Newly assigned scene assets also complete
 their first-use loading before drawing; very large assignments can pause a frame.
 Manual verification steps are recorded in `docs/manual/asset-streaming-and-cpu.md`
@@ -694,7 +698,7 @@ of projects and included in settings undo/redo. Existing settings without the ne
 preference select Integrated Editor. The former unused external-editor slot is
 retained only for file compatibility; Sublime is not an offered choice.
 
-Double-click an `.as` asset or use **Edit script** in its context menu. Code/Zed
+Double-click a `.luau`, `.lua`, or `.ls` asset or use **Edit script** in its context menu. Code/Zed
 launch with a separate filename argument, not shell-interpolated commands. Their
 CLI must be installed/on PATH; Windows Code also checks standard installation
 locations for Code.exe. Launch failures are reported by Assets. The integrated
@@ -708,12 +712,13 @@ panel can be reopened from **Windows → Integrated Editor** or Settings.
 - Undo/redo, selection, clipboard, find/replace, multi-cursor editing and bracket
   matching supplied by the native text editor widget. **Ctrl+S** saves; **Ctrl+F**
   opens find; **Ctrl+Space** requests completion.
-- Automatic API completion for `self`, supported explicitly typed handles, namespace
+- Automatic API completion for `self`, catalogued component and namespace
   members and language keywords. Labels show signatures. This is lightweight
   declaration inference, not a full semantic language server; arbitrary expressions
   and scope-perfect type inference are not promised.
-- Unsaved buffers compile after a short debounce using the real AngelScript bindings
-  on a bounded background job. Compiler globals are **never executed**. Stale results
+- Unsaved buffers compile after a short debounce using the native Luau compiler
+  on a bounded background job. This checks syntax, not semantic API/type correctness.
+  Source is **never executed** by checking. Stale results
   are ignored. Errors/warnings appear in line markers and a clickable diagnostics
   list; **Check** requests another compilation.
 - **Save** enforces the runtime's 64 KiB source limit, detects external file changes
@@ -727,3 +732,17 @@ Authoring buffers are not scene/component properties and do not roll back on Sto
 Saving does not hot-reload running modules: Stop and Play to load source changes.
 Runtime errors still go to the diagnostics Console; editor markers are compile
 errors, not a debugger. No runtime eval, gameplay UI or script pre-quit hook is added.
+
+
+### Offscreen hierarchy rows
+
+The hierarchy flattens expanded/search-matching branches and clips fixed-height
+rows to the scrolling viewport. Offscreen objects are not deleted or hidden in the
+scene; their row widgets/icons/text simply are not submitted. A parent-to-children
+index avoids repeatedly scanning the entire scene for each displayed row.
+Shift selection uses the full logical expanded row order, including offscreen
+rows. Open context-menu and active drag-source rows remain submitted while needed.
+Search still includes ancestors and temporarily expands matching paths; collapsed
+branches remain excluded outside search. Tree expansion changes appear on the next
+frame. ECS enumeration, filtering and flat-list construction still run each frame;
+this is UI submission culling, not a claim of constant-time scene traversal.

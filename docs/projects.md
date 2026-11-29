@@ -3,7 +3,7 @@ Use one project per directory:
 
 ```text
 MyProject/
-  MyProject.legacy                 # structured JSON; version 28 with AngelScript
+  MyProject.legacy                 # structured JSON; version 29 with Luau
   Assets/                         # scripts, audio and other imported assets
   Settings/
     ProjectSettings.json          # project/editor-camera settings
@@ -31,8 +31,9 @@ and `Assets/Levels/levels.json` records creation order and the current level.
 Project Save/Save As carries these assets with the project. Existing single-scene
 projects remain readable; the first level save creates their Main level.
 
-AngelScript runtime level-switching functions are not implemented. Use the editor
-menus outside Play; native transitions stage/validate worlds before replacement.
+Luau level functions include `loadLevel`, `loadLevelAsync`, `unloadLevel` and
+`restartLevel`; requests are applied through native level services. See
+[gameplay services](gameplay-scripting.md). Outside Play use the editor menus.
 Stop restores the edit-time scene, camera, selection and undo history.
 
 Right-click the Hierarchy root and choose **Rename Level...** to rename the active
@@ -41,13 +42,13 @@ names are rejected without changing the current level.
 
 ## Object activity in saved levels
 
-Inspector **Active** and `self.setActive(enabled)` persist the local activity
+Inspector **Active** and `self:setActive(enabled)` persist the local activity
 flag with the GameObject. Missing flags in old files default to active. Effective
 activity also depends on parents; a disabled parent does not overwrite its
 children’s local flags. Activity participates in scene Undo/Redo and Play/Stop
 restoration. Script VM state is not serialized; attachment modules restart when the level plays.
 
-Files with an AngelScript component use JSON version 28. Earlier supported scene
+Files with a Luau Script component use JSON version 29. Earlier supported scene
 formats remain readable. The old component wire slots are not repurposed, and
 unsupported retired script records are discarded on load rather than converted.
 

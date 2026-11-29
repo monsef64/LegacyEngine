@@ -1,38 +1,38 @@
 #include "prefabs/prefab.hpp"
 #include "project/project_io.hpp"
-#include "scripting/angel_runtime.hpp"
+#include "scripting/luau_runtime.hpp"
 #include <iostream>
 int main() {
     AssetManager assets;
     assets.root = std::filesystem::current_path() / ".cache/parity-assets";
     std::filesystem::create_directories(assets.root);
     const std::string source = R"(
-RigidBody@ body;
-GameObject@ target;
-void Awake() {
-    print(body !is null && body.isValid() ? "Inspector body resolved" : "body missing");
-    print(target !is null && target.isAlive() ? "Inspector object resolved" : "target missing");
-    if(body !is null) body.setVelocity(Vector3(1,2,3));
-    print(Random::randomInt(7,7)==7 ? "random callable" : "random unavailable");
-    print(Input::isKeyDown(-1) ? "unexpected key" : "unbound input neutral");
-}
-void LevelLoaded(string name) { print("loaded: "+name); }
-void LevelFailedToLoad(string name,string error) { print("failed: "+name+": "+error); }
+global RigidBody body
+global GameObject target
+function onStart()
+    print(body ~= nil and "Inspector body resolved" or "body missing")
+    print(target ~= nil and "Inspector object resolved" or "target missing")
+    if body then body:setVelocity(Vector3(1,2,3)) end
+    print(randomInt(7,7) == 7 and "random callable" or "random unavailable")
+    print(isKeyDown(-1) and "unexpected key" or "unbound input neutral")
+end
+function onLevelLoaded(name) print("loaded: " .. name) end
+function onLevelFailedToLoad(name, err) print("failed: " .. name .. ": " .. err) end
 )";
-    std::ofstream(assets.root / "Example.as") << source;
-    auto fields = AngelRuntime::inspectFields(source);
+    std::ofstream(assets.root / "Example.luau") << source;
+    auto fields = LuauRuntime::inspectFields(source);
     std::cout << "Discovered fields: " << fields.size() << "\n";
     World world;
     auto owner = world.create(), target = world.create();
     world.add(owner, Transform{});
     world.add(target, Transform{});
     world.add(target, RigidBody{});
-    AngelScript attachment;
-    attachment.path = "Example.as";
+    LuauScript attachment;
+    attachment.path = "Example.luau";
     attachment.fields["body"] = ScriptReference{"RigidBody", target};
     attachment.fields["target"] = ScriptReference{"GameObject", target};
     world.add(owner, attachment);
-    AngelRuntime runtime;
+    LuauRuntime runtime;
     runtime.setLogger([](const std::string& message) { std::cout << message << "\n"; });
     runtime.start(world, assets);
     runtime.postLevel("Example");
@@ -43,7 +43,7 @@ void LevelFailedToLoad(string name,string error) { print("failed: "+name+": "+er
     auto text = ProjectIO::encode(world, "", OrbitCamera{}, meshes);
     ProjectIO::Loaded decoded;
     ProjectIO::decode(text, decoded, meshes);
-    decoded.world.each<AngelScript>([&](Entity, const AngelScript& script) {
+    decoded.world.each<LuauScript>([&](Entity, const LuauScript& script) {
         const auto ref = std::get<ScriptReference>(script.fields.at("body"));
         std::cout << "Reloaded reference: " << ref.type
                   << ", live=" << decoded.world.alive(ref.entity) << "\n";

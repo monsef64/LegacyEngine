@@ -1,4 +1,4 @@
 e110457ce10761b4568189765cbe7fb0dc39c47b
 
 https://github.com/goossens/ImGuiColorTextEdit
-Only AngelScript and its C tokenizer are enabled.
+Lua language definition enabled as Luau for .luau, .lua and .ls; engine completions are supplied separately.

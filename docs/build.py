@@ -74,16 +74,13 @@ def build(output, revision='main'):
 
         def highlight_block(match):
             language = match.group(1)
-            alias = 'cpp' if language in ('angelscript', 'as') else language
+            alias = 'lua' if language == 'luau' else language
             try:
                 lexer = get_lexer_by_name(alias)
             except ClassNotFound:
                 return match.group(0)
             code = html.unescape(match.group(2))
             colored = highlight(code, lexer, HtmlFormatter(nowrap=True))
-            if language in ('angelscript', 'as'):
-                # C++ highlighting is close, but AngelScript's handle token is valid.
-                colored = colored.replace('<span class="err">@</span>', '<span class="o">@</span>')
             return f'<pre class="highlight"><code class="language-{language}">{colored}</code></pre>'
         content = re.sub(r'<pre><code class="language-([a-zA-Z0-9_+-]+)">(.*?)</code></pre>', highlight_block, content, flags=re.S)
 

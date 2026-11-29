@@ -17,7 +17,7 @@ The level-editor freecam is unaffected.
 
 Use Inspector controls during Play to preview recoil. The component can start
 a configured burst/sequence automatically with Play on start. Recoil-specific
-commands are exposed through `self.GetComponent(@recoil)`; see [supported fields/commands](components-scripting.md).
+commands are exposed through `self:getComponent(Recoil)`; see [supported fields/commands](components-scripting.md).
 
 ## Settings
 
@@ -61,10 +61,10 @@ fire weapons, emit muzzle particles or apply damage.
 
 Author scheduled keys through Inspector.
 
-## AngelScript availability
+## Luau availability
 
 This page describes native editor/component behavior. Typed component handles and
 the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).

@@ -41,7 +41,8 @@ for folder, filename, target in [
     ('stb', 'LICENSE', 'stb.txt'), ('monocypher', 'LICENCE.md', 'Monocypher.txt')]:
     copy(ROOT / 'third_party' / folder / filename, target)
 copy(ROOT / 'LICENSE', 'LegacyEngine.txt')
-comments(args.build / '_deps/angelscript-src/sdk/angelscript/include/angelscript.h', 'AngelScript.txt')
+copy(args.build / '_deps/luau-src/LICENSE.txt', 'Luau.txt')
+copy(args.build / '_deps/luau-src/lua_LICENSE.txt', 'Luau-Lua.txt')
 comments(ROOT / 'third_party/glad/include/KHR/khrplatform.h', 'Khronos.txt')
 # simdjson distributes the complete Apache-2.0 text, also referenced by glad.
 copy(ROOT / 'third_party/simdjson/LICENSE', 'Apache-2.0.txt')

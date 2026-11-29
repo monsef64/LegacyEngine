@@ -33,10 +33,10 @@ a folder inside the project's Assets directory. Existing files are not replaced.
 The selected Decal's projector box is shown in the editor; an opaque surface must
 intersect that box to receive the projected texture.
 
-## AngelScript availability
+## Luau availability
 
 This page describes native editor/component behavior. Typed component handles and
 the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).

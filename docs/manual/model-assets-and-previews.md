@@ -51,6 +51,6 @@ No automated tests were added or run. Performance changes have not been benchmar
 
 ## Current scripting scope
 
-For current scripting checks, use [AngelScript verification](angelscript.md).
+For current scripting checks, use [Luau verification](luau.md).
 Only callbacks and bindings in the [API reference](../scripting-reference.md) are
 supported; native editor/component checks here do not imply script bindings.

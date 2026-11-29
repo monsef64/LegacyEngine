@@ -15,6 +15,7 @@
 #include <imgui.h>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -111,7 +112,7 @@ copyLevelObject(World& sourceWorld, Entity source, World& world, bool preservePa
         world.add(copy, Vehicles::parse(Vehicles::settings(*v)));
     }
     component(ObjectName{});
-    component(AngelScript{});
+    component(LuauScript{});
 
     component(Camera{});
     component(CharacterController{});
@@ -200,7 +201,7 @@ copyLevelHierarchy(World& sourceWorld, Entity source, World& world, bool preserv
         if (i || preserveParent) {
             setParent(world, copies[i], remap(parent));
         }
-        if (auto* script = world.tryGet<AngelScript>(copies[i])) {
+        if (auto* script = world.tryGet<LuauScript>(copies[i])) {
             for (auto& [name, field] : script->fields) {
                 if (auto* ref = std::get_if<ScriptReference>(&field)) {
                     ref->entity = remap(ref->entity);
@@ -286,7 +287,7 @@ inline Entity duplicateHierarchySelection(World& world, Entity primary) {
             if (parent != Entity{}) {
                 setParent(world, copy, remap(parent));
             }
-            if (auto* script = world.tryGet<AngelScript>(copy)) {
+            if (auto* script = world.tryGet<LuauScript>(copy)) {
                 for (auto& [name, field] : script->fields) {
                     if (auto* ref = std::get_if<ScriptReference>(&field)) {
                         ref->entity = remap(ref->entity);
@@ -500,7 +501,51 @@ inline bool drawLevelObjects(World& world,
         }
         ImGui::Separator();
         ImGui::BeginChild("Objects", ImVec2(0, 0));
-        auto row = [&](auto&& self, const LevelObject& object, int depth) -> void {
+        // Build adjacency once rather than scanning the full scene for every row.
+        std::unordered_map<std::uint64_t, std::vector<const LevelObject*>> children;
+        std::vector<const LevelObject*> roots;
+        for (const auto& object : objects) {
+            const auto parent = getParent(world, object.entity);
+            if (parent == Entity{} || !world.alive(parent)) {
+                roots.push_back(&object);
+            } else {
+                children[hierarchyKey(parent)].push_back(&object);
+            }
+        }
+        struct FlatRow {
+            const LevelObject* object;
+            int depth;
+        };
+        std::vector<FlatRow> flatRows;
+        flatRows.reserve(objects.size());
+        auto flatten = [&](auto&& self, const LevelObject& object, int depth) -> void {
+            const auto key = hierarchyKey(object.entity);
+            if (!world.alive(object.entity) || !visible.count(key)) {
+                return;
+            }
+            const auto found = children.find(key);
+            if (found != children.end() && known.insert(key).second) {
+                collapsed.insert(key);
+            }
+            flatRows.push_back({&object, depth});
+            if (depth < 128 && found != children.end() &&
+                (!collapsed.count(key) || search.InputBuf[0])) {
+                for (const auto* child : found->second) {
+                    self(self, *child, depth + 1);
+                }
+            }
+        };
+        static Entity popupRow, dragRow;
+        if (!ImGui::IsPopupOpen(nullptr,
+                                ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+            popupRow = {};
+        }
+        if (!ImGui::GetDragDropPayload()) {
+            dragRow = {};
+        }
+        const float objectHeight =
+            std::max({20.0f, ImGui::GetTextLineHeight() + 4, ImGui::GetFrameHeight()});
+        auto row = [&](const LevelObject& object, int depth) -> void {
             if (!world.alive(object.entity) || !visible.count(hierarchyKey(object.entity))) {
                 return;
             }
@@ -524,14 +569,8 @@ inline bool drawLevelObjects(World& world,
             } else if (prefab) {
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.35f, .65f, 1, 1));
             }
-            const bool hasChildren =
-                std::any_of(objects.begin(), objects.end(), [&](const LevelObject& other) {
-                    return getParent(world, other.entity) == object.entity;
-                });
             const auto key = hierarchyKey(object.entity);
-            if (hasChildren && known.insert(key).second) {
-                collapsed.insert(key);
-            }
+            const bool hasChildren = children.count(key) != 0;
             if (hasChildren) {
                 // Let the Hierarchy background show through in every button state.
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
@@ -550,14 +589,13 @@ inline bool drawLevelObjects(World& world,
                 ImGui::SameLine(0, 2);
             }
             const auto iconPos = ImGui::GetCursorScreenPos();
-            drawnRows.push_back(object.entity);
             // Reserve pixels rather than spaces (font-dependent widths can overlap the icon).
             if (ImGui::Selectable(("##object" + std::to_string(object.entity.index)).c_str(),
                                   std::find(hierarchySelection.begin(),
                                             hierarchySelection.end(),
                                             object.entity) != hierarchySelection.end(),
                                   ImGuiSelectableFlags_AllowDoubleClick,
-                                  ImVec2(0, std::max(20.0f, ImGui::GetTextLineHeight() + 4)))) {
+                                  ImVec2(0, objectHeight))) {
                 if (ImGui::GetIO().KeyShift && world.alive(selected)) {
                     auto first = std::find(previousRows.begin(), previousRows.end(), selected),
                          last = std::find(previousRows.begin(), previousRows.end(), object.entity);
@@ -587,6 +625,7 @@ inline bool drawLevelObjects(World& world,
                 renameRequested = true;
             }
             if (ImGui::BeginPopupContextItem("Object actions")) {
+                popupRow = object.entity;
                 if (vehicleWheelsRequest && world.has<Vehicle>(object.entity) &&
                     ImGui::MenuItem("Create wheel meshes")) {
                     *vehicleWheelsRequest = object.entity;
@@ -638,6 +677,7 @@ inline bool drawLevelObjects(World& world,
                 ImGui::EndPopup();
             }
             if (ImGui::BeginDragDropSource()) {
+                dragRow = object.entity;
                 ImGui::SetDragDropPayload("LEVEL_OBJECT", &object.entity, sizeof(Entity));
                 ImGui::TextUnformatted(object.name.c_str());
                 ImGui::EndDragDropSource();
@@ -662,13 +702,6 @@ inline bool drawLevelObjects(World& world,
             }
             ImGui::PopID();
             ImGui::PopID();
-            if (depth < 128 && (!collapsed.count(key) || search.InputBuf[0])) {
-                for (const auto& child : objects) {
-                    if (getParent(world, child.entity) == object.entity) {
-                        self(self, child, depth + 1);
-                    }
-                }
-            }
         };
         // Level root is not an entity; dropping here unparents selected roots.
         ImGui::SetNextItemOpen(true, search.InputBuf[0] ? ImGuiCond_Always : ImGuiCond_Once);
@@ -702,9 +735,26 @@ inline bool drawLevelObjects(World& world,
                           ImGui::GetColorU32(ImGuiCol_Text));
         if (rootOpen) {
             ImGui::Indent(8);
-            for (const auto& object : objects) {
-                if (getParent(world, object.entity) == Entity{}) {
-                    row(row, object, 0);
+            for (const auto* object : roots) {
+                flatten(flatten, *object, 0);
+            }
+            for (const auto& item : flatRows) {
+                drawnRows.push_back(item.object->entity);
+            }
+            // Clipping skips widget/icon/text submission, but logical row order
+            // remains complete for Shift selection across offscreen objects.
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(flatRows.size()),
+                          objectHeight + ImGui::GetStyle().ItemSpacing.y);
+            for (int i = 0; i < static_cast<int>(flatRows.size()); ++i) {
+                if (flatRows[i].object->entity == popupRow ||
+                    flatRows[i].object->entity == dragRow) {
+                    clipper.IncludeItemByIndex(i);
+                }
+            }
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                    row(*flatRows[i].object, flatRows[i].depth);
                 }
             }
             if (visible.empty() && search.InputBuf[0]) {

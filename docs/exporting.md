@@ -78,9 +78,9 @@ cause renderer initialization errors; inspect the player log for the failing sta
 
 Exports collect a dependency closure from the scene and every registered level.
 Every project `.prefab` is also a dependency root, including its component-referenced
-`.as` scripts and discovered native assets. Keeping unused prefabs can increase
+`.luau` scripts and discovered native assets. Keeping unused prefabs can increase
 package size; move development-only prefabs outside Assets when they must not ship.
-This packaging behavior does not imply an AngelScript spawn binding.
+Runtime spawning uses the Luau `spawn` factory; see the scripting reference.
 
 Referenced materials, model containers, animations, prefabs, terrain layers,
 foliage, images, audio, lightmaps and script dependencies are followed recursively.
@@ -89,7 +89,7 @@ members travel with their model container; exports do not rewrite those containe
 or remove individual embedded members. Engine runtime resources and project
 Settings are retained separately from this Assets filtering.
 
-Referenced `.as` sources ship with the package and compile in the standalone
+Referenced `.luau`, `.lua`, and `.ls` sources ship with the package and compile in the standalone
 player. Explicitly declare additional assets that are not discoverable from native
 scene/component references in `Settings/ExportAssets.json`:
 

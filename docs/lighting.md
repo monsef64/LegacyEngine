@@ -69,10 +69,10 @@ Soft is filtered shadow mapping, not physically sized area-light penumbrae.
 Backface culling is already enabled for solid meshes, including mirrored-winding
 handling; no additional culling system is required.
 
-## AngelScript availability
+## Luau availability
 
 This page describes native editor/component behavior. Typed component handles and
 the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).

@@ -14,10 +14,10 @@ int main() {
     unsigned char* pixels;
     int w, h;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
-    AngelRuntime runtime;
+    LuauRuntime runtime;
     {
         ScriptEditor editor;
-        editor.open("data/examples/angelscript/CharacterFPS.as");
+        editor.open("data/examples/luau/CharacterFPS.luau");
         for (int i = 0; i < 30; ++i) {
             ImGui::NewFrame();
             editor.draw();

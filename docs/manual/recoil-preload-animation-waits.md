@@ -21,6 +21,6 @@ OpenGL and Windows MinGW-w64, both editor Play and exported player.
 
 ## Current scripting scope
 
-For current scripting checks, use [AngelScript verification](angelscript.md).
+For current scripting checks, use [Luau verification](luau.md).
 Only callbacks and bindings in the [API reference](../scripting-reference.md) are
 supported; native editor/component checks here do not imply script bindings.

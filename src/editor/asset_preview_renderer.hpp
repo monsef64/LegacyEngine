@@ -458,7 +458,7 @@ class AssetPreviewRenderer {
             return;
         }
         const auto extension = AssetManager::extension(path);
-        if ((extension == ".as" || extension == ".lua" || extension == ".ls") ||
+        if ((extension == ".luau" || extension == ".lua" || extension == ".ls") ||
             extension == ".txt" || extension == ".md" || extension == ".json") {
             std::ifstream file(assets.resolve(path), std::ios::binary);
             if (!file) {
