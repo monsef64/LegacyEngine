@@ -41,10 +41,6 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
     std::set<std::string> used;
     std::deque<std::string> pending;
     auto include = [&](const std::string& key) {
-        const auto extension = AssetManager::extension(key);
-        if (extension == ".lua" || extension == ".ls") {
-            return; // Retired script assets.
-        }
         for (const auto& prefix : linkedDirectories) {
             if (key.rfind(prefix, 0) == 0) {
                 throw std::runtime_error(
@@ -238,7 +234,8 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                           ext == ".lemesh" || ext == ".terrain" || ext == ".prefab" ||
                           ext == ".level" || ext == ".legacy" || ext == ".leanim" ||
                           ext == ".cubemap" || ext == ".controller" || ext == ".gltf";
-        const bool text = ext == ".as" || ext == ".obj" || ext == ".mtl";
+        const bool text =
+            ext == ".luau" || ext == ".lua" || ext == ".ls" || ext == ".obj" || ext == ".mtl";
         if (json) {
             // Engine JSON assets may be compressed model/terrain containers.
             if (ext == ".level" || ext == ".prefab" || ext == ".legacy") {

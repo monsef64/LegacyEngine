@@ -289,7 +289,7 @@ class AssetBrowser {
             remap(a.model);
         });
 
-        world.each<AngelScript>([&](Entity, AngelScript& script) { remap(script.path); });
+        world.each<LuauScript>([&](Entity, LuauScript& script) { remap(script.path); });
         world.each<Animator>([&](Entity, Animator& a) { remap(a.controller); });
         world.each<PrefabInstance>([&](Entity, PrefabInstance& link) { remap(link.asset); });
         world.each<MeshRenderer>([&](Entity, MeshRenderer& r) {
@@ -931,8 +931,10 @@ class AssetBrowser {
                                                      : modelAsset(file)    ? "3D Model"
                                                      : materialAsset(file) ? "Material"
                                                      : textureAsset(file)  ? "Texture"
-                                                     : AssetManager::extension(file) == ".as"
-                                                         ? "AngelScript"
+                                                     : (AssetManager::extension(file) == ".luau" ||
+                                                        AssetManager::extension(file) == ".lua" ||
+                                                        AssetManager::extension(file) == ".ls")
+                                                         ? "LuauScript"
                                                      : (AssetManager::extension(file) == ".lua" ||
                                                         AssetManager::extension(file) == ".ls")
                                                          ? "Text"
@@ -1001,7 +1003,10 @@ class AssetBrowser {
                         }
                         if (clicked && !toggleGroup) {
                             selected = file;
-                            if (!folderItem && AssetManager::extension(file) == ".as" &&
+                            if (!folderItem &&
+                                (AssetManager::extension(file) == ".luau" ||
+                                 AssetManager::extension(file) == ".lua" ||
+                                 AssetManager::extension(file) == ".ls") &&
                                 ImGui::IsMouseDoubleClicked(0)) {
                                 editScriptRequest = file;
                             }
@@ -1104,16 +1109,22 @@ class AssetBrowser {
                                 editAnimatorRequest = file;
                             }
 
-                            if (!folderItem && AssetManager::extension(file) == ".as" &&
+                            if (!folderItem &&
+                                (AssetManager::extension(file) == ".luau" ||
+                                 AssetManager::extension(file) == ".lua" ||
+                                 AssetManager::extension(file) == ".ls") &&
                                 ImGui::MenuItem("Edit script")) {
                                 editScriptRequest = file;
                             }
-                            if (!folderItem && AssetManager::extension(file) == ".as" &&
-                                ImGui::MenuItem("Attach AngelScript to selected object",
+                            if (!folderItem &&
+                                (AssetManager::extension(file) == ".luau" ||
+                                 AssetManager::extension(file) == ".lua" ||
+                                 AssetManager::extension(file) == ".ls") &&
+                                ImGui::MenuItem("Attach LuauScript to selected object",
                                                 nullptr,
                                                 false,
                                                 editable && world.alive(selectedObject))) {
-                                world.add(selectedObject, AngelScript{file, true});
+                                world.add(selectedObject, LuauScript{file, true});
                             }
                             if (ImGui::MenuItem("Copy", "Ctrl+C")) {
                                 copySelected(false);
@@ -1238,8 +1249,8 @@ class AssetBrowser {
                             }
                         }
 
-                        if (ImGui::MenuItem("AngelScript (.as)")) {
-                            createFile(".as");
+                        if (ImGui::MenuItem("Luau (.luau)")) {
+                            createFile(".luau");
                         }
                         if (ImGui::MenuItem("Text file (.txt)")) {
                             createFile(".txt");
@@ -1564,14 +1575,14 @@ class AssetBrowser {
     void createFile(const std::string& extension) {
         try {
             const auto prefix = std::filesystem::path(currentFolder);
-            auto name = (prefix / ((extension == ".as" ? "NewScript" : "NewText") + extension))
+            auto name = (prefix / ((extension == ".luau" ? "NewScript" : "NewText") + extension))
                             .generic_string();
             int n = 2;
             while (std::filesystem::exists(assets.resolve(name))) {
                 if (n > 10000) {
                     throw std::runtime_error("Cannot allocate a unique text asset name");
                 }
-                name = (prefix / (std::string(extension == ".as" ? "NewScript (" : "NewText (") +
+                name = (prefix / (std::string(extension == ".luau" ? "NewScript (" : "NewText (") +
                                   std::to_string(n++) + ")" + extension))
                            .generic_string();
             }
@@ -1580,15 +1591,17 @@ class AssetBrowser {
             if (!out) {
                 throw std::runtime_error("Cannot create text asset");
             }
-            if (extension == ".as") {
-                out << R"as(float speed = 90.0f;
+            if (extension == ".luau") {
+                out << R"luau(global number speed = 90
 
-void Awake() { print("AngelScript awake: " + self.getName()); }
+function onStart()
+    print("Luau started")
+end
 
-void Start() { print("AngelScript started"); }
-
-void Update(float dt) { self.rotate(0, speed * dt, 0); }
-)as";
+function onUpdate(dt)
+    self:rotate(0, speed * dt, 0)
+end
+)luau";
             }
             out.close();
             if (!out) {

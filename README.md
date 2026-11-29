@@ -1,4 +1,4 @@
-> **AngelScript:** scripts use `.as` files. Start with [Learn AngelScript](docs/learn-angelscript.md)
+> **Luau:** scripts use `.luau`, `.lua`, or `.ls` files. Start with [Luau scripting](docs/scripting.md)
 > and the [API reference](docs/scripting-reference.md). Back up older projects before resaving.
 
 # LegacyEngine
@@ -12,7 +12,7 @@ A C++17 3D editor built with SDL3, OpenGL, Dear ImGui, Jolt and miniaudio.
 - Dockable Scene/Game views, Hierarchy, Inspector, Asset Browser and read-only diagnostic console.
 - GameObjects, physics, cameras, audio, dynamic lights and filtered shadows.
 - Project-owned materials, textures, six-face/HDR skyboxes and JSON projects.
-- Embedded AngelScript: per-object scripts, lifecycle, transforms and named input.
+- Embedded native Luau: per-object scripts, lifecycle, transforms and named input.
 - Play/Pause/Stop, undo/redo, ImGui project dialogs and keyboard/mouse/gamepad input.
 
 ## Build
@@ -34,11 +34,10 @@ Read the **[documentation](docs/index.md)** for editor guides, component setting
 native gameplay components and limitations. Detailed usage lives there rather
 than in this README.
 
-Separate Actions workflows build [Windows](.github/workflows/windows.yml),
-[Linux](.github/workflows/linux.yml), the [VS Code extension](.github/workflows/vscode.yml)
-and the [Zed extension](.github/workflows/zed.yml). Each supports manual artifact builds.
-The [Release coordinator](.github/workflows/release.yml) gathers all four outputs,
-offline documentation and checksums before publishing a complete release.
+Separate Actions workflows build [Windows](.github/workflows/windows.yml) and
+[Linux](.github/workflows/linux.yml). The [Release coordinator](.github/workflows/release.yml)
+gathers engine builds, offline documentation and checksums. The integrated script
+editor is the default; Code and Zed can also open script sources.
 Extract the **legacyengine-docs** artifact and open `index.html` offline; Linux
 packages include the HTML docs as well. See
 [versioning and publishing](docs/building.md#engine-versions-and-github-releases).

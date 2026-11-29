@@ -78,7 +78,7 @@ inline Entity clone(World& source, Entity root, World& destination, Entity exist
                 destination.remove<Parent>(target);
             }
         }
-        if (auto* script = destination.tryGet<AngelScript>(target)) {
+        if (auto* script = destination.tryGet<LuauScript>(target)) {
             for (auto& [name, field] : script->fields) {
                 if (auto* ref = std::get_if<ScriptReference>(&field)) {
                     const auto mapped = remap(ref->entity);

@@ -11,9 +11,9 @@
    look on FPSCamera. Native look rotates the character's yaw and camera's pitch.
    Do not rotate the capsule with pitch or translate it from the movement script.
 3. Add an AudioListener to the camera if scene audio is needed.
-4. Attach [CharacterFPS.as](../data/examples/angelscript/CharacterFPS.as) to the
+4. Attach [CharacterFPS.luau](../data/examples/luau/CharacterFPS.luau) to the
    **character owner**, not the camera. No components are automatically created by
-   `GetComponent(@controller)`; a missing component assigns null and returns false.
+   `self:getComponent(CharacterController)`; a missing component returns `nil`.
 
 ## Input Settings
 
@@ -31,43 +31,41 @@ Define these named digital actions in **Project > Input Settings**:
 | ReleaseMouse | Escape |
 
 Press Play, focus Game, then click to capture the cursor. Escape releases it. Capture
-requires focused gameplay input and is not forced from a global initializer/Awake.
+requires focused gameplay input and is not forced from a global initializer.
 Scene navigation/freecam controls are separate from the saved FPS camera.
 
 ## Controller movement script
 
-```angelscript
-CharacterController@ controller;
+```lua
+-- Attach to the character owner, not the child Camera + FPSCamera.
+local controller
 
-void Awake()
-{
-    self.GetComponent(@controller);
-    if (controller is null) print("Missing CharacterController");
-}
+function onStart()
+    controller = self:getComponent(CharacterController)
+    if not controller then print("Missing CharacterController") end
+end
 
-void Update(float dt)
-{
-    if (Input::isButtonPressed("CaptureMouse")) Input::setMouseLocked(true);
-    if (Input::isButtonPressed("ReleaseMouse")) Input::setMouseLocked(false);
-}
+function onUpdate(dt)
+    if isButtonPressed("CaptureMouse") then lockCursor() end
+    if isButtonPressed("ReleaseMouse") then unlockCursor() end
+end
 
-void FixedUpdate(float dt)
-{
-    if (controller is null || !controller.isValid()) return;
-    Vector3 direction;
-    if (Input::isButtonDown("MoveForward")) direction.z -= 1.0f;
-    if (Input::isButtonDown("MoveBackward")) direction.z += 1.0f;
-    if (Input::isButtonDown("MoveLeft")) direction.x -= 1.0f;
-    if (Input::isButtonDown("MoveRight")) direction.x += 1.0f;
-    controller.move(direction, Input::isButtonDown("Sprint"));
-    if (Input::isButtonPressed("Jump")) controller.jump();
-}
+function onFixedUpdate(dt)
+    if not controller then return end
+    local x, z = 0, 0
+    if isButtonDown("MoveForward") then z -= 1 end
+    if isButtonDown("MoveBackward") then z += 1 end
+    if isButtonDown("MoveLeft") then x -= 1 end
+    if isButtonDown("MoveRight") then x += 1 end
+    controller:move(x, z)
+    controller:sprint(isButtonDown("Sprint"))
+    if isButtonPressed("Jump") then controller:jump() end
+end
 
-void Destroy()
-{
-    if (controller !is null && controller.isValid()) controller.stop();
-    Input::setMouseLocked(false);
-}
+function onDestroy()
+    if controller then controller:move(0, 0) end
+    unlockCursor()
+end
 ```
 
 `move` supplies **owner-local unit intent**, not metres/frame. Each axis must be
@@ -93,4 +91,4 @@ can report airborne. No stairs, crouching or moving-platform attachment is suppl
 
 This change bridges existing native behavior; native graphical movement/feel still
 needs Play verification on the target platform. See the [component API catalog](components-scripting.md),
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).

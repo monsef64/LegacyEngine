@@ -408,12 +408,15 @@ void SkyboxRenderer::draw(const Skybox& sky,
     glBindTexture(GL_TEXTURE_2D, sky.type == 1 ? texture_ : 0);
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
+    const bool cull = glIsEnabled(GL_CULL_FACE);
     glDisable(GL_CULL_FACE);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
     glBindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
-    glEnable(GL_CULL_FACE);
+    if (cull) {
+        glEnable(GL_CULL_FACE);
+    }
     glActiveTexture(GL_TEXTURE0);
 }

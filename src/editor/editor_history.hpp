@@ -85,7 +85,7 @@ inline std::string sceneSignature(World& world) {
             scalar(p.texture.size());
             result += p.texture;
         });
-        component(e, AngelScript{}, [&](const AngelScript& script) {
+        component(e, LuauScript{}, [&](const LuauScript& script) {
             scalar(script.enabled);
             scalar(script.path.size());
             result += script.path;

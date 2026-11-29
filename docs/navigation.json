@@ -56,12 +56,12 @@
     "title": "Prefab workflow"
   },
   {
-    "file": "learn-angelscript.md",
-    "title": "Learn AngelScript"
+    "file": "learn-luau.md",
+    "title": "Learn Luau"
   },
   {
     "file": "scripting.md",
-    "title": "AngelScript integration"
+    "title": "Luau integration"
   },
   {
     "file": "animator.md",
@@ -89,7 +89,7 @@
   },
   {
     "file": "scripting-reference.md",
-    "title": "AngelScript API reference"
+    "title": "Luau API reference"
   },
   {
     "file": "components-scripting.md",
@@ -98,10 +98,6 @@
   {
     "file": "gameplay-scripting.md",
     "title": "Gameplay scripting services"
-  },
-  {
-    "file": "angelscript-parity-additions.md",
-    "title": "Lua parity additions and remaining gaps"
   },
   {
     "file": "game-services.md",
@@ -113,11 +109,11 @@
   },
   {
     "file": "vscode.md",
-    "title": "VS Code AngelScript"
+    "title": "VS Code Luau"
   },
   {
     "file": "zed.md",
-    "title": "Zed AngelScript"
+    "title": "Zed Luau"
   },
   {
     "file": "json.md",

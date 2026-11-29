@@ -1,7 +1,7 @@
 # Prefab workflow
 
 A `.prefab` asset stores a reusable object hierarchy, native component settings
-and AngelScript attachment paths. It is an asset format, not a script constructor.
+and Luau attachment paths. It is an asset format, not a script constructor.
 
 ## Create and instantiate
 
@@ -38,21 +38,20 @@ preserved. There is no override/Apply/Revert UI. Saving a prefab file is an asse
 operation, not a reversible asset-file edit. Save the project/level normally to
 persist the refreshed active scene. Missing/broken prefab files report errors.
 
-## AngelScript attachments
+## Luau attachments
 
-Prefab cloning preserves each AngelScript component's `.as` path and enabled flag.
+Prefab cloning preserves each Luau component's `.luau`, `.lua`, or `.ls` path and enabled flag.
 Each active instance gets its own module and owner handle during Play. Runtime VM
 globals are not stored in prefab files. Attach scripts through Inspector before
-saving a prefab; see [AngelScript integration](scripting.md).
+saving a prefab; see [Luau integration](scripting.md).
 
-There is no AngelScript prefab-spawn, object-clone or scheduled-destruction binding
-yet. Instantiate prefabs through the editor; native functionality does not imply
-an undocumented script API.
+Use the `spawn` prefab/object factory and `destroy(object, delay)` for runtime
+instantiation and scheduled destruction; see the [reference](scripting-reference.md).
 
 ## Exported games
 
 Project `.prefab` files remain export dependency roots, along with their discovered
-assets and referenced `.as` source files. Unrelated assets are filtered unless
+assets and referenced `.luau` source files. Unrelated assets are filtered unless
 explicitly included through Settings/ExportAssets.json. Re-export with the updated
 editor/player to package changes. Paths are project-relative and case-sensitive
 on Linux. Missing or invalid prefab files report their requested path in logs.

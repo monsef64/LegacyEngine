@@ -7,8 +7,8 @@ Use Inspector to configure mass, gravity, kinematic state and damping. A zero-ma
 body is stationary. Collider shape and owning Transform determine its geometry;
 concave mesh collision should be used for appropriate static environment geometry.
 
-AngelScript uses `self.GetComponent(@body)` for velocities/settings plus addForce and
-addImpulse. `self.GetComponent(@controller)` supplies native move/jump commands.
+Luau uses `self:getComponent(RigidBody)` for velocities/settings plus addForce and
+addImpulse. `self:getComponent(CharacterController)` supplies native move/jump commands.
 See [component bindings](components-scripting.md) and the [FPS example](first-person.md).
 Direct `self.position`/`self.translate` edits move the Transform; they do not
 constitute a force-based or collision-aware movement controller.
@@ -24,7 +24,7 @@ features; an arbitrary decorative water mesh is not a fluid solver.
 
 Configure a Collider as a trigger in Inspector when overlap detection should not
 physically block other bodies. Native physics retains trigger/contact information.
-There are no trigger/collision callbacks exposed to AngelScript in the current API.
+There are no trigger/collision callbacks exposed to Luau in the current API.
 
 ## Layers
 
@@ -38,7 +38,7 @@ settings serve different native purposes; rendering layers are not custom tags.
 The native Raycast component exposes its configuration through Inspector, including
 its direction/range and thickness where applicable. Native collision/query services
 support physics-driven features and debug views. No raycast/shape-query function or
-RayHit type is currently bound to AngelScript. Collider handles expose settings,
+RayHit type is currently bound to Luau. Collider handles expose settings,
 not contact-query internals.
 
 ## Debugging
@@ -47,9 +47,9 @@ Enable the Game collider overlay in Debug to inspect physical shapes. Check acti
 objects, collider configuration, body mass and the collision matrix before assuming
 a missing script callback. Validate new settings with Play/Pause/Stop and save/reopen.
 
-## AngelScript availability
+## Luau availability
 
-The current bindings include typed handles for all 33 Inspector components,
-reviewed properties/native commands, owner hierarchy, transforms and named input. See [Learn AngelScript](learn-angelscript.md)
+The current bindings include live component references,
+component properties/native commands, owner hierarchy, transforms and named input. See [Learn Luau](learn-luau.md)
 and the [API reference](scripting-reference.md). Native physics implementation
 capabilities should not be mistaken for additional script declarations.

@@ -3,7 +3,7 @@
 #include "editor/editor_layout.hpp"
 #include "editor/editor_theme.hpp"
 #include "script_editor_api.hpp"
-#include "scripting/angel_runtime.hpp"
+#include "scripting/luau_runtime.hpp"
 #include <chrono>
 #include <fstream>
 #include <future>
@@ -19,11 +19,11 @@ class ScriptEditor {
         TextEditor editor;
         bool dirty = false, needsCheck = true;
         double changedAt = 0;
-        std::vector<AngelRuntime::Diagnostic> diagnostics;
+        std::vector<LuauRuntime::Diagnostic> diagnostics;
     };
     struct Result {
         unsigned id, revision;
-        std::vector<AngelRuntime::Diagnostic> diagnostics;
+        std::vector<LuauRuntime::Diagnostic> diagnostics;
     };
     std::vector<std::unique_ptr<Document>> documents;
     std::future<Result> checking;
@@ -46,7 +46,7 @@ class ScriptEditor {
         if (std::regex_search(
                 prefix,
                 match,
-                std::regex(R"((Input|Physics|Scene|Levels|Tasks|Events|SaveData)\s*::\s*$)"))) {
+                std::regex(R"((Input|Physics|Scene|Levels|Tasks|Events|SaveData)\s*[.:]\s*$)"))) {
             type = match[1];
         } else if (std::regex_search(prefix, match, std::regex(R"((\w+)\s*\.\s*$)"))) {
             const std::string receiver = match[1];
@@ -187,9 +187,11 @@ class ScriptEditor {
             if (documents.size() >= 16) {
                 throw std::runtime_error("Close a script before opening more (16 tab limit)");
             }
-            if (AssetManager::extension(canonical) != ".as" ||
+            if ((AssetManager::extension(canonical) != ".luau" &&
+                 AssetManager::extension(canonical) != ".lua" &&
+                 AssetManager::extension(canonical) != ".ls") ||
                 std::filesystem::file_size(canonical) > maxBytes) {
-                throw std::runtime_error("Select an AngelScript asset of at most 64 KiB");
+                throw std::runtime_error("Select a Luau asset of at most 64 KiB");
             }
             auto doc = std::make_unique<Document>();
             doc->path = canonical;
@@ -199,7 +201,7 @@ class ScriptEditor {
                 throw std::runtime_error("Cannot read script");
             }
             doc->saved = {std::istreambuf_iterator<char>(in), {}};
-            doc->editor.SetLanguage(TextEditor::LookupLanguage("AngelScript"));
+            doc->editor.SetLanguage(TextEditor::LookupLanguage("Luau"));
             doc->editor.SetTabSize(4);
             doc->editor.SetInsertSpacesOnTabs(true);
             doc->editor.SetAutoIndentEnabled(true);
@@ -283,7 +285,7 @@ class ScriptEditor {
                 const auto id = doc->id, revision = doc->revision;
                 checking =
                     std::async(std::launch::async, [id, revision, source = std::move(source)] {
-                        return Result{id, revision, AngelRuntime::checkSourceOnWorker(source)};
+                        return Result{id, revision, LuauRuntime::checkSourceOnWorker(source)};
                     });
                 break;
             }
@@ -299,7 +301,7 @@ class ScriptEditor {
                 }
                 if (documents.empty()) {
                     ImGui::TextDisabled(
-                        "Double-click an .as asset to edit. Ctrl+S saves; Ctrl+Space completes; Ctrl+F finds.");
+                        "Double-click an .luau asset to edit. Ctrl+S saves; Ctrl+Space completes; Ctrl+F finds.");
                 }
                 if (ImGui::BeginTabBar("Scripts")) {
                     for (auto& doc : documents) {

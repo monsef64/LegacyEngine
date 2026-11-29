@@ -11,7 +11,7 @@
   Spatial Blend, range attenuation, fades and one-shots.
 - Project-owned Assets with folder browsing, file import/rename/trash, drag-and-drop
   asset/reference assignment and listener-independent audio previews.
-- AngelScript (.as) assets, per-object modules, lifecycle callbacks, transforms and named input.
+- Luau (.luau) assets, per-object modules, lifecycle callbacks, transforms and named input.
 - Three-slot named keyboard/mouse/gamepad-button mappings, raw input APIs and cursor controls.
 - Structured JSON projects, separate settings files and ImGui Save/Open dialogs.
 
@@ -25,21 +25,21 @@
 - Compact transform toolbar and icon-only asset actions; folders sort before files.
 - Material sphere thumbnails and enlarged hover previews.
 - GameObject activity inherited through parenting, saved with levels.
-- Compiler/runtime errors reported per AngelScript attachment; callback watchdog.
+- Compiler/runtime errors reported per Luau attachment; callback watchdog.
 - [Complete offline scripting reference](scripting-reference.md) with signatures,
   examples and documented scope/limits.
 - [Gameplay scripting services](gameplay-scripting.md): contacts/mouse/playback,
   tasks/waits/events, scene/prefabs/physics, Inspector overrides, levels and saves.
 
 See [editor controls](editor.md#settings-history-and-play-destination),
-[AngelScript setup](scripting.md).
+[Luau setup](scripting.md).
 
 ### Transform and hierarchy editing
 
 The Scene move/rotate/scale toolbar includes a **World / Local** axis switch.
 Child Transform fields in the Inspector are **parent-local** position, rotation
 and scale; a child at local `(0, 0, 0)` sits at its parent's origin. Reparenting
-preserves world pose. Runtime ECS, physics and AngelScript Transform values remain
+preserves world pose. Runtime ECS, physics and Luau Transform values remain
 world-space. Zero parent scale collapses that local axis (inverse conversion uses
 zero rather than dividing by zero). Component sections use accented headers;
 inactive Hierarchy rows are gray but remain selectable and editable. The Hierarchy
@@ -53,7 +53,7 @@ Unparent children first to preserve them; editor Undo restores the deleted hiera
 - Native upright capsule CharacterController and FPSCamera components, creation menus,
   persisted configuration, direction helpers and a [first-person example](first-person.md).
 
-- Attach .as assets through Inspector or the Assets context menu; reorder native component headers.
+- Attach .luau assets through Inspector or the Assets context menu; reorder native component headers.
 - Folder-aware, type-filtered asset slot popup menus.
 - RigidBody damping/kinematic and force/impulse APIs, RGB color names, Collider triggers.
 - Line/fan/sphere queries with multiple hits and project-owned layer masks.

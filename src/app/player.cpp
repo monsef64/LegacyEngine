@@ -1,5 +1,6 @@
-#include "scripting/angel_runtime.hpp"
 #include "scripting/gameplay_host.hpp"
+#include "scripting/luau_platform.hpp"
+#include "scripting/luau_runtime.hpp"
 // Standalone game player: no editor windows, asset browser, project saving or tools.
 #include "animation/animation_system.hpp"
 #include "animation/bone_attachment_system.hpp"
@@ -86,6 +87,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     rendering.load(assets, true);
     renderer.setShadowSettings(rendering.shadows);
     renderer.gpuInstancing = rendering.gpuInstancing;
+    renderer.backfaceCulling = rendering.backfaceCulling;
     renderer.setAssetRoot(assets.root);
     TextureQuality::lifecycle(true);
     LevelSystem levels(meshes);
@@ -99,14 +101,19 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     Navigation::System navigation;
     AudioSystem audio;
     InputState input;
-    AngelRuntime scripting;
-    configureScriptServices(scripting, world, assets, physics, levels, meshes, [&] { return package.metadata.value("name", std::string("Game")); });
-    scripting.setLogger([](const std::string& text) { SDL_Log("AngelScript: %s", text.c_str()); });
+    LuauRuntime scripting;
+    scripting.setEditorMode(false);
+    configureScriptServices(scripting, world, assets, physics, levels, meshes, [&] {
+        return package.metadata.value("name", std::string("Game"));
+    });
+    scripting.setLogger([](const std::string& text) { SDL_Log("LuauScript: %s", text.c_str()); });
 
     scripting.setInputQuery(
         [&](const std::string& name, int phase) { return input.button(name, phase); });
     scripting.setMouseLock([&](bool locked) {
-        if (locked && !input.enabled) return false;
+        if (locked && !input.enabled) {
+            return false;
+        }
         return input.lockCursor(locked);
     });
     input.window = window;
@@ -293,10 +300,14 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             updateHierarchy(world);
         });
         dispatchScriptContacts(scripting, physics);
-        float mouseX=0,mouseY=0; SDL_GetMouseState(&mouseX,&mouseY);
-        const float u=input.mouseLocked?.5f:mouseX/std::max(1,logicalW);
-        const float v=input.mouseLocked?.5f:mouseY/std::max(1,logicalH);
-        scripting.postMouse(scriptMousePick(world,physics,u,v,input.enabled && input.mouseEnabled),input.mousePressed[1],input.mouseReleased[1]);
+        float mouseX = 0, mouseY = 0;
+        SDL_GetMouseState(&mouseX, &mouseY);
+        const float u = input.mouseLocked ? .5f : mouseX / std::max(1, logicalW);
+        const float v = input.mouseLocked ? .5f : mouseY / std::max(1, logicalH);
+        scripting.postMouse(
+            scriptMousePick(world, physics, u, v, input.enabled && input.mouseEnabled),
+            input.mousePressed[1],
+            input.mouseReleased[1]);
         const auto active = activeCamera(world);
         if (const auto* tps = world.tryGet<TPSCamera>(active);
             tps && tps->enabled && tps->lockMouse && input.enabled && !input.mouseLocked) {
@@ -345,6 +356,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         }
         glBindFramebuffer(GL_FRAMEBUFFER, surface.framebuffer);
 
+        GameServices::finishFrame(surface.framebuffer, width, height);
         debugConsole.draw();
 
         glDisable(GL_SCISSOR_TEST);
@@ -353,6 +365,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         glBlitFramebuffer(
             0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         SDL_GL_SwapWindow(window);
+        GameServices::paceFrame(now);
     }
     levels.suspended = true;
 

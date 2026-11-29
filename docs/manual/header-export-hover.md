@@ -6,7 +6,7 @@ MinGW-w64 with the editor's supported themes/font sizes and display scaling.
 ## Header layout
 
 - Resize Inspector from wide to narrow. Test long titles (CharacterController,
-  DirectionalLight, AngelScript), open/closed headers and different font scales.
+  DirectionalLight, Luau), open/closed headers and different font scales.
   Checkbox stays inside the header, centered vertically; text must not overlap it.
 - In a narrow panel, only the checkbox is drawn and hover says Enabled. Expand
   again and the label returns. Click the checkbox immediately after moving onto
@@ -50,6 +50,6 @@ MinGW-w64 with the editor's supported themes/font sizes and display scaling.
 
 ## Current scripting scope
 
-For current scripting checks, use [AngelScript verification](angelscript.md).
+For current scripting checks, use [Luau verification](luau.md).
 Only callbacks and bindings in the [API reference](../scripting-reference.md) are
 supported; native editor/component checks here do not imply script bindings.

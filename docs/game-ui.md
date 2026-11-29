@@ -1,6 +1,6 @@
 # Gameplay UI availability
 
-AngelScript does not expose gameplay UI widgets, a GUI namespace, document Canvas
+Luau does not expose gameplay UI widgets, a GUI namespace, document Canvas
 components or a per-frame UI callback. No replacement gameplay UI system is included
 in this initial integration.
 

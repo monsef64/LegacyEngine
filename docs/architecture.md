@@ -8,7 +8,7 @@
 | `src/scene/` | Editor camera and scene-camera calculations |
 | `src/audio/` | WAV/MP3 decoding, mixing, listener/spatial audio and previews |
 | `src/input/` | Shared keyboard, mouse and gamepad snapshots |
-| `src/scripting/` | AngelScript VM lifecycle, safe owner/transform bindings and named input |
+| `src/scripting/` | Luau VM lifecycle, safe owner/transform bindings and named input |
 | `src/editor/` | Panels, Inspector, gizmos, settings, theme, history and playback controls |
 | `src/assets/` | Asset resolution, import, storage and copying |
 | `src/levels/` | Project-owned level registry, IO and deferred transitions |

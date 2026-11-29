@@ -6,6 +6,6 @@ Limits: 256 states, 64 parameters, 1024 ordered transitions, 32 conditions per t
 
 ## Current scripting scope
 
-For current scripting checks, use [AngelScript verification](angelscript.md).
+For current scripting checks, use [Luau verification](luau.md).
 Only callbacks and bindings in the [API reference](../scripting-reference.md) are
 supported; native editor/component checks here do not imply script bindings.

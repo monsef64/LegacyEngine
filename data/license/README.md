@@ -7,7 +7,7 @@ license remains in the repository/package root `LICENSE`.
 
 | Component | Source/version used by this checkout | Notice |
 | --- | --- | --- |
-| AngelScript | pinned c81df254037524b18cd41a57805cfec76acd05bf, zlib license | AngelScript.txt |
+| Luau VM/compiler | pinned 97b2f4bf9cd935bed666f3e643a3b749b4d22f38, MIT + Lua notices | Luau.txt, Luau-Lua.txt |
 | Monocypher | 4.0.2, used under BSD-2-Clause | Monocypher.txt |
 | SDL | release-3.4.20 (CMake default) | SDL3.txt |
 | Jolt Physics | v5.3.0 | Jolt.txt |

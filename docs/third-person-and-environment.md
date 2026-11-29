@@ -45,7 +45,7 @@ and prefabs; smoothing history and obstruction distance are runtime-only.
 
 ### Script integration
 
-Use `self.GetComponent(@camera)` for supported settings and target references. Configure
+Use `self:getComponent(Camera)` for supported settings and target references. Configure
 required objects through Inspector; see the [component API](components-scripting.md).
 
 ## Skybox-colored environment light
@@ -112,10 +112,10 @@ accurate animated picking is required. Selection is nearest-hit, not a GPU ID pa
 No automated tests were added or run. Compilation/shader checks do not establish
 visual appearance or driving behavior. On the desktop build:
 
-## AngelScript availability
+## Luau availability
 
 This page describes native editor/component behavior. Typed component handles and
 the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
-[base API reference](scripting-reference.md) and [Learn AngelScript](learn-angelscript.md).
+[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).

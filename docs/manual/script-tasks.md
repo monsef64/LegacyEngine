@@ -1,9 +1,8 @@
-# Scripting compatibility verification
+# Manual task and wait verification
 
-Use the [AngelScript runtime checklist](angelscript.md) and
-[current API reference](../scripting-reference.md). The previous task/wait and
-source-editor runtime is not supported. Use an elapsed-time variable in Update
-for a non-blocking timer, as shown in [Learn AngelScript](../learn-angelscript.md).
-
-Back up older projects before resaving. Unsupported script component data is
-not converted into AngelScript. No automatic tests are compiled by the project.
+Use the [Luau runtime checklist](luau.md) and [reference](../scripting-reference.md).
+Create tasks inside `onStart`, yield with `waitForSeconds`, and verify other owners
+and `onUpdate` continue executing. Verify pause freezes playing time, task errors
+are reported, and script removal, object destruction, Stop and level replacement
+cancel owned work. Exercise nested tasks and audio/animation event waits separately.
+Run the exported player as well as editor Play. These checks remain manual.

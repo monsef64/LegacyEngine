@@ -1,3 +1,3 @@
 #pragma once
-#include "languages/TextEditorAngelScript.h"
-struct TextEditorLanguages { static void registerLanguages() { TextEditor::RegisterLanguage("AngelScript", TextEditorAngelScript::getDefinition, {".as"}); } };
+#include "languages/TextEditorLua.h"
+struct TextEditorLanguages { static void registerLanguages() { TextEditor::RegisterLanguage("Luau", TextEditorLua::getDefinition, {".luau", ".lua", ".ls"}); } };
