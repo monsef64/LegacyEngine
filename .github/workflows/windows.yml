@@ -82,7 +82,18 @@ jobs:
           -DLEGACY_WINDOWS7=${{ matrix.win7 }}
       - name: Build
         run: cmake --build build --target LegacyEngine LegacyPlayer LegacyScriptCheck --parallel 4
-      - name: Package executable, runtime DLLs and data
+      - name: Set up documentation Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build offline documentation
+        shell: pwsh
+        run: |
+          python -m pip install -r docs/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python docs/build.py --output build/docs --revision "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package executable, runtime DLLs, data and documentation
         run: |
           set -euo pipefail
           mkdir -p package/LegacyEngine
@@ -92,6 +103,12 @@ jobs:
           cmake -DPLAYER=package/LegacyEngine/LegacyPlayer.exe -P cmake/player_template.cmake
           cp -R data package/LegacyEngine/data
           cp LICENSE package/LegacyEngine/
+          cp -R build/docs package/LegacyEngine/docs
+          for page in index scripting-reference learn-luau components-scripting gameplay-scripting; do
+            test -s "package/LegacyEngine/docs/$page.html"
+          done
+          test -s package/LegacyEngine/docs/style.css
+          test -s package/LegacyEngine/docs/screenshot.png
           # ldd lists transitive dependencies too. Bundle MinGW runtime DLLs,
           # but leave Windows system DLLs to the operating system.
           { ldd build/LegacyEngine.exe; ldd build/LegacyPlayer.exe; ldd build/LegacyScriptCheck.exe; } > build/runtime-dependencies.txt

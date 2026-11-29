@@ -154,7 +154,11 @@ jobs:
           cmake -DPLAYER="$package/LegacyPlayer" -P cmake/player_template.cmake
           cp LICENSE "$package/"
           cp -r build/docs "$package/docs"
-          test -s "$package/docs/scripting-reference.html"
+          for page in index scripting-reference learn-luau components-scripting gameplay-scripting; do
+            test -s "$package/docs/$page.html"
+          done
+          test -s "$package/docs/style.css"
+          test -s "$package/docs/screenshot.png"
           python3 tools/collect_licenses.py build
           cp -r data "$package/"
           test -s "$package/data/license/SDL3.txt"

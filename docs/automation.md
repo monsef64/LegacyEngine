@@ -4,7 +4,7 @@
 
 | Actions workflow | Definition | Output |
 | --- | --- | --- |
-| **Windows Build** | [windows.yml](../.github/workflows/windows.yml) | MinGW-w64 UCRT64 and experimental Windows 7 MSVCRT ZIPs, including the native script checker |
+| **Windows Build** | [windows.yml](../.github/workflows/windows.yml) | MinGW-w64 UCRT64 and experimental Windows 7 MSVCRT ZIPs, including the native script checker and offline HTML documentation |
 | **Linux Build** | [linux.yml](../.github/workflows/linux.yml) | Linux archive including editor/player/checker and offline HTML documentation |
 
 Each workflow supports pull requests, feature-branch pushes and **Run workflow**.
