@@ -17,7 +17,9 @@ A C++17 3D editor built with SDL3, OpenGL, Dear ImGui, Jolt and miniaudio.
 
 ## Build
 
-Requires a C++17 compiler, CMake 3.20+, Git and desktop/OpenGL development libraries.
+Requires a compatible GCC/MinGW-w64 C++17 compiler, CMake 3.20+, Git and
+desktop/OpenGL development libraries. Luau uses [prebuilt static SDKs](docs/luau-prebuilt.md)
+with matching headers; see the SDK manifest for its required GCC major.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

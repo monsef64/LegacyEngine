@@ -20,3 +20,12 @@ desktop input/rendering, API completeness, or MinGW-w64 compatibility.
 Remaining manual checks: runaway-loop interruption/recovery, nested tasks,
 all gameplay service families, editor Play rollback, screenshot/brightness,
 standalone pacing, Code/Zed workflows, and full native platform builds.
+
+## Precompiled SDK import
+
+`prebuilt.cpp` is a standalone manual compiler/VM link walkthrough. Link it with
+the imported `Luau.Compiler` and `Luau.VM` targets from `cmake/LuauPrebuilt.cmake`
+and include the engine `src/` directory. A locally packaged GCC 12 SDK configured,
+linked and executed `Prebuilt Luau: 42` without compiling upstream sources in the
+consumer build. Public SDKs are built separately for the engine CI toolchains.
+The package importer rejects platform/CRT, revision and GCC-major mismatches.
