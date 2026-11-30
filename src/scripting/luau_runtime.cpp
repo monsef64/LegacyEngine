@@ -99,8 +99,8 @@ struct LuauRuntime::Impl {
                 }
                 std::vector<LegacyExportField> fields;
                 syncScriptExports(source, fields);
-                // Export defaults are parsed without execution. Authored overrides
-                // are copied into declarations, then bound before source startup.
+                // Read plain global defaults without execution. Only explicit
+                // Inspector overrides are applied after top-level initialization.
                 for (auto& field : fields) {
                     auto it = script->fields.find(field.name);
                     if (it == script->fields.end()) {
@@ -134,16 +134,25 @@ struct LuauRuntime::Impl {
                         },
                         it->second);
                 }
+                fields.erase(std::remove_if(fields.begin(),
+                                            fields.end(),
+                                            [&](const auto& field) {
+                                                return !script->fields.count(field.name);
+                                            }),
+                             fields.end());
                 entry.vm = std::make_unique<LuauVM>();
                 entry.vm->setServices(&services);
                 entry.vm->setAssetRoot(assets->root);
                 entry.vm->bindWorld(*world, meshes[2], meshes[3], meshes[4], meshes[5], meshes[1]);
-                if (!entry.vm->bindObject(e) || !entry.vm->bindExports(fields)) {
+                if (!entry.vm->bindObject(e)) {
                     throw std::runtime_error("Cannot bind script exports");
                 }
                 entry.vm->nameScript(e, entry.path);
                 if (!entry.vm->execute(source, entry.path, false)) {
                     throw std::runtime_error("Script initialization failed");
+                }
+                if (!entry.vm->bindExports(fields)) {
+                    throw std::runtime_error("Cannot apply Inspector overrides");
                 }
                 if (auto* c = world->tryGet<AudioSource>(e)) {
                     entry.audio = c->eventSequence;
@@ -242,8 +251,7 @@ std::vector<LuauRuntime::Diagnostic> LuauRuntime::checkSource(const std::string&
     if (source.size() > 64 * 1024) {
         return {{1, 1, 0, "Source exceeds 64 KiB"}};
     }
-    const auto prepared = preprocessLegacyScript(source);
-    const auto bytecode = Luau::compile(prepared);
+    const auto bytecode = Luau::compile(source);
     if (!bytecode.empty() && bytecode[0] == '\0') {
         std::string error = bytecode.substr(1);
         int row = 1;

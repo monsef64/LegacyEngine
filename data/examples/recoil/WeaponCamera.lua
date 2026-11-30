@@ -1,10 +1,10 @@
 -- Attach to the camera. Add Camera > Recoil, then assign optional clip/prefab fields.
 -- Configure Fire in Project > Input Settings. No engine-host filesystem APIs used.
-global Recoil recoil
-global Animation weaponAnimation
-global AnimationClip reloadClip = ""
-global Prefab casing = ""
-global float roundsPerSecond = 10
+recoil = self:getComponent(Recoil)
+weaponAnimation = self:getComponent(Animation)
+reloadClip = ""
+casing = ""
+roundsPerSecond = 10
 
 function onStart()
     recoil = recoil or self:getComponent(Recoil) or self:addComponent(Recoil)

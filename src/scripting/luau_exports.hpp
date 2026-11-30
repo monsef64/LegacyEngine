@@ -2,7 +2,8 @@
 #include "assets/assets.hpp"
 #include "core/components.hpp"
 #include "scripting/luau_fields.hpp"
-#include "scripting/luau_source.hpp"
+#include <Luau/Allocator.h>
+#include <Luau/Parser.h>
 #include <cctype>
 #include <filesystem>
 #include <iomanip>
@@ -56,87 +57,107 @@ inline bool exportName(const std::string& name) {
            name != "onTriggerExit" && name != "onCollisionEnter" && name != "onCollisionStay" &&
            name != "onCollisionExit";
 }
+// Inspect only direct top-level global assignments in the real Luau AST.
+// No execution, source rewriting, comment annotations, or custom keywords.
 inline void syncScriptExports(std::string_view source, std::vector<LegacyExportField>& fields) {
-    std::vector<LegacyExportField> next;
-    for (const auto& declaration : exportDeclarations(source)) {
-        if (next.size() >= 64) {
-            break;
-        }
-        std::istringstream in(
-            std::string(source.substr(declaration.body, declaration.end - declaration.body)));
-        LegacyExportField field;
-        if (declaration.typed) {
-            in >> field.type >> std::ws;
-            while (in &&
-                   (std::isalnum(static_cast<unsigned char>(in.peek())) || in.peek() == '_')) {
-                field.name += char(in.get());
-            }
-            in >> std::ws;
-            if (in.peek() == '=') {
-                in.get();
-            }
-        } else {
-            in >> field.name >> field.type;
-        }
-        if (field.type == "integer") {
-            field.type = "int";
-        }
-        if (field.type == "float") {
-            field.type = "number";
-        }
-        if (field.type == "bool") {
-            field.type = "boolean";
-        }
-        if (!exportName(field.name) || !exportType(field.type)) {
-            continue;
-        }
-        bool duplicate = false;
-        for (const auto& f : next) {
-            if (f.name == field.name) {
-                duplicate = true;
-            }
-        }
-        if (duplicate) {
-            continue;
-        }
-        if (field.type == "number" || field.type == "int") {
-            in >> field.number;
-            if (!std::isfinite(field.number)) {
-                field.number = 0;
-            }
-            field.number = std::clamp(field.number, -1000000.0f, 1000000.0f);
-            if (field.type == "int") {
-                field.number = std::round(field.number);
-            }
-        } else if (field.type == "boolean") {
-            std::string value;
-            in >> value;
-            field.boolean = value == "true";
-        } else if (field.type == "string" || exportAssetType(field.type)) {
-            in >> std::quoted(field.text);
-        }
-        if (field.text.size() > 4096) {
-            field.text.resize(4096);
-        }
-        if (exportAssetType(field.type) &&
-            (!exportAssetPath(field.text) ||
-             (!field.text.empty() && field.type == "Prefab" &&
-              AssetManager::extension(field.text) != ".prefab") ||
-             (!field.text.empty() && field.type == "AnimationClip" &&
-              AssetManager::extension(field.text) != ".leanim") ||
-             (field.type == "Texture" &&
-              !(materialTexturePath(field.text) || skyboxHDRPath(field.text))))) {
-            field.text.clear();
-        }
-        for (const auto& old : fields) {
-            if (old.name == field.name && old.type == field.type) {
-                field = old;
-                break;
-            }
-        }
-        next.push_back(field);
+    fields.clear();
+    Luau::Allocator allocator;
+    Luau::AstNameTable names(allocator);
+    const auto parsed = Luau::Parser::parse(source.data(), source.size(), names, allocator);
+    if (!parsed.errors.empty() || !parsed.root) {
+        return;
     }
-    fields = std::move(next);
+    auto numeric = [](Luau::AstExpr* expr, float& value) {
+        float sign = 1;
+        if (auto* unary = expr->as<Luau::AstExprUnary>()) {
+            if (unary->op != Luau::AstExprUnary::Op::Minus) {
+                return false;
+            }
+            sign = -1;
+            expr = unary->expr;
+        }
+        auto* number = expr->as<Luau::AstExprConstantNumber>();
+        if (!number || !std::isfinite(number->value) || std::abs(number->value) > 1000000) {
+            return false;
+        }
+        value = sign * float(number->value);
+        return true;
+    };
+    for (auto* statement : parsed.root->body) {
+        auto* assignment = statement->as<Luau::AstStatAssign>();
+        if (!assignment) {
+            continue;
+        }
+        for (std::size_t i = 0; i < assignment->vars.size; ++i) {
+            auto* global = assignment->vars.data[i]->as<Luau::AstExprGlobal>();
+            if (!global || !exportName(global->name.value)) {
+                continue;
+            }
+            const std::string name = global->name.value;
+            fields.erase(std::remove_if(fields.begin(),
+                                        fields.end(),
+                                        [&](const auto& f) { return f.name == name; }),
+                         fields.end());
+            if (i >= assignment->values.size || fields.size() >= 64) {
+                continue;
+            }
+            auto* value = assignment->values.data[i];
+            LegacyExportField field;
+            field.name = name;
+            if (numeric(value, field.number)) {
+                field.type = "number";
+            } else if (auto* boolean = value->as<Luau::AstExprConstantBool>()) {
+                field.type = "boolean";
+                field.boolean = boolean->value;
+            } else if (auto* text = value->as<Luau::AstExprConstantString>()) {
+                field.type = "string";
+                field.text.assign(text->value.data, text->value.size);
+                if (field.text.size() > 4096) {
+                    continue;
+                }
+            } else if (value->is<Luau::AstExprConstantNil>()) {
+                field.type = "GameObject";
+            } else if (auto* call = value->as<Luau::AstExprCall>()) {
+                const auto* function = call->func->as<Luau::AstExprGlobal>();
+                const std::string functionName = function ? function->name.value : "";
+                if (functionName == "Vector3" && call->args.size <= 3) {
+                    field.type = "Vector3";
+                    float* axes[]{&field.vector.x, &field.vector.y, &field.vector.z};
+                    bool valid = true;
+                    for (std::size_t n = 0; n < call->args.size; ++n) {
+                        valid &= numeric(call->args.data[n], *axes[n]);
+                    }
+                    if (!valid) {
+                        continue;
+                    }
+                } else if ((functionName == "AudioClip" || functionName == "AnimationClip") &&
+                           call->args.size == 1) {
+                    const auto* text = call->args.data[0]->as<Luau::AstExprConstantString>();
+                    if (!text) {
+                        continue;
+                    }
+                    field.type = functionName;
+                    field.text.assign(text->value.data, text->value.size);
+                    if (!exportAssetPath(field.text)) {
+                        continue;
+                    }
+                } else if (auto* method = call->func->as<Luau::AstExprIndexName>();
+                           method && std::string_view(method->index.value) == "getComponent" &&
+                           call->args.size == 1) {
+                    const auto* token = call->args.data[0]->as<Luau::AstExprGlobal>();
+                    if (!token || !exportReferenceType(token->name.value)) {
+                        continue;
+                    }
+                    field.type = token->name.value;
+                } else {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            fields.push_back(std::move(field));
+        }
+    }
 }
 inline bool exportHasComponent(World& world, Entity e, const std::string& type) {
     if (!world.alive(e)) {

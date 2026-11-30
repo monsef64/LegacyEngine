@@ -6,7 +6,7 @@ version header. Run from a scratch checkout directory: it writes
 `.cache/luau-assets/Example.luau`. No automated test integration is provided.
 
 Observed on the sandbox's native Linux build:
-- Two exported fields discovered; numeric override is 5.
+- Two ordinary global fields discovered; numeric override is 5.
 - RigidBody Inspector reference resolves, and velocity.x becomes 1.
 - Typed locals and interpolated strings compile and execute in native Luau.
 - Event payload is `42 world`; level notification receives `Example`.
@@ -29,3 +29,19 @@ and include the engine `src/` directory. A locally packaged GCC 12 SDK configure
 linked and executed `Prebuilt Luau: 42` without compiling upstream sources in the
 consumer build. Public SDKs are built separately for the engine CI toolchains.
 The package importer rejects platform/CRT, revision and GCC-major mismatches.
+
+## Plain source and Inspector drops
+
+The walkthrough now uses `speed = 3` and `body = self:getComponent(RigidBody)`,
+with private locals, string content and a nested global assignment that must not
+be exposed. It still discovers two fields, applies speed=5 before onStart, and
+resolves the assigned body. Custom declaration keywords are rejected by the
+unchanged native compiler. Shared asset slots and script string overrides now
+accept validated ASSET_PATH drops; typed reference slots accept LEVEL_OBJECT
+drops only when the object has the requested component.
+
+Desktop follow-up: drag correct/incorrect asset types into script, texture, audio,
+animation and model slots; drag scripts/assets onto exposed string textboxes;
+reject directories/out-of-root paths; verify Undo/Redo, save/reopen and Play/Stop
+rollback. Drag compatible/incompatible Hierarchy objects onto reference fields.
+Graphical drag/drop behavior has not been exercised in this headless environment.

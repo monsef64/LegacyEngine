@@ -1,64 +1,68 @@
 # Luau API reference
 
-LegacyEngine embeds the official native Luau compiler and VM. Script assets use
-`.luau`, `.lua`, or `.ls`; the editor creates `.luau` files. This reference covers
-the engine API, not the standard Luau libraries.
+LegacyEngine runs unchanged Lua/Luau source through the official native Luau
+compiler/VM. Script extensions are `.luau`, `.lua`, `.ls`. There are no custom
+keywords, declaration annotations or source preprocessing. Definitions used by
+language servers are tooling files, never executable gameplay scripts.
 
 ## Getting started
 
 ```lua
-global number speed = 45
-
-function onStart()
-    print(self:getName())
-end
+speed = 3
+body = self:getComponent(RigidBody)
+local elapsed = 0
 
 function onUpdate(dt)
-    self:rotate(0, speed * dt, 0)
+    elapsed = elapsed + dt
+    if body then body:setVelocity(Vector3(speed, 0, 0)) end
 end
 ```
 
-Attach **Luau Script** to an object and select the asset. Inspector overrides
-apply before `onStart`. Each owner has its own VM. `self` is the owning object.
-Use `:` for method calls and `.` for namespace functions and properties.
-Vector properties return copies; assign a complete vector back after editing.
+Attach Luau Script and select the source asset. `self` is its owning GameObject.
+Methods use `:`, properties and namespace functions use `.`. Vector getters return
+copies; write the complete vector back to modify a property.
 
 ## Lifecycle callbacks
 
-Use `onStart()`, `onUpdate(dt)`, `onFixedUpdate(dt)` and `onDestroy()`.
-Contact, mouse, audio, animation, navigation and level notifications also use
-legacy `on…` names as listed below. Screen/window events use the capitalized
-`On…` names shown in their entries.
+Use `onStart`, `onUpdate(dt)`, `onFixedUpdate(dt)` and `onDestroy`. Native contacts,
+mouse, playback, navigation and levels also use the on… callbacks listed below.
+Screen/window event names use the capitalized On… spellings shown in their entries.
 
 ## Inspector declarations
 
-`global Type name = default` is an engine declaration DSL preprocessed before
-native Luau compilation, not standard Luau syntax. Supported authored values
-include numbers, booleans, strings, asset paths and object/component references.
-See the catalog entries below for details. Native Luau type annotations remain
-available in ordinary source code.
+Inspector fields are ordinary direct top-level global assignments: `speed = 3`,
+`active = true`, `label = "Hello"`, `target = nil`, `velocity = Vector3(0,0,0)` or
+`body = self:getComponent(RigidBody)`. Locals remain private. Simple constants,
+vector/asset constructors and component lookups are inspected through the native
+AST without execution. Functions, general tables and dynamic/conditional/nested
+assignments are not field declarations. Up to 64 supported globals are exposed.
+
+Source defaults execute normally. Only explicit Inspector overrides apply after
+top-level initialization and before onStart. Read overridden fields in callbacks,
+not in derived top-level initializers. Remove an override to restore source behavior.
+Nil defaults expose GameObject reference slots; component lookups infer their
+component type. Asset paths are ordinary strings. Drag assets/scripts onto Inspector
+string fields or matching component asset slots; drop Hierarchy objects onto
+reference fields. Invalid asset-root paths or mismatched slot types are rejected.
 
 ## Execution and diagnostics
 
-Source is limited to 64 KiB per script. The VM has an interrupt budget for runaway
-code. Cooperative `task(function() ... end)` and `wait(...)` suspend individual
-callbacks/tasks, not the engine. Owned tasks are canceled when the script stops.
-Do not yield during teardown. `LegacyScriptCheck` accepts source on standard
-input and emits compiler diagnostics without execution; semantic API/type
-analysis is not implemented. Treat scripts as trusted project source rather
-than a security boundary.
+Source is limited to 64 KiB per script. Cooperative tasks and waits suspend the
+current task/callback, not the engine. An interrupt budget bounds runaway code;
+owned tasks stop when the script stops. Do not yield during teardown. Scripts are
+trusted project source, not a hostile-code isolation boundary.
+
+`LegacyScriptCheck` compiles unchanged source from stdin without execution. It
+does not provide semantic API/type checking. The [VS Code companion](vscode.md)
+supplies selected engine definitions and ordinary project-global types to Luau
+Language Server without rewriting scripts.
 
 ## Scope and verification
 
-Gameplay UI, runtime source evaluation and pre-quit interception are not exposed.
-The diagnostic console is logging-only. The integrated editor is an authoring
-tool, not a gameplay service. Code and Zed can be used as external editors.
-
-The catalog below reflects the current completion definitions. A native manual
-walkthrough has verified basic execution, exported fields/references, tasks,
-events and serialization; a complete binding-parity audit and desktop/Windows
-verification remain pending. Catalog entries are not a guarantee that every
-service has been manually validated.
+Gameplay UI, runtime source evaluation and pre-quit interception are excluded.
+The following catalog is the completion surface, not a completed binding-parity
+or platform-runtime audit. The native walkthrough covers execution, overrides,
+references, tasks/events and serialization; desktop checks remain separate.
 
 ## Complete engine catalog
 
@@ -114,9 +118,9 @@ AnimationClip(path:string):string - Checked .leanim asset path for Animation.pla
 
 animation:playClip(AnimationClip(path)) - Plays a selected clip; decoding is asynchronous and Stop cancels pending playback.
 
-### 14. `global`
+### 14. `Inspector globals`
 
-global Type name = default - Inspector fields; int, float, bool, string, Prefab, AnimationClip, Texture, AudioClip and component references.
+Top-level globals use ordinary assignments: speed = 3, active = true, target = nil, velocity = Vector3(0, 0, 0). Simple defaults are inspected without execution; local variables remain private. Inspector overrides apply after initialization, before onStart.
 
 ### 15. `File`
 
@@ -544,7 +548,7 @@ SpotLight - cone light with innerAngle/outerAngle in degrees; cookie is a projec
 
 ### 121. `Texture`
 
-Texture - export-only image or HDR asset path; global Texture image =
+Texture paths are ordinary strings, e.g. image = "Textures/albedo.png"; drag assets onto the Inspector string field.
 
 ### 122. `AudioListener`
 

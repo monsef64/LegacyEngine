@@ -6,7 +6,7 @@ Start with a `.luau` asset created in the Asset Browser and attach it using
 ## Values, functions and vectors
 
 ```lua
-global number speed = 30
+speed = 30
 local elapsed: number = 0
 
 function onStart()
@@ -15,14 +15,14 @@ end
 
 function onUpdate(dt)
     elapsed += dt
-    self:rotate(0, speed * dt, 0)
+    self:translate(speed * dt, 0, 0)
 end
 ```
 
-`global` declarations expose authored Inspector fields and are preprocessed by
-the engine. Ordinary locals use native Luau syntax. Numbers, strings, booleans,
-tables and functions are Luau values. `nil` means no value; use `if value then`
-to check optional object/component references. Methods use `:`; fields use `.`.
+Ordinary top-level global assignments expose supported Inspector values; local
+variables remain private. No custom syntax is used. Source initializes normally,
+then explicit Inspector overrides apply before onStart. Numbers, strings, booleans,
+nil and tables are normal Luau values. Use `:` for methods and `.` for properties.
 
 ## Components
 

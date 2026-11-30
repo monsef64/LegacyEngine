@@ -22,6 +22,7 @@
 #include "particles/particle_io.hpp"
 #include "project/layers.hpp"
 #include "scene/scene_camera.hpp"
+#include "scripting/luau_exports.hpp"
 #include "scripting/luau_runtime.hpp"
 
 #include <ImGuizmo.h>
@@ -2391,6 +2392,9 @@ inline void drawInspector(World& world,
                                             value.entity = {};
                                         }
                                         for (auto entity : world.entities()) {
+                                            if (!exportHasComponent(world, entity, value.type)) {
+                                                continue;
+                                            }
                                             const auto* name = world.tryGet<ObjectName>(entity);
                                             ImGui::PushID(int(entity.index));
                                             if (ImGui::Selectable(name ? name->value.c_str()
@@ -2402,8 +2406,22 @@ inline void drawInspector(World& world,
                                         }
                                         ImGui::EndCombo();
                                     }
+                                    if (ImGui::BeginDragDropTarget()) {
+                                        if (const auto* payload =
+                                                ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
+                                            if (payload->DataSize == sizeof(Entity)) {
+                                                const auto entity =
+                                                    *static_cast<const Entity*>(payload->Data);
+                                                if (world.alive(entity) &&
+                                                    exportHasComponent(world, entity, value.type)) {
+                                                    value.entity = entity;
+                                                }
+                                            }
+                                        }
+                                        ImGui::EndDragDropTarget();
+                                    }
                                     ImGui::TextDisabled(
-                                        "%s reference (missing components resolve to null)",
+                                        "%s reference (missing components resolve to nil)",
                                         value.type.c_str());
                                 } else {
                                     char text[4097]{};
@@ -2411,6 +2429,12 @@ inline void drawInspector(World& world,
                                     if (EditorValues::InputText(
                                             it->first.c_str(), text, sizeof(text))) {
                                         value = text;
+                                    }
+                                    assetDropTarget(
+                                        value, assets, [](const std::string&) { return true; });
+                                    if (ImGui::IsItemHovered()) {
+                                        ImGui::SetTooltip(
+                                            "Drop an asset or script to assign its project-relative path");
                                     }
                                 }
                             },

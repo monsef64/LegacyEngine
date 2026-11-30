@@ -8,8 +8,15 @@ int main() {
     assets.root = std::filesystem::current_path() / ".cache/luau-assets";
     std::filesystem::create_directories(assets.root);
     std::string source = R"lua(
-global number speed = 3
-global RigidBody body
+speed = 3
+body = self:getComponent(RigidBody)
+local private = 12
+local text = [[
+notAField = 99
+]]
+function unrelated()
+    notTopLevel = 7
+end
 function onStart()
     local message: string = `Luau start speed={speed}`
     print(message)

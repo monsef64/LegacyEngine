@@ -6,8 +6,8 @@ is installed and available on PATH.
 
 Use a Luau-capable language extension or file association for `.luau`, `.lua`
 and `.ls`. Engine-specific completion definitions are in `data/luau-api.json`;
-external extensions do not automatically understand the engine's Inspector
-`global Type name` declaration DSL or its native component bindings.
+external extensions need the engine definitions for native component bindings.
+Source uses standard Lua/Luau assignments, without engine-specific syntax.
 
 The engine does not currently ship a dedicated Zed extension package.
 `LegacyScriptCheck` is a standalone compiler-only tool: it reads source from

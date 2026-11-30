@@ -1,4 +1,4 @@
-global number speed = 2
+speed = 2
 local queried = false
 function onStart()
     print(`field={speed}`)

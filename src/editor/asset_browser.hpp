@@ -1592,14 +1592,14 @@ class AssetBrowser {
                 throw std::runtime_error("Cannot create text asset");
             }
             if (extension == ".luau") {
-                out << R"luau(global number speed = 90
+                out << R"luau(speed = 3
 
 function onStart()
     print("Luau started")
 end
 
 function onUpdate(dt)
-    self:rotate(0, speed * dt, 0)
+    self:translate(speed * dt, 0, 0)
 end
 )luau";
             }

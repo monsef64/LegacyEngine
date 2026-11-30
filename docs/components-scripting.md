@@ -139,7 +139,7 @@ AnimationClip(path:string):string - Checked .leanim asset path for Animation.pla
 
 animation:playClip(AnimationClip(path)) - Plays a selected clip; decoding is asynchronous and Stop cancels pending playback.
 
-global Type name = default - Inspector fields; int, float, bool, string, Prefab, AnimationClip, Texture, AudioClip and component references.
+Top-level globals use ordinary assignments: speed = 3, active = true, target = nil, velocity = Vector3(0, 0, 0). Simple defaults are inspected without execution; local variables remain private. Inspector overrides apply after initialization, before onStart.
 
 Animator - controller-backed state machine. Fields controller (.controller asset), enabled, playOnStart; read-only currentState, stateTime, isPlaying, paused, error. Methods setBool(name,value), setInt(name,value), setFloat(name,value), getBool(name), getInt(name), getFloat(name), play(state), crossFade(state,seconds=0.2), stop(), pause(), resume(), hasState(name). States reference .leanim clips with per-state loop. Ordered transitions combine typed conditions, normalized exit time and fade seconds. Edit graph in Windows > Animator. Animator owns the object's Animation backend while running.
 
