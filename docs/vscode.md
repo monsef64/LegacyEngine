@@ -46,7 +46,7 @@ Luau Language Server if it has not reloaded changed definitions. Generated
 
 ## Coverage
 
-Typed `self:getComponent(Type)` and object parent/child searches cover 33 tokens.
+Typed `self:getComponent(Type)` and object parent/child searches cover 34 tokens.
 Selected component fields/commands, transforms, input, levels, audio, tasks/events,
 persistence, screen/files and legacy callback snippets are supplied. This is an
 explicit subset, not an exhaustive API audit. Global component helpers and

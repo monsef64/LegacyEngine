@@ -114,6 +114,7 @@ copyLevelObject(World& sourceWorld, Entity source, World& world, bool preservePa
     }
     component(ObjectName{});
     component(LuauScript{});
+    component(Timer{});
 
     component(Camera{});
     component(CharacterController{});
@@ -558,8 +559,7 @@ inline bool drawLevelObjects(World& world,
             bool prefab = world.has<PrefabInstance>(object.entity);
             for (Entity ancestor = object.entity; world.alive(ancestor);
                  ancestor = getParent(world, ancestor)) {
-                if (world.has<PrefabMember>(object.entity) &&
-                    world.has<PrefabInstance>(ancestor)) {
+                if (world.has<PrefabMember>(object.entity) && world.has<PrefabInstance>(ancestor)) {
                     prefab = true;
                     break;
                 }
@@ -626,6 +626,10 @@ inline bool drawLevelObjects(World& world,
                 renameTarget = object.entity;
                 renameRequested = true;
             }
+            // Row tint must not leak into the popup's text/menu colors.
+            if (prefab || inactive) {
+                ImGui::PopStyleColor();
+            }
             if (ImGui::BeginPopupContextItem("Object actions")) {
                 popupRow = object.entity;
                 if (vehicleWheelsRequest && world.has<Vehicle>(object.entity) &&
@@ -691,6 +695,12 @@ inline bool drawLevelObjects(World& world,
                     reparentDrop(child, object.entity);
                 }
                 ImGui::EndDragDropTarget();
+            }
+            if (inactive) {
+                ImGui::PushStyleColor(ImGuiCol_Text,
+                                      ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            } else if (prefab) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.35f, .65f, 1, 1));
             }
             hierarchyIcon(world, object.entity, ImVec2(iconPos.x, iconPos.y + 2));
             ImGui::GetWindowDrawList()->AddText(ImVec2(iconPos.x + 24, iconPos.y + 2),

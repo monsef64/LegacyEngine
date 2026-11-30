@@ -178,6 +178,7 @@ declare extern type GameObject with
     function getComponent(self, token: FogToken): Fog?
     function getComponent(self, token: CameraEffectsToken): CameraEffects?
     function getComponent(self, token: RecoilToken): Recoil?
+    function getComponent(self, token: TimerToken): Timer?
     function getComponent(self, token: DecalToken): Decal?
     function addComponent(self, token: TransformToken): Transform?
     function addComponent(self, token: RigidBodyToken): RigidBody?
@@ -211,6 +212,7 @@ declare extern type GameObject with
     function addComponent(self, token: FogToken): Fog?
     function addComponent(self, token: CameraEffectsToken): CameraEffects?
     function addComponent(self, token: RecoilToken): Recoil?
+    function addComponent(self, token: TimerToken): Timer?
     function addComponent(self, token: DecalToken): Decal?
     function getComponentInParent(self, token: TransformToken): Transform?
     function getComponentInParent(self, token: RigidBodyToken): RigidBody?
@@ -244,6 +246,7 @@ declare extern type GameObject with
     function getComponentInParent(self, token: FogToken): Fog?
     function getComponentInParent(self, token: CameraEffectsToken): CameraEffects?
     function getComponentInParent(self, token: RecoilToken): Recoil?
+    function getComponentInParent(self, token: TimerToken): Timer?
     function getComponentInParent(self, token: DecalToken): Decal?
     function getComponentInChildren(self, token: TransformToken): Transform?
     function getComponentInChildren(self, token: RigidBodyToken): RigidBody?
@@ -277,6 +280,7 @@ declare extern type GameObject with
     function getComponentInChildren(self, token: FogToken): Fog?
     function getComponentInChildren(self, token: CameraEffectsToken): CameraEffects?
     function getComponentInChildren(self, token: RecoilToken): Recoil?
+    function getComponentInChildren(self, token: TimerToken): Timer?
     function getComponentInChildren(self, token: DecalToken): Decal?
     function findComponentInParent(self, token: TransformToken): Transform?
     function findComponentInParent(self, token: RigidBodyToken): RigidBody?
@@ -310,6 +314,7 @@ declare extern type GameObject with
     function findComponentInParent(self, token: FogToken): Fog?
     function findComponentInParent(self, token: CameraEffectsToken): CameraEffects?
     function findComponentInParent(self, token: RecoilToken): Recoil?
+    function findComponentInParent(self, token: TimerToken): Timer?
     function findComponentInParent(self, token: DecalToken): Decal?
     function findComponentInChildren(self, token: TransformToken): Transform?
     function findComponentInChildren(self, token: RigidBodyToken): RigidBody?
@@ -343,6 +348,7 @@ declare extern type GameObject with
     function findComponentInChildren(self, token: FogToken): Fog?
     function findComponentInChildren(self, token: CameraEffectsToken): CameraEffects?
     function findComponentInChildren(self, token: RecoilToken): Recoil?
+    function findComponentInChildren(self, token: TimerToken): Timer?
     function findComponentInChildren(self, token: DecalToken): Decal?
 end
 declare self: GameObject
@@ -827,3 +833,23 @@ declare File: {
 declare function getComponent(ownerOrToken: unknown, token: unknown?): any
 declare function addComponent(ownerOrToken: unknown, token: unknown?): any
 declare GameObject: {new: (string) -> GameObject, find: (string) -> GameObject?}
+
+-- Timer component: settings persist, countdown state is runtime-only.
+declare extern type TimerToken with
+end
+declare Timer: TimerToken
+declare extern type Timer with
+    enabled: boolean
+    duration: number
+    loop: boolean
+    autoStart: boolean
+    elapsed: number
+    remaining: number
+    running: boolean
+    paused: boolean
+    function start(self): ()
+    function stop(self): ()
+    function pause(self): ()
+    function resume(self): ()
+    function reset(self): ()
+end

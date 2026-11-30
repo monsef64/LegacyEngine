@@ -115,6 +115,12 @@ inline std::string sceneSignature(World& world) {
             }
         });
         component(e, ObjectActivity{}, [&](const ObjectActivity& a) { scalar(a.enabled); });
+        component(e, Timer{}, [&](const Timer& t) {
+            scalar(t.duration);
+            scalar(t.enabled);
+            scalar(t.loop);
+            scalar(t.autoStart);
+        });
         component(e, PrefabMember{}, [&](const PrefabMember&) {});
         component(e, PrefabInstance{}, [&](const PrefabInstance& p) {
             scalar(p.asset.size());

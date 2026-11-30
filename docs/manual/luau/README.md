@@ -65,3 +65,14 @@ and wrong-case lookup return nil, optional `.luau` suffix, scalar field read/wri
 colon-call argument handling and return value, local privacy, and a controlled
 script error after destroying the target. No pcall API was enabled; stale-access
 diagnostics are observed through the native logger. No automated tests added/run.
+
+## Timer component
+
+Native walkthrough output: `Timer script creation/control/events/disk settings=1`.
+The script creates Timer through addComponent, configures duration/loop, starts and
+pauses it, resumes onUpdate, receives a coalesced looping timeout, stops/rewinds and
+restarts as a one-shot, and verifies stopped/remaining state on final expiry.
+A real disk save/load restores settings with fresh countdown state. Timer definition
+loading and native semantic analysis of CreateTimer.luau both reported zero script
+diagnostics. Desktop Inspector controls, reorder/copy/reset and Play rollback still
+require graphical verification. No automated tests or targets were added/run.

@@ -445,7 +445,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             TextureQuality::lifecycle(false);
             renderer.setAssetRoot(assets.root);
             renderer.setShadowSettings(renderingSettings.shadows);
-            renderer.gpuInstancing = renderingSettings.gpuInstancing;
+            renderer.gpuInstancing = browser.settings.gpuInstancing;
             renderer.backfaceCulling = renderingSettings.backfaceCulling;
             auto prepared = preloadBeforePlay(
                 assets,
@@ -505,7 +505,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             TextureQuality::project = renderingSettings.textureQuality;
             renderingSettings.apply();
             renderer.setShadowSettings(renderingSettings.shadows);
-            renderer.gpuInstancing = renderingSettings.gpuInstancing;
+            renderer.gpuInstancing = browser.settings.gpuInstancing;
             renderer.backfaceCulling = renderingSettings.backfaceCulling;
             renderer.setAssetRoot(browser.assets.root);
             error = e.what();
@@ -1570,21 +1570,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         renderingSettings.save(browser.assets);
                     });
                 }
-                if (ImGui::Checkbox("GPU instancing", &renderingSettings.gpuInstancing)) {
-                    const bool after = renderingSettings.gpuInstancing;
-                    renderingSettings.gpuInstancing = !after;
-                    history.perform(world, selectedEntity, [&, after](bool forward) {
-                        renderingSettings.gpuInstancing = forward ? after : !after;
-                        renderer.gpuInstancing = renderingSettings.gpuInstancing;
-                        renderingSettings.save(browser.assets);
-                    });
-                }
-                ImGui::TextDisabled(
-                    "Compatible opaque meshes batch automatically; other draws fall back.");
-                ImGui::TextDisabled("Last view: %u objects in %u instanced draws",
-                                    renderer.instancedObjects,
-                                    renderer.instancedDrawCalls);
-
                 if (ImGui::Checkbox("Enable VSync", &renderingSettings.vsync)) {
                     const bool after = renderingSettings.vsync;
                     renderingSettings.vsync = !after;
@@ -2840,7 +2825,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         profiler.checkpoint(ProfilePart::Animation);
 
         renderer.setShadowSettings(renderingSettings.shadows);
-        renderer.gpuInstancing = renderingSettings.gpuInstancing;
+        renderer.gpuInstancing = browser.settings.gpuInstancing;
         renderer.backfaceCulling = renderingSettings.backfaceCulling;
         renderer.setAssetRoot(browser.assets.root);
         renderer.updateSkyboxFades(world, playMode.playing() ? std::min(seconds, .25f) : 0.0f);
@@ -2951,7 +2936,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         SDL_GetWindowSizeInPixels(window, &width, &height);
 
         renderer.setShadowSettings(renderingSettings.shadows);
-        renderer.gpuInstancing = renderingSettings.gpuInstancing;
+        renderer.gpuInstancing = browser.settings.gpuInstancing;
         renderer.backfaceCulling = renderingSettings.backfaceCulling;
         renderer.setAssetRoot(browser.assets.root);
         if (width > 0 && height > 0) {

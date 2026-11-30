@@ -310,6 +310,10 @@ void LuauRuntime::start(World& world, const AssetManager& assets) {
                             assets.root.parent_path().filename().string(),
                             assets.root,
                             impl_->editor);
+    impl_->world->each<Timer>([](Entity, Timer& timer) {
+        timer.elapsed = 0;
+        timer.running = timer.paused = timer.initialized = false;
+    });
     impl_->sync();
 }
 void LuauRuntime::stop() {
@@ -335,6 +339,17 @@ void LuauRuntime::update(float dt) {
     LuauVM::dispatchEvents();
     impl_->sync();
     impl_->notifications();
+    std::vector<Entity> timeouts;
+    impl_->world->each<Timer>([&](Entity e, Timer& timer) {
+        if (isActive(*impl_->world, e) && timer.advance(dt)) {
+            timeouts.push_back(e);
+        }
+    });
+    for (auto e : timeouts) {
+        if (impl_->world->has<Timer>(e)) {
+            impl_->event(e, "onTimerTimeout");
+        }
+    }
     for (auto& p : impl_->entries) {
         if (impl_->valid(p.second) && p.second.vm) {
             p.second.vm->update(dt);

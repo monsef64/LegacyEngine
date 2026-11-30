@@ -92,6 +92,10 @@ inline Entity clone(World& source, Entity root, World& destination, Entity exist
         if (auto* c = destination.tryGet<Camera>(target)) {
             c->targetEntity = remap(c->targetEntity);
         }
+        if (auto* t = destination.tryGet<Timer>(target)) {
+            t->elapsed = 0;
+            t->running = t->paused = t->initialized = false;
+        }
         if (auto* r = destination.tryGet<Recoil>(target)) {
             *r = Recoils::parse(Recoils::settings(*r));
         }

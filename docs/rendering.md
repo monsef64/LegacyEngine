@@ -3,10 +3,12 @@
 ## Automatic GPU instancing
 
 **GPU instancing is enabled by default**, in both editor views and the standalone
-player. Toggle it in **Project → Engine Settings → GPU instancing**. The setting is
-saved with the project, included in exports and participates in editor undo/redo.
-Old Rendering.json versions without this option default to enabled; new settings
-use version 6. It does not change, merge or rewrite scene geometry.
+player. Toggle editor views in **Editor Settings → GPU instancing**. It is a
+per-user editor preference, shared across projects, not project data or an exported
+option. Standalone players keep automatic batching enabled. Older project rendering
+files remain readable, but their obsolete instancing option is ignored. New
+`Settings/Rendering.json` files use version 7 and omit that option. Instancing does
+not change, merge or rewrite scene geometry.
 
 The opaque mesh pass groups compatible visible draws by:
 
@@ -43,9 +45,9 @@ a promised FPS increase; benchmark your scene and target driver.
 
 ## Backface culling
 
-**Backface culling is enabled by default**. Toggle it beside GPU instancing in
-**Project → Engine Settings**. Both settings save to `Settings/Rendering.json`,
-participate in undo/redo and apply to editor/game views and exported players.
+**Backface culling is enabled by default**. Toggle it in
+**Project → Engine Settings**. This project setting saves to `Settings/Rendering.json`,
+participates in undo/redo and applies to editor/game views and exported players.
 Versions 1–5 default backface culling to enabled; version 6 stores the option.
 
 When enabled, ordinary mesh/terrain draws reject back-facing triangles. Disabling
