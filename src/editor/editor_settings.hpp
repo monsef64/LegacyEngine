@@ -12,7 +12,7 @@
 #include <imgui.h>
 #include <sstream>
 struct EditorSettings {
-    bool external = false, visible = false, alwaysShowColliders = false;
+    bool external = false, visible = false, alwaysShowColliders = false, gpuInstancing = true;
     int theme = 0;
     int filePicker = 0;     // 0: Zenity/native (default), 1: ImGui
     int externalEditor = 0; // Legacy serialized slot; retained for compatibility.
@@ -100,6 +100,17 @@ struct EditorSettings {
                 codeEditor = std::clamp(selected, 0, 2);
             }
         }
+        {
+            std::ifstream in(file());
+            std::string line;
+            for (int i = 0; i < 5; ++i) {
+                std::getline(in, line);
+            }
+            bool enabled;
+            if (in >> enabled) {
+                gpuInstancing = enabled;
+            }
+        }
         FilePickerSettings::backend = filePicker;
         if (ImGui::GetCurrentContext()) {
             applyEditorPalette(theme);
@@ -113,7 +124,7 @@ struct EditorSettings {
             << theme << alwaysShowColliders << grid.visible << ':' << grid.cells << ':'
             << grid.plane << ':' << grid.spacing << ':' << grid.position.x << ':' << grid.position.y
             << ':' << grid.position.z << ':' << grid.color.x << ':' << grid.color.y << ':'
-            << grid.color.z;
+            << grid.color.z << gpuInstancing;
         return out.str();
     }
     void save() {
@@ -128,7 +139,8 @@ struct EditorSettings {
                 << autosaveSeconds << '\n'
                 << raycastThickness << ' ' << maxFps << ' ' << scrollZoomSpeed << ' '
                 << externalEditor << ' ' << filePicker << '\n'
-                << codeEditor;
+                << codeEditor << '\n'
+                << gpuInstancing;
         }
     }
 
@@ -154,6 +166,10 @@ struct EditorSettings {
             if (EditorValues::Combo("File picker", &filePicker, "Zenity\0ImGui\0")) {
                 save();
             }
+            if (EditorValues::Checkbox("GPU instancing", &gpuInstancing)) {
+                save();
+            }
+            ImGui::TextDisabled("Editor views only; compatible opaque meshes batch automatically.");
             if (EditorValues::Checkbox("Always Show Colliders", &alwaysShowColliders)) {
                 save();
             }

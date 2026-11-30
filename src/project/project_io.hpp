@@ -75,7 +75,7 @@ inline std::string encodeLegacy(World& world,
         return index;
     };
     std::ostringstream out;
-    out << std::setprecision(9) << "LegacyEngineProject 39\n";
+    out << std::setprecision(9) << "LegacyEngineProject 40\n";
     out << std::quoted(std::string{}) << '\n' << std::quoted(std::string(assetDirectory)) << '\n';
     writeVec(out, camera.target);
     out << camera.yaw << ' ' << camera.pitch << ' ' << camera.distance << ' ' << camera.fieldOfView
@@ -364,7 +364,7 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
     std::string magic;
     int version = 0;
     in >> magic >> version;
-    require(magic == "LegacyEngineProject" && (version >= 1 && version <= 39));
+    require(magic == "LegacyEngineProject" && (version >= 1 && version <= 40));
     in >> std::quoted(result.source);
     require(result.source.size() <= maxScript && result.source.find('\0') == std::string::npos);
     result.source.clear();
@@ -709,7 +709,8 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
             std::string text;
             in >> std::quoted(text);
             auto types = parseJson(text).get<std::vector<int>>();
-            require(types.size() <= (version >= 39   ? 35u
+            require(types.size() <= (version >= 40   ? 36u
+                                     : version >= 39 ? 35u
                                      : version >= 37 ? 34u
                                      : version >= 35 ? 33u
                                      : version >= 34 ? 32u
@@ -727,7 +728,8 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
             std::vector<int> seen;
             for (int id : types) {
                 require(id >= 0 &&
-                        id < (version >= 39   ? 35
+                        id < (version >= 40   ? 36
+                              : version >= 39 ? 35
                               : version >= 37 ? 34
                               : version >= 35 ? 33
                               : version >= 34 ? 32
@@ -934,6 +936,13 @@ inline std::string encode(World& world,
         world, source, camera, meshes, assetDirectory.empty() ? "Assets" : assetDirectory));
     const auto entities = world.entities();
     for (std::size_t i = 0; i < entities.size(); ++i) {
+        if (const auto* t = world.tryGet<Timer>(entities[i])) {
+            require(t->valid());
+            document["objects"][i]["components"]["Timer"] = Json{{"duration", t->duration},
+                                                                 {"enabled", t->enabled},
+                                                                 {"loop", t->loop},
+                                                                 {"autoStart", t->autoStart}};
+        }
         if (world.has<PrefabMember>(entities[i])) {
             document["objects"][i]["components"]["PrefabMember"] = Json::object();
         }
@@ -985,6 +994,10 @@ inline std::string encode(World& world,
         })) {
         document["version"] = 30;
     }
+    if (std::any_of(
+            entities.begin(), entities.end(), [&](Entity e) { return world.has<Timer>(e); })) {
+        document["version"] = 31;
+    }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
     return text;
@@ -1000,6 +1013,16 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
         require(objects.size() == entities.size());
         for (std::size_t i = 0; i < entities.size(); ++i) {
             const auto& components = objects[i].at("components");
+            if (components.contains("Timer")) {
+                const auto& data = components.at("Timer");
+                Timer t;
+                t.duration = data.at("duration").get<float>();
+                t.enabled = data.at("enabled").get<bool>();
+                t.loop = data.at("loop").get<bool>();
+                t.autoStart = data.at("autoStart").get<bool>();
+                require(t.valid());
+                result.world.add(entities[i], t);
+            }
             if (components.contains("PrefabMember")) {
                 require(components.at("PrefabMember").is_object());
                 result.world.add(entities[i], PrefabMember{});

@@ -173,6 +173,61 @@ end
     bridgeRuntime.stop();
     std::cout << "Cross-object mixed-case lookup/calls/privacy/stale handle="
               << (bridgeOkay && staleOkay) << std::endl;
+    std::ofstream(assets.root / "TimerExample.luau") << R"lua(
+local timer
+local resumed = false
+local timeouts = 0
+function onStart()
+    timer = self:addComponent(Timer)
+    timer.duration = 0.1
+    timer.loop = true
+    timer:start()
+    timer:pause()
+    assert(timer.running and timer.paused and timer.remaining > 0)
+end
+function onUpdate(dt)
+    if not resumed then timer:resume() resumed = true end
+end
+function onTimerTimeout()
+    timeouts = timeouts + 1
+    if timeouts == 1 then
+        timer:stop()
+        assert(timer.elapsed == 0 and not timer.running)
+        timer.loop = false
+        timer:start()
+    else
+        assert(timeouts == 2 and not timer.running and timer.remaining == 0)
+        print("TIMER_OK")
+    end
+end
+)lua";
+    World timerWorld;
+    auto timerOwner = timerWorld.create();
+    timerWorld.add(timerOwner, Transform{});
+    timerWorld.add(timerOwner, LuauScript{"TimerExample.luau", true});
+    bool timerOkay = false;
+    LuauRuntime timerRuntime;
+    timerRuntime.setLogger([&](const std::string& text) {
+        std::cout << text << std::endl;
+        timerOkay |= text.find("TIMER_OK") != std::string::npos;
+    });
+    timerRuntime.start(timerWorld, assets);
+    timerRuntime.update(.2f);  // paused timer does not advance, then onUpdate resumes
+    timerRuntime.update(.35f); // looping overrun coalesces to one timeout
+    timerRuntime.update(.15f); // restarted one-shot completes
+    if (!ProjectIO::save(projectPath.string(), timerWorld, "", {}, {}, error) ||
+        !ProjectIO::load(projectPath.string(), diskWorld, diskSource, diskCamera, {}, error)) {
+        std::cerr << error << std::endl;
+        return 1;
+    }
+    bool timerRestored = false;
+    diskWorld.each<Timer>([&](Entity, const Timer& t) {
+        timerRestored = std::abs(t.duration - .1f) < .00001f && !t.loop && !t.running &&
+                        t.elapsed == 0 && !t.initialized;
+    });
+    timerRuntime.stop();
+    std::cout << "Timer script creation/control/events/disk settings="
+              << (timerOkay && timerRestored) << std::endl;
     SDL_Quit();
-    return restored && prefabOkay && bridgeOkay && staleOkay ? 0 : 1;
+    return restored && prefabOkay && bridgeOkay && staleOkay && timerOkay && timerRestored ? 0 : 1;
 }

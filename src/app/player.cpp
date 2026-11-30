@@ -86,7 +86,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     RenderingSettings rendering;
     rendering.load(assets, true);
     renderer.setShadowSettings(rendering.shadows);
-    renderer.gpuInstancing = rendering.gpuInstancing;
+    // GPU instancing is an editor preference; exported games use automatic batching.
     renderer.backfaceCulling = rendering.backfaceCulling;
     renderer.setAssetRoot(assets.root);
     TextureQuality::lifecycle(true);

@@ -44,7 +44,7 @@ files. They are language-server definitions, not gameplay source.
 ## Coverage and limits
 
 - Typed self, vectors/rotations, object transforms/hierarchy and factories.
-- 33 component tokens with typed object-method component lookups and parent/child searches.
+- 34 component tokens with typed object-method component lookups and parent/child searches.
 - Selected component fields/commands, input, navigation, animation, audio,
   tasks/events, levels, screen, persistence, files and on… callback snippets.
 - `leScript`, `leExport` (ordinary assignment), `leTask` and callback snippets.

@@ -77,7 +77,8 @@ const char* types[]{"Transform",
                     "", // Reserved removed overlay type
                     "Decal",
                     "Recoil",
-                    "Animator"};
+                    "Animator",
+                    "Timer"};
 int componentType(lua_State* L, int index) {
     if (auto* type = static_cast<int*>(luaL_testudata(L, index, "ComponentType"))) {
         return *type;
@@ -102,6 +103,8 @@ Handle& handle(lua_State* L, int index) {
 }
 bool has(const Handle& h, int type) {
     switch (type) {
+    case 34:
+        return h.world->has<Timer>(h.entity);
     case 0:
         return h.world->has<Transform>(h.entity);
     case 1:
@@ -749,6 +752,9 @@ int LuauScene::api(lua_State* L) {
         // Include objects without Transform as well.
         auto collect = [&](Entity e) { self.query_.push_back(e); };
         switch (type) {
+        case 34:
+            self.world_.each<Timer>([&](Entity e, Timer&) { collect(e); });
+            break;
         case 0:
             self.world_.each<Transform>([&](Entity e, Transform&) { collect(e); });
             break;
@@ -1001,6 +1007,9 @@ int LuauScene::api(lua_State* L) {
         case 25:
             self.world_.remove<Water>(h.entity);
             break;
+        case 34:
+            self.world_.remove<Timer>(h.entity);
+            break;
         case 32:
             self.world_.remove<Recoil>(h.entity);
             break;
@@ -1121,6 +1130,9 @@ int LuauScene::api(lua_State* L) {
                 self.world_.add(h.entity, Transform{});
             }
             self.world_.add(h.entity, Water{});
+            break;
+        case 34:
+            self.world_.add(h.entity, Timer{});
             break;
         case 32:
             self.world_.add(h.entity, Recoil{});
@@ -1439,6 +1451,58 @@ int LuauScene::componentIndex(lua_State* L) {
     const char* key = luaL_checkstring(L, 2);
     if (!c.object.world->alive(c.object.entity) || !has(c.object, c.type)) {
         return luaL_error(L, "Component no longer exists");
+    }
+    if (c.type == 34) {
+        const auto& t = c.object.world->get<Timer>(c.object.entity);
+        if (!std::strcmp(key, "duration")) {
+            lua_pushnumber(L, t.duration);
+        } else if (!std::strcmp(key, "elapsed")) {
+            lua_pushnumber(L, t.elapsed);
+        } else if (!std::strcmp(key, "remaining")) {
+            lua_pushnumber(L, t.remaining());
+        } else if (!std::strcmp(key, "enabled")) {
+            lua_pushboolean(L, t.enabled);
+        } else if (!std::strcmp(key, "loop")) {
+            lua_pushboolean(L, t.loop);
+        } else if (!std::strcmp(key, "autoStart")) {
+            lua_pushboolean(L, t.autoStart);
+        } else if (!std::strcmp(key, "running")) {
+            lua_pushboolean(L, t.running);
+        } else if (!std::strcmp(key, "paused")) {
+            lua_pushboolean(L, t.paused);
+        } else if (!std::strcmp(key, "start") || !std::strcmp(key, "stop") ||
+                   !std::strcmp(key, "reset") || !std::strcmp(key, "pause") ||
+                   !std::strcmp(key, "resume")) {
+            lua_pushstring(L, key);
+            lua_pushcclosure(
+                L,
+                +[](lua_State* state) -> int {
+                    const auto comp =
+                        *static_cast<Component*>(luaL_checkudata(state, 1, "Component"));
+                    if (comp.type != 34 || !comp.object.world->alive(comp.object.entity) ||
+                        !has(comp.object, 34)) {
+                        return luaL_error(state, "Timer no longer exists");
+                    }
+                    auto& timer = comp.object.world->get<Timer>(comp.object.entity);
+                    const char* action = lua_tostring(state, lua_upvalueindex(1));
+                    if (!std::strcmp(action, "start")) {
+                        timer.start();
+                    } else if (!std::strcmp(action, "stop")) {
+                        timer.stop();
+                    } else if (!std::strcmp(action, "reset")) {
+                        timer.reset();
+                    } else if (!std::strcmp(action, "pause")) {
+                        timer.pause();
+                    } else {
+                        timer.resume();
+                    }
+                    return 0;
+                },
+                1);
+        } else {
+            return luaL_error(L, "Unknown Timer property");
+        }
+        return 1;
     }
     if (c.type == 31) {
         const auto& d = c.object.world->get<Decal>(c.object.entity);
@@ -2461,6 +2525,33 @@ int LuauScene::componentIndex(lua_State* L) {
 }
 int LuauScene::componentNewIndex(lua_State* L) {
     const auto c = *static_cast<Component*>(luaL_checkudata(L, 1, "Component"));
+    if (c.type == 34) {
+        if (!c.object.world->alive(c.object.entity) || !has(c.object, 34)) {
+            return luaL_error(L, "Timer no longer exists");
+        }
+        auto& t = c.object.world->get<Timer>(c.object.entity);
+        const char* key = luaL_checkstring(L, 2);
+        if (!std::strcmp(key, "duration")) {
+            const double value = luaL_checknumber(L, 3);
+            if (!std::isfinite(value) || value < .001 || value > 1000000) {
+                return luaL_error(L, "Timer duration must be 0.001..1000000 seconds");
+            }
+            t.duration = float(value);
+        } else if (!std::strcmp(key, "enabled") || !std::strcmp(key, "loop") ||
+                   !std::strcmp(key, "autoStart")) {
+            luaL_checktype(L, 3, LUA_TBOOLEAN);
+            if (!std::strcmp(key, "enabled")) {
+                t.enabled = lua_toboolean(L, 3);
+            } else if (!std::strcmp(key, "loop")) {
+                t.loop = lua_toboolean(L, 3);
+            } else {
+                t.autoStart = lua_toboolean(L, 3);
+            }
+        } else {
+            return luaL_error(L, "Unknown or read-only Timer property");
+        }
+        return 0;
+    }
     if (c.type == 33) {
         if (!c.object.world->alive(c.object.entity) || !has(c.object, 33)) {
             return luaL_error(L, "Animator no longer exists");

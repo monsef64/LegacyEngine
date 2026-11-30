@@ -1193,3 +1193,8 @@ GameObject.name: string
 ### 282. `value`
 
 ObjectName.value: string
+
+## Timer component
+
+See [Timer fields, controls and callback](components-scripting.md#timer) and
+`data/examples/luau/CreateTimer.luau` for native component creation from Lua/Luau.

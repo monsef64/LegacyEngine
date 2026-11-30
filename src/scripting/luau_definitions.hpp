@@ -8,7 +8,9 @@ struct LuaDefinition {
 };
 inline constexpr LuaDefinition
     luaDefinitions
-        []{{"Screen",
+        []{{"Timer", "Timer - native countdown component. self:addComponent(Timer); duration (0.001..1000000 seconds), enabled, loop, autoStart; read-only elapsed, remaining, running, paused. start(), stop(), pause(), resume(), reset(). Owner callback onTimerTimeout()."},
+           {"onTimerTimeout", "onTimerTimeout() - owner callback when Timer expires; looping overruns coalesce to one callback per update."},
+           {"Screen",
             "Screen.width/height/currentResolution (read-only), brightness (0..1), fullScreen; getResolutions(), getResolution(w,h), setResolution(w,h), takeScreenshot(relativePngPath)."},
            {"Game",
             "Game.companyName/getDataPath/isEditor/isFocused/userDataPath/engineVersion (read-only), targetFrameRate (-1 or 1..1000), openURL(httpUrl), quit()."},

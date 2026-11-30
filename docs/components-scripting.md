@@ -332,3 +332,51 @@ CameraEffects - optional OpenGL camera post effects; enabled, bloom, colorGradin
 ObjectName - component type token
 
 ObjectName.value: string
+
+## Timer
+
+Add **Timer** through Add Component or `self:addComponent(Timer)`. One timer can
+exist per GameObject; object/global lookup and removeComponent accept the Timer token.
+It does not require a Transform. A Script on the same owner receives `onTimerTimeout()`.
+
+| Field | Meaning |
+|---|---|
+| `duration` | Countdown seconds, finite 0.001–1,000,000; default 1 |
+| `enabled` | Advances only when enabled and owner is active; default true |
+| `loop` | Restart automatically at expiry, keeping excess time; default false |
+| `autoStart` | Start on the first active runtime tick; default false |
+| `elapsed`, `remaining` | Read-only runtime seconds |
+| `running`, `paused` | Read-only runtime state |
+
+`start()` restarts from zero; `stop()` stops and rewinds; `pause()` freezes a running
+timer; `resume()` continues it; `reset()` rewinds without changing running/paused.
+Disabling the component or deactivating its owner freezes its countdown. Auto-start
+is considered only on initial runtime activation; call start explicitly afterward.
+Changing duration applies to the current countdown on its next tick.
+
+Timer advances on gameplay update delta, not wall clock or editor time. Paused Play
+therefore freezes it. Expiry is processed before onUpdate. Loop overruns are coalesced
+to at most one timeout per frame, avoiding callback floods. A one-shot stops at its
+duration before dispatch. The callback can restart, pause, remove or destroy safely.
+There is no global broadcast or wait-token event; the event is the owner's callback.
+
+Only duration/enabled/loop/autoStart persist in projects, levels and prefab assets;
+runtime countdown state is not saved. Play rollback and new prefab instances start
+with fresh state. Add Component supports normal reset/copy/paste/removal controls.
+
+```lua
+local timer
+function onStart()
+    timer = self:addComponent(Timer)
+    timer.duration = 2
+    timer.loop = true
+    timer:start()
+end
+function onTimerTimeout()
+    print("Two seconds elapsed")
+end
+```
+
+This creates an existing **native** component from script; arbitrary new component
+types cannot be declared in Lua. Keep custom behavior in the Script's globals,
+locals and functions. Full example: `data/examples/luau/CreateTimer.luau`.

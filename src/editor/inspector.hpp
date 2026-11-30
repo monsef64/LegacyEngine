@@ -455,6 +455,9 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
         if constexpr (std::is_same_v<T, Water>) {
             type = 26;
         }
+        if constexpr (std::is_same_v<T, Timer>) {
+            type = 35;
+        }
         if constexpr (std::is_same_v<T, Recoil>) {
             type = 34;
         }
@@ -540,8 +543,9 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                                 "", // Reserved removed component slot
 
                                 "Decal",
-                                "Recoil"};
-            for (int i = 0; i < 35; ++i) {
+                                "Recoil",
+                                "Timer"};
+            for (int i = 0; i < 36; ++i) {
                 if (!std::strcmp(name, names[i])) {
                     target = i;
                 }
@@ -956,14 +960,47 @@ inline void drawInspector(World& world,
                                ? world.get<InspectorOrder>(selected).types
                                : std::vector<int>{0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,
                                                   13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-                                                  25, 26, 27, 28, 29, 30, 31, 32, 33, 34};
-            for (int id : {0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,  13, 14, 15, 16, 17,
-                           18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34}) {
+                                                  25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35};
+            for (int id : {0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,  13, 14, 15, 16, 17, 18,
+                           19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35}) {
                 if (std::find(ordered.begin(), ordered.end(), id) == ordered.end()) {
                     ordered.push_back(id);
                 }
             }
             for (int componentID : ordered) {
+                if (componentID == 35) {
+                    if (auto* t = world.tryGet<Timer>(selected);
+                        t && componentHeader<Timer>(world, selected, "Timer")) {
+                        if (EditorValues::DragFloat(
+                                "Duration (seconds)", &t->duration, .01f, .001f, 1000000.f)) {
+                            t->duration = std::isfinite(t->duration)
+                                              ? std::clamp(t->duration, .001f, 1000000.f)
+                                              : 1.f;
+                        }
+                        EditorValues::Checkbox("Loop", &t->loop);
+                        EditorValues::Checkbox("Auto start", &t->autoStart);
+                        ImGui::TextDisabled(
+                            "Elapsed %.3f / Remaining %.3f", t->elapsed, t->remaining());
+                        if (runtime) {
+                            if (ImGui::Button("Start##Timer")) {
+                                t->start();
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button(t->paused ? "Resume##Timer" : "Pause##Timer")) {
+                                if (t->paused) {
+                                    t->resume();
+                                } else {
+                                    t->pause();
+                                }
+                            }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Stop##Timer")) {
+                                t->stop();
+                            }
+                        }
+                        ImGui::TextDisabled("Owner callback: onTimerTimeout()");
+                    }
+                }
                 if (componentID == 31) {
                     if (auto* a = world.tryGet<Animator>(selected);
                         a && componentHeader<Animator>(world, selected, "Animator")) {
@@ -2458,6 +2495,10 @@ inline void drawInspector(World& world,
                 ImGui::OpenPopup("AddComponent");
             }
             if (ImGui::BeginPopup("AddComponent")) {
+                if (!world.has<Timer>(selected) && ImGui::MenuItem("Timer")) {
+                    world.add(selected, Timer{});
+                }
+
                 if (!world.has<LuauScript>(selected) && ImGui::MenuItem("Script")) {
                     world.add(selected, LuauScript{});
                 }

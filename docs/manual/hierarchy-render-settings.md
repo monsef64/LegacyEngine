@@ -19,14 +19,11 @@ verify actual desktop scrolling/input or OpenGL rendering.
 
 ## Project > Engine Settings
 
-- New project: GPU instancing and Backface culling are checked.
-- Load Rendering.json versions 1–5: culling defaults on; version 5 preserves its
-  authored GPU-instancing option. Save produces version 6 with both bool values.
-- Toggle each independently, undo/redo, save/reopen, switch projects, enter/exit
-  Play and export Linux/Windows. Confirm each setting is retained independently.
-- View a single-sided plane from behind, with and without a Skybox. Culling off
-  should reveal the back face; culling on should hide it. Check Scene and Game,
-  external Game window, prefab preview, terrain and ordinary transparent meshes.
+- GPU instancing is checked in Editor Settings by default, persists per user and
+  survives project switches; changing it must not dirty project rendering settings.
+- Backface culling remains in Project / Engine Settings. New Rendering.json uses
+  version 7 and contains no gpuInstancing property. Versions 1–6 still load; any old
+  gpuInstancing value is ignored. Exported players retain automatic batching.
 - Compare instancing on/off on repeated compatible opaque objects and inspect the
   last-view draw counters. Check mirrored winding and shadow appearance.
 - Check particles, foliage, water, skyboxes and decals: special two-sided passes
@@ -34,3 +31,17 @@ verify actual desktop scrolling/input or OpenGL rendering.
 
 Luau backend replacement is a separate pending migration; these changes do not
 remove Luau or claim Lua/Luau compatibility.
+
+## Prefab popup colors
+
+Right-click a blue prefab root/member and an inactive object. Context menu text,
+hover, disabled actions and submenus must use normal theme colors; closing the
+menu must leave the Hierarchy row's blue/disabled tint unchanged. Check dark and
+light themes, multi-selection and drag/drop preview. The row tint is explicitly
+popped before opening the popup and restored only for the icon/name draw.
+Graphical verification remains pending.
+
+Backface-culling desktop follow-up: toggle, undo/redo, save/reopen, switch projects,
+Play/Stop and export Linux/Windows. A single-sided plane viewed from behind should
+be hidden with culling on and visible with it off. Check Scene/Game/detached Game,
+skybox, prefab preview, terrain and transparent meshes independently from instancing.

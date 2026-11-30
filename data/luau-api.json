@@ -1978,6 +1978,20 @@
       "name": "getScript",
       "signature": "target:getScript(name): script proxy or nil - Look up an enabled attached Script by case-sensitive filename stem (MyBoy_iirwue); optional .luau/.lua/.ls suffix. Read/write public scalar globals and call public functions; locals stay private. Missing scripts return nil; stale handles raise an error.",
       "doc": "target:getScript(name): script proxy or nil - Look up an enabled attached Script by case-sensitive filename stem (MyBoy_iirwue); optional .luau/.lua/.ls suffix. Read/write public scalar globals and call public functions; locals stay private. Missing scripts return nil; stale handles raise an error."
+    },
+    {
+      "name": "Timer",
+      "signature": "Timer - native countdown component. self:addComponent(Timer); duration (0.001..1000000 seconds), enabled, loop, autoStart; read-only elapsed, remaining, running, paused. start(), stop(), pause(), resume(), reset(). Owner callback onTimerTimeout().",
+      "doc": "Timer - native countdown component. self:addComponent(Timer); duration (0.001..1000000 seconds), enabled, loop, autoStart; read-only elapsed, remaining, running, paused. start(), stop(), pause(), resume(), reset(). Owner callback onTimerTimeout().",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "onTimerTimeout",
+      "signature": "onTimerTimeout() - owner callback when Timer expires; looping overruns coalesce to one callback per update.",
+      "doc": "onTimerTimeout() - owner callback when Timer expires; looping overruns coalesce to one callback per update.",
+      "params": [],
+      "returns": ""
     }
   ]
 }
