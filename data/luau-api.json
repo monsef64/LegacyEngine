@@ -1973,6 +1973,11 @@
       "doc": "ObjectName.value: string",
       "params": [],
       "returns": ""
+    },
+    {
+      "name": "getScript",
+      "signature": "target:getScript(name): script proxy or nil - Look up an enabled attached Script by case-sensitive filename stem (MyBoy_iirwue); optional .luau/.lua/.ls suffix. Read/write public scalar globals and call public functions; locals stay private. Missing scripts return nil; stale handles raise an error.",
+      "doc": "target:getScript(name): script proxy or nil - Look up an enabled attached Script by case-sensitive filename stem (MyBoy_iirwue); optional .luau/.lua/.ls suffix. Read/write public scalar globals and call public functions; locals stay private. Missing scripts return nil; stale handles raise an error."
     }
   ]
 }

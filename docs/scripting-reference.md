@@ -18,7 +18,7 @@ function onUpdate(dt)
 end
 ```
 
-Attach Luau Script and select the source asset. `self` is its owning GameObject.
+Attach Script and select the source asset. `self` is its owning GameObject.
 Methods use `:`, properties and namespace functions use `.`. Vector getters return
 copies; write the complete vector back to modify a property.
 

@@ -55,3 +55,13 @@ path, enabled flag, scalar override and remapped component reference after reloa
 Previously the file loader called only the legacy decoder, silently losing
 JSON-only LuauScript components despite their presence in the saved project.
 The file loader now restores settings and uses the complete project decoder.
+
+## Cross-object Script access
+
+The native walkthrough creates the caller before the callee and resolves
+`MyBoy_iirwue` during onStart. Observed:
+`Cross-object mixed-case lookup/calls/privacy/stale handle=1`. It verifies missing
+and wrong-case lookup return nil, optional `.luau` suffix, scalar field read/write,
+colon-call argument handling and return value, local privacy, and a controlled
+script error after destroying the target. No pcall API was enabled; stale-access
+diagnostics are observed through the native logger. No automated tests added/run.

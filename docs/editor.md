@@ -747,3 +747,19 @@ Search still includes ancestors and temporarily expands matching paths; collapse
 branches remain excluded outside search. Tree expansion changes appear on the next
 frame. ECS enumeration, filtering and flat-list construction still run each frame;
 this is UI submission culling, not a claim of constant-time scene traversal.
+
+### Integrated script browser and gameplay mouse capture
+
+The Integrated Editor includes a Scripts sidebar containing only `.luau`, `.lua`
+and `.ls` files beneath the active project's Assets root. It preserves the folder
+hierarchy and omits folders without scripts. Click a filename to open/select its
+tab; hover for its project-relative path. Refresh rescans immediately; visible
+browsers also refresh periodically. Existing tab limits and unsaved-change prompts
+still apply. The general Asset Browser remains unchanged.
+
+While gameplay/API mouse lock is active, input is routed to the game rather than
+the authoring interface. Mouse interaction, editor keyboard shortcuts, docking,
+window/tab resizing, Inspector edits and file selection are blocked. Escape
+releases capture; click back into Game to allow gameplay capture again. Focus loss
+and stopping Play retain their normal release behavior. Scene RMB navigation
+continues to use its separate capture path.

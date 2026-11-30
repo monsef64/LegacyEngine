@@ -1,7 +1,7 @@
 # Learn Luau
 
 Start with a `.luau` asset created in the Asset Browser and attach it using
-**Luau Script**. The engine also accepts `.lua` and `.ls` assets.
+**Script**. The engine also accepts `.lua` and `.ls` assets.
 
 ## Values, functions and vectors
 

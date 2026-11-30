@@ -107,8 +107,9 @@ function onDestroy() print("destroyed") end
         return 1;
     }
     Prefabs::validateLinks(assets, diskWorld, {});
-    prefabOkay &= diskWorld.entities().size() == 4 &&
-                  readJsonFile(assets.resolve("Manual.prefab"), ProjectIO::maxBytes) == templateBefore;
+    prefabOkay &=
+        diskWorld.entities().size() == 4 &&
+        readJsonFile(assets.resolve("Manual.prefab"), ProjectIO::maxBytes) == templateBefore;
     diskWorld.each<ObjectName>([&](Entity e, const ObjectName& name) {
         if (name.value == "ProjectOnly") {
             prefabOkay &= !diskWorld.has<PrefabMember>(e) &&
@@ -124,6 +125,54 @@ function onDestroy() print("destroyed") end
         prefabOkay &= scene.has<PrefabMember>(e);
     }
     std::cout << "Project-only prefab children/structure/explicit save=" << prefabOkay << std::endl;
+    // Caller deliberately precedes callee: lookup must work during onStart.
+    std::ofstream(assets.root / "Caller.luau") << R"lua(
+target = nil
+local remote
+function onStart()
+    assert(target:getScript("missing") == nil)
+    assert(target:getScript("myboy_iirwue") == nil)
+    remote = target:getScript("MyBoy_iirwue")
+    assert(remote ~= nil)
+    assert(target:getScript("MyBoy_iirwue.luau") ~= nil)
+    assert(remote.health == 100 and remote.privateValue == nil)
+    remote.health = 80
+    assert(remote:takeDamage(10) == 70)
+    print("BRIDGE_OK")
+end
+function onUpdate(dt)
+    if remote then print(remote.health) end
+end
+)lua";
+    std::ofstream(assets.root / "MyBoy_iirwue.luau") << R"lua(
+health = 100
+local privateValue = 42
+function takeDamage(amount)
+    health = health - amount
+    return health
+end
+)lua";
+    World bridgeWorld;
+    auto caller = bridgeWorld.create(), callee = bridgeWorld.create();
+    bridgeWorld.add(caller, Transform{});
+    bridgeWorld.add(callee, Transform{});
+    LuauScript callerScript{"Caller.luau", true};
+    callerScript.fields["target"] = ScriptReference{"GameObject", callee};
+    bridgeWorld.add(caller, callerScript);
+    bridgeWorld.add(callee, LuauScript{"MyBoy_iirwue.luau", true});
+    bool bridgeOkay = false, staleOkay = false;
+    LuauRuntime bridgeRuntime;
+    bridgeRuntime.setLogger([&](const std::string& text) {
+        std::cout << text << std::endl;
+        bridgeOkay |= text.find("BRIDGE_OK") != std::string::npos;
+        staleOkay |= text.find("no longer exists or is disabled") != std::string::npos;
+    });
+    bridgeRuntime.start(bridgeWorld, assets);
+    bridgeWorld.destroy(callee);
+    bridgeRuntime.update(.02f);
+    bridgeRuntime.stop();
+    std::cout << "Cross-object mixed-case lookup/calls/privacy/stale handle="
+              << (bridgeOkay && staleOkay) << std::endl;
     SDL_Quit();
-    return restored && prefabOkay ? 0 : 1;
+    return restored && prefabOkay && bridgeOkay && staleOkay ? 0 : 1;
 }
