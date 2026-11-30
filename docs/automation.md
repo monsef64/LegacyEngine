@@ -39,5 +39,6 @@ A desktop OpenGL environment is needed for graphical checks. Native dialogs,
 clipboard, system Trash, audio hardware and physical gamepads need target-platform
 verification; a successful compile or headless example is not proof of those paths.
 
-[VS Code](vscode.md) and [Zed](zed.md) are external-editor alternatives. No dedicated
-engine extension packages are currently built or released.
+[VS Code](vscode.md) and [Zed](zed.md) are external-editor alternatives. The separate
+[Luau VS Code companion workflow](../.github/workflows/luau-vscode.yml) builds
+a VSIX artifact with engine definitions; it is not published on Marketplace.

@@ -7,8 +7,8 @@ int main() {
     assets.root = std::filesystem::current_path() / ".cache/parity-assets";
     std::filesystem::create_directories(assets.root);
     const std::string source = R"(
-global RigidBody body
-global GameObject target
+body = self:getComponent(RigidBody)
+target = nil
 function onStart()
     print(body ~= nil and "Inspector body resolved" or "body missing")
     print(target ~= nil and "Inspector object resolved" or "target missing")

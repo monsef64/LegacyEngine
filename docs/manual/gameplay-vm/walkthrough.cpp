@@ -22,7 +22,7 @@ int main() {
                      loaded.world.get<LuauScript>(loaded.world.entities()[0]).fields.at("speed"))
               << "\n";
     auto declarations = LuauRuntime::inspectFields(
-        "global number speed = 2\nglobal int n\nglobal bool toggle\nglobal string label\nglobal Vector3 v\n");
+        "speed = 2\nn = 0\ntoggle = false\nlabel = \"\"\nv = Vector3()\n");
     std::cout << "declarations=" << declarations.size() << "\n";
     auto receiver = world.create();
     world.add(receiver, Transform{});

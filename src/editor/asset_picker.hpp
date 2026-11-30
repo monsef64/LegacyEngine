@@ -4,6 +4,7 @@
 
 #include "editor/value_context.hpp"
 #include "models/model_asset.hpp"
+#include <algorithm>
 #include <cfloat>
 #include <functional>
 
@@ -61,6 +62,38 @@ inline const std::vector<std::string>& assetPickerFiles(const AssetManager& asse
 
 // All component/window asset requests share the same filtered, preview-enabled UI.
 // Renderer callbacks are optional so header-only/headless clients need no GL context.
+// Shared assignment target for script, texture, audio, model and other asset slots.
+inline bool assetDropTarget(std::string& value,
+                            const AssetManager* assets,
+                            const std::function<bool(const std::string&)>& supported) {
+    bool changed = false;
+    if (ImGui::BeginDragDropTarget()) {
+        if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
+            if (assets && payload->Data && payload->DataSize > 0 && payload->DataSize <= 4097) {
+                const auto* begin = static_cast<const char*>(payload->Data);
+                const auto* end = begin + payload->DataSize;
+                const auto* zero = std::find(begin, end, '\0');
+                if (zero != end) {
+                    const std::string path(begin, zero);
+                    try {
+                        if (!path.empty() && supported(path) &&
+                            std::filesystem::is_regular_file(
+                                assets->resolve(assetContainerPath(std::filesystem::path(path))
+                                                    .generic_string()))) {
+                            value = path;
+                            changed = true;
+                        }
+                    } catch (const std::exception&) { /* Invalid/out-of-project paths are not
+                                                         assignments. */
+                    }
+                }
+            }
+        }
+        ImGui::EndDragDropTarget();
+    }
+    return changed;
+}
+
 inline bool assetPicker(const char* label,
                         std::string& value,
                         const AssetManager* assets,
@@ -87,6 +120,7 @@ inline bool assetPicker(const char* label,
         inspected = value;
         root = assets ? assets->root : std::filesystem::path{};
     }
+    changed |= assetDropTarget(value, assets, supported);
     if (ImGui::IsItemHovered() && !value.empty()) {
         ImGui::SetTooltip("%s", value.c_str());
     }

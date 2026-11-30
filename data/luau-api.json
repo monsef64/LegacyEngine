@@ -92,9 +92,9 @@
       "returns": ""
     },
     {
-      "name": "global",
-      "signature": "global Type name = default - Inspector fields; int, float, bool, string, Prefab, AnimationClip, Texture, AudioClip and component references.",
-      "doc": "global Type name = default - Inspector fields; int, float, bool, string, Prefab, AnimationClip, Texture, AudioClip and component references.",
+      "name": "Inspector globals",
+      "signature": "Top-level globals use ordinary assignments: speed = 3, active = true, target = nil, velocity = Vector3(0, 0, 0). Simple defaults are inspected without execution; local variables remain private. Inspector overrides apply after initialization, before onStart.",
+      "doc": "Top-level globals use ordinary assignments: speed = 3, active = true, target = nil, velocity = Vector3(0, 0, 0). Simple defaults are inspected without execution; local variables remain private. Inspector overrides apply after initialization, before onStart.",
       "params": [],
       "returns": ""
     },
@@ -842,8 +842,8 @@
     },
     {
       "name": "Texture",
-      "signature": "Texture - export-only image or HDR asset path; global Texture image =",
-      "doc": "Texture - export-only image or HDR asset path; global Texture image =",
+      "signature": "Texture paths are ordinary strings, e.g. image = \"Textures/albedo.png\"; drag assets onto the Inspector string field.",
+      "doc": "Texture paths are ordinary strings, e.g. image = \"Textures/albedo.png\"; drag assets onto the Inspector string field.",
       "params": [],
       "returns": ""
     },

@@ -1,49 +1,53 @@
-# Luau scripting
+# Lua/Luau scripting
 
-LegacyEngine embeds the official native Luau VM and compiler (not LuaJIT).
-Attach a **Luau Script** component and choose a project asset ending in `.luau`,
-`.lua`, or `.ls`. New scripts are created as `.luau`. The integrated editor is
-the default; Code and Zed remain external-editor alternatives.
+LegacyEngine embeds the official native Luau compiler and VM. Scripts use ordinary
+Lua/Luau syntax, without custom keywords, annotations or source preprocessing.
+Attach a **Luau Script** component and select `.luau`, `.lua` or `.ls` source.
+The integrated editor is the default; Code and Zed are external alternatives.
 
 ```lua
-global number speed = 2
-
-function onStart()
-    print(self.name)
-end
+speed = 3
+body = self:getComponent(RigidBody)
+local elapsed = 0
 
 function onUpdate(dt)
-    self:rotate(0, speed * dt, 0)
-end
-
-function onDestroy()
+    elapsed = elapsed + dt
+    if body then body:setVelocity(Vector3(speed, 0, 0)) end
 end
 ```
 
-`global number speed` is LegacyEngine's Inspector field declaration syntax,
-preprocessed before native Luau compilation. Inspector overrides apply before
-`onStart`. Luau typed locals, functions and interpolated strings are supported.
-This declaration syntax is separate from Luau's `export type` syntax.
+## Inspector globals
 
-Lifecycle uses the legacy `on…` names: `onStart`, `onUpdate(dt)`,
-`onFixedUpdate(dt)`, `onDestroy`, and the collision, mouse, level, animation,
-audio and navigation notifications exposed by the bindings. `self` refers to
-the owning object. Cooperative `task(function() ... end)` and `wait(seconds)`
-are supported; an execution budget interrupts runaway code.
+Ordinary direct top-level global assignments expose supported defaults. `local`
+variables stay private. The engine reads the real Luau AST without executing source
+to discover number, boolean, string, nil-reference, `Vector3(...)`, asset-constructor
+and component-lookup defaults. Functions, general tables, dynamic expressions and
+assignments inside functions/conditional blocks are not Inspector declarations.
 
-The integrated completion catalog is maintained in `data/luau-api.json`.
-`LegacyScriptCheck` reads source from standard input and reports compiler
-syntax diagnostics without executing it. It does **not** provide semantic
-Luau type analysis or validate all engine API calls.
+Click **Inspect script fields**, then **Override name** in Inspector to author a
+value. Removing an override restores source behavior. Top-level source executes
+normally first; only explicit overrides are applied afterward, before `onStart`.
+Read overridden values in callbacks, not in top-level derived initializers.
 
-Gameplay UI, runtime source evaluation, and pre-quit interception remain
-removed. The diagnostic console is not a gameplay scripting console.
+`target = nil` exposes an optional GameObject slot. For a component reference use
+`body = self:getComponent(RigidBody)`; its source default can be nil if absent.
+String globals can receive asset/script paths by dragging from Assets onto their
+Inspector textbox. Drag scripts into the Luau Script asset slot; other component
+asset slots accept matching file types. References accept matching Hierarchy objects.
+Paths are project-relative and drops are validated against the asset root.
 
-## Verification status
+## Runtime and tools
 
-A native manual walkthrough exercises compilation, typed Luau, Inspector value
-and object-reference overrides, events, level notifications, tasks, lifecycle,
-and project serialization. Full desktop/OpenGL and MinGW-w64 verification and
-a complete gameplay-service parity audit are still pending. In the editor,
-the Game view shares the UI loop; standalone frame pacing cannot independently
-pace the embedded Game view.
+Lifecycle uses `onStart`, `onUpdate(dt)`, `onFixedUpdate(dt)`, `onDestroy` and the
+native contact/mouse/playback/navigation/level notifications. `self` is the owner.
+`task(function() ... end)` and `wait(seconds)` are cooperative engine calls, not
+language extensions. Normal Luau locals, types and interpolated strings work.
+
+The [VS Code companion](vscode.md) adds engine definitions to Luau Language Server;
+it does not rewrite scripts. The engine's `LegacyScriptCheck` compiles unchanged
+source without executing it and does not provide semantic API analysis.
+
+Gameplay UI, runtime source evaluation and pre-quit interception remain excluded.
+The [full reference](scripting-reference.md) documents the current completion
+catalog and its pending binding-parity audit. Manual execution and syntax checks
+are not substitutes for full desktop/OpenGL and MinGW-w64 runtime verification.

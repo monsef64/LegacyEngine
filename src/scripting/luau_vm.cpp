@@ -1,7 +1,6 @@
 #include "scripting/luau_vm.hpp"
 #include "scripting/luau_platform.hpp"
 #include "scripting/luau_scene.hpp"
-#include "scripting/luau_source.hpp"
 
 #include "scripting/luau_compat.hpp"
 #include <SDL3/SDL.h>
@@ -200,12 +199,11 @@ bool LuauVM::execute(std::string_view source, std::string_view sourceName, bool 
         return false;
     }
     const auto errorsBefore = errorCount_;
-    const auto prepared = preprocessLegacyScript(source);
     lua_settop(state_, 0);
     beginBudget();
     lua_pushcfunction(state_, traceback);
     const std::string chunk = "@" + std::string(sourceName.substr(0, 512));
-    int status = luaL_loadbufferx(state_, prepared.data(), prepared.size(), chunk.c_str(), "t");
+    int status = luaL_loadbufferx(state_, source.data(), source.size(), chunk.c_str(), "t");
     if (status == LUA_OK) {
         status = lua_pcall(state_, 0, 0, 1);
     }

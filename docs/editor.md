@@ -11,7 +11,8 @@ left, Inspector right, Scene/Game in the center and Assets/Console below. Consol
 is read-only and supports Clear/Copy. The integrated code editor is an authoring
 panel, separate from the Console and gameplay UI.
 
-Create `.luau` assets in Assets, double-click to edit, then attach via Add Component >
+Create `.luau` assets in Assets (new templates use ordinary global assignments
+for Inspector fields), double-click to edit, then attach via Add Component >
 Luau Script and its asset picker. The Assets context action can attach a selected
 `.luau` asset to the selected object. See [Learn Luau](learn-luau.md).
 

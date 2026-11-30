@@ -1,5 +1,5 @@
 -- Attach to an object with a Collider for collision callbacks.
-global number speed = 3
+speed = 3
 
 function onStart()
     on("RoundStarted", function(round)

@@ -13,6 +13,7 @@ A C++17 3D editor built with SDL3, OpenGL, Dear ImGui, Jolt and miniaudio.
 - GameObjects, physics, cameras, audio, dynamic lights and filtered shadows.
 - Project-owned materials, textures, six-face/HDR skyboxes and JSON projects.
 - Embedded native Luau: per-object scripts, lifecycle, transforms and named input.
+- [VS Code Luau companion](docs/vscode.md): engine definitions, typed component lookup and Inspector-field tooling.
 - Play/Pause/Stop, undo/redo, ImGui project dialogs and keyboard/mouse/gamepad input.
 
 ## Build
