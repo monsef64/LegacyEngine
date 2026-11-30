@@ -9155,6 +9155,9 @@ bool TextEditor::AutoComplete::render(Document& document, Cursors& cursors, Type
 
 	// open popup window
 	bool result = false;
+	if (ImGui::GetIO().MouseWheel != 0 || ImGui::GetIO().MouseWheelH != 0) {
+        requestDeactivation = true;
+    }
 	const auto pos = typesetter.docPos2VisPos(document, currentLocation);
 
 	ImGui::SetNextWindowPos(ImVec2(
@@ -9171,7 +9174,15 @@ bool TextEditor::AutoComplete::render(Document& document, Cursors& cursors, Type
 	const auto visibleSuggestions = (suggestions == 0) ? 1 : std::min(static_cast<size_t>(10), suggestions);
 	const auto& style = ImGui::GetStyle();
 	const auto height = ImGui::GetFrameHeightWithSpacing() * visibleSuggestions + style.WindowPadding.y * 2.0f;
-	ImGui::SetNextWindowSize(ImVec2(configuration.suggestionWidth * glyphSize.x, height));
+    const auto bounds = ImGui::GetCurrentWindow()->InnerClipRect;
+    const float popupWidth = std::min(configuration.suggestionWidth * glyphSize.x, bounds.GetWidth());
+    const float popupHeight = std::min(height, bounds.GetHeight());
+    const float anchorX = ImGui::GetCursorScreenPos().x + textOffset + pos.column * glyphSize.x;
+    const float anchorY = ImGui::GetCursorScreenPos().y + (pos.row + 1) * glyphSize.y;
+    if (anchorY < bounds.Min.y || anchorY > bounds.Max.y) requestDeactivation = true;
+    ImGui::SetNextWindowPos(ImVec2(std::clamp(anchorX, bounds.Min.x, std::max(bounds.Min.x, bounds.Max.x - popupWidth)),
+        std::clamp(anchorY, bounds.Min.y, std::max(bounds.Min.y, bounds.Max.y - popupHeight))));
+    ImGui::SetNextWindowSize(ImVec2(popupWidth, popupHeight));
 
 	const ImGuiWindowFlags flags =
 		ImGuiWindowFlags_NoFocusOnAppearing |

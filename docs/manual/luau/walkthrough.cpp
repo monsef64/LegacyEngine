@@ -1,6 +1,7 @@
 #include "input/input.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/project_io.hpp"
+#include "project/tags.hpp"
 #include "scripting/luau_runtime.hpp"
 #include <iostream>
 int main() {
@@ -228,6 +229,50 @@ end
     timerRuntime.stop();
     std::cout << "Timer script creation/control/events/disk settings="
               << (timerOkay && timerRestored) << std::endl;
+    TagSettings::names = {"Untagged", "Player"};
+    TagSettings tagSettings;
+    tagSettings.save(assets);
+    tagSettings.load(assets);
+    std::ofstream(assets.root / "TagPrefab.luau") << R"lua(
+prefabToSpawn = Prefab("Manual.prefab")
+function onStart()
+    assert(self.tag == "Untagged")
+    self:setTag("Player")
+    assert(self:getTag() == "Player" and self:compareTag("Player"))
+    self.tag = "Untagged"
+    self.tag = "Player"
+    local instance = spawn(prefabToSpawn, Vector3(0, 0, 0), Vector3(0, 0, 0))
+    assert(instance ~= nil)
+    print("TAG_PREFAB_OK")
+end
+)lua";
+    World tagWorld;
+    auto tagOwner = tagWorld.create();
+    tagWorld.add(tagOwner, Transform{});
+    tagWorld.add(tagOwner, LuauScript{"TagPrefab.luau", true});
+    bool tagOkay = false;
+    LuauRuntime tagRuntime;
+    tagRuntime.setLogger([&](const std::string& text) {
+        std::cout << text << std::endl;
+        tagOkay |= text.find("TAG_PREFAB_OK") != std::string::npos;
+    });
+    tagRuntime.start(tagWorld, assets);
+    if (!ProjectIO::save(projectPath.string(), tagWorld, "", {}, {}, error) ||
+        !ProjectIO::load(projectPath.string(), diskWorld, diskSource, diskCamera, {}, error)) {
+        return 1;
+    }
+    bool tagRestored = false;
+    diskWorld.each<ObjectTag>(
+        [&](Entity, const ObjectTag& tag) { tagRestored |= tag.value == "Player"; });
+    tagRuntime.stop();
+    const auto prefabFields =
+        LuauRuntime::inspectFields("prefabToSpawn = Prefab(\"Manual.prefab\")");
+    const bool prefabFieldOkay = prefabFields.size() == 1 && prefabFields.count("prefabToSpawn");
+    std::cout << "Tags scripting/registry/disk and prefab-field spawn="
+              << (tagOkay && tagRestored && prefabFieldOkay) << std::endl;
     SDL_Quit();
-    return restored && prefabOkay && bridgeOkay && staleOkay && timerOkay && timerRestored ? 0 : 1;
+    return restored && prefabOkay && bridgeOkay && staleOkay && timerOkay && timerRestored &&
+                   tagOkay && tagRestored && prefabFieldOkay
+               ? 0
+               : 1;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "TextEditor.h"
+#include "editor/asset_icons.hpp"
 #include "editor/editor_layout.hpp"
 #include "editor/editor_theme.hpp"
 #include "script_editor_api.hpp"
@@ -20,6 +21,7 @@ class ScriptEditor {
         TextEditor editor;
         bool dirty = false, needsCheck = true;
         double changedAt = 0;
+        float sourceHeight = 300;
         std::vector<LuauRuntime::Diagnostic> diagnostics;
     };
     struct Result {
@@ -69,14 +71,16 @@ class ScriptEditor {
         ImGui::TextDisabled("%s", assets.root.filename().string().c_str());
         auto drawFolder = [&](auto&& drawFolder, const ScriptFolder& folder) -> void {
             for (const auto& [name, child] : folder.folders) {
-                if (ImGui::TreeNode(name.c_str())) {
+                if (ImGui::TreeNode((std::string(assetIcon(name, true)) + "  " + name).c_str())) {
                     drawFolder(drawFolder, child);
                     ImGui::TreePop();
                 }
             }
             for (const auto& file : folder.files) {
                 ImGui::PushID(file.c_str());
-                if (ImGui::Selectable(std::filesystem::path(file).filename().string().c_str())) {
+                if (ImGui::Selectable((std::string(assetIcon(file)) + "  " +
+                                       std::filesystem::path(file).filename().string())
+                                          .c_str())) {
                     try {
                         open(assets.resolve(file));
                     } catch (const std::exception& e) {
@@ -353,14 +357,15 @@ class ScriptEditor {
         }
         if (visible) {
             ImGui::SetNextWindowSize({960, 700}, ImGuiCond_FirstUseEver);
-            if (ImGui::Begin("Integrated Editor", &visible, ImGuiWindowFlags_MenuBar)) {
+            if (ImGui::Begin("Script Editor", &visible, ImGuiWindowFlags_MenuBar)) {
                 if (!error.empty()) {
                     ImGui::TextWrapped("%s", error.c_str());
                     if (ImGui::SmallButton("Dismiss")) {
                         error.clear();
                     }
                 }
-                ImGui::BeginChild("Script files", {220, 0}, ImGuiChildFlags_Borders);
+                ImGui::BeginChild(
+                    "Script files", {200, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
                 drawScriptBrowser(assets);
                 ImGui::EndChild();
                 ImGui::SameLine();
@@ -410,16 +415,22 @@ class ScriptEditor {
                                                 doc->needsCheck || checking.valid() ? "Checking…"
                                                 : doc->diagnostics.empty()          ? "Compile OK"
                                                                            : "See diagnostics");
+                            const float availableHeight = ImGui::GetContentRegionAvail().y;
+                            doc->sourceHeight = std::clamp(
+                                doc->sourceHeight, 60.f, std::max(60.f, availableHeight - 65));
+                            ImGui::BeginChild("Source area",
+                                              {0, doc->sourceHeight},
+                                              ImGuiChildFlags_ResizeY | ImGuiChildFlags_Borders);
+                            doc->sourceHeight = ImGui::GetWindowHeight();
                             if (editorCodeFont) {
                                 ImGui::PushFont(editorCodeFont, 17.0f);
                             }
-                            doc->editor.Render(
-                                "Source",
-                                {0, std::max(100.f, ImGui::GetContentRegionAvail().y - 135)});
+                            doc->editor.Render("Source", {0, 0});
                             if (editorCodeFont) {
                                 ImGui::PopFont();
                             }
-                            if (ImGui::BeginChild("Diagnostics", {0, 110})) {
+                            ImGui::EndChild();
+                            if (ImGui::BeginChild("Diagnostics", {0, 0}, ImGuiChildFlags_Borders)) {
                                 for (const auto& d : doc->diagnostics) {
                                     const std::string label = std::to_string(d.row) + ":" +
                                                               std::to_string(d.column) + " " +

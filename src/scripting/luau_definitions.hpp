@@ -8,7 +8,10 @@ struct LuaDefinition {
 };
 inline constexpr LuaDefinition
     luaDefinitions
-        []{{"Timer", "Timer - native countdown component. self:addComponent(Timer); duration (0.001..1000000 seconds), enabled, loop, autoStart; read-only elapsed, remaining, running, paused. start(), stop(), pause(), resume(), reset(). Owner callback onTimerTimeout()."},
+        []{{"Prefab", "Prefab(path:string):string - Checked project-relative .prefab path (or empty unassigned slot). Ordinary global defaults are Inspector fields; drop prefab assets onto string overrides and pass the path to spawn()."},
+           {"tag", "GameObject.tag:string - Project tag name; default Untagged. Define names in Project > Tags. Assign a registered name using the property or setTag(name)."},
+           {"getTag", "object:getTag():string; object:setTag(name); object:compareTag(name):boolean - Read, assign or compare a project tag."},
+           {"Timer", "Timer - native countdown component. self:addComponent(Timer); duration (0.001..1000000 seconds), enabled, loop, autoStart; read-only elapsed, remaining, running, paused. start(), stop(), pause(), resume(), reset(). Owner callback onTimerTimeout()."},
            {"onTimerTimeout", "onTimerTimeout() - owner callback when Timer expires; looping overruns coalesce to one callback per update."},
            {"Screen",
             "Screen.width/height/currentResolution (read-only), brightness (0..1), fullScreen; getResolutions(), getResolution(w,h), setResolution(w,h), takeScreenshot(relativePngPath)."},

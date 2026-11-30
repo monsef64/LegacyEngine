@@ -125,6 +125,10 @@ declare extern type GameObject with
     name: string
     parent: GameObject?
     layer: string
+    tag: string
+    function getTag(self): string
+    function setTag(self, tag: string): ()
+    function compareTag(self, tag: string): boolean
     function getScript(self, name: string): any
     function getName(self): string
     function setName(self, name: string): ()
@@ -853,3 +857,5 @@ declare extern type Timer with
     function resume(self): ()
     function reset(self): ()
 end
+
+declare function Prefab(path: string): string

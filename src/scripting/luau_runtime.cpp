@@ -1,5 +1,6 @@
 #include "scripting/luau_runtime.hpp"
 #include "input/input.hpp"
+#include "project/tags.hpp"
 #include "scripting/luau_compat.hpp"
 #include "scripting/luau_exports.hpp"
 #include "scripting/luau_platform.hpp"
@@ -310,6 +311,8 @@ void LuauRuntime::start(World& world, const AssetManager& assets) {
                             assets.root.parent_path().filename().string(),
                             assets.root,
                             impl_->editor);
+    TagSettings tags;
+    tags.load(assets);
     impl_->world->each<Timer>([](Entity, Timer& timer) {
         timer.elapsed = 0;
         timer.running = timer.paused = timer.initialized = false;

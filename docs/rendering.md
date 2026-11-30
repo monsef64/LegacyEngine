@@ -7,7 +7,7 @@ player. Toggle editor views in **Editor Settings → GPU instancing**. It is a
 per-user editor preference, shared across projects, not project data or an exported
 option. Standalone players keep automatic batching enabled. Older project rendering
 files remain readable, but their obsolete instancing option is ignored. New
-`Settings/Rendering.json` files use version 7 and omit that option. Instancing does
+`Settings/Rendering.json` files use version 8 and omit that option. Instancing does
 not change, merge or rewrite scene geometry.
 
 The opaque mesh pass groups compatible visible draws by:
@@ -45,16 +45,11 @@ a promised FPS increase; benchmark your scene and target driver.
 
 ## Backface culling
 
-**Backface culling is enabled by default**. Toggle it in
-**Project → Engine Settings**. This project setting saves to `Settings/Rendering.json`,
-participates in undo/redo and applies to editor/game views and exported players.
-Versions 1–5 default backface culling to enabled; version 6 stores the option.
-
-When enabled, ordinary mesh/terrain draws reject back-facing triangles. Disabling
-it draws both sides; it does not create missing geometry, repair normals or change
-materials. Dedicated two-sided effects retain their own rendering policy. Skybox
-rendering restores the incoming culling state instead of forcing culling back on.
-This is independent of frustum culling, occlusion culling and GPU instancing.
+Backface culling is always enabled; its project checkbox has been removed.
+Legacy stored values are ignored. New `Settings/Rendering.json` files use version 8,
+without the obsolete backfaceCulling or gpuInstancing properties. Project rendering
+controls are under **Project → Rendering Settings**; GPU instancing remains a
+per-user **Editor Settings** option.
 
 ## Verification
 

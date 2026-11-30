@@ -693,17 +693,17 @@ removed; old preference files still load.
 
 ## Code editor preference
 
-**Settings → Editor Settings → Code editor** selects **Integrated Editor** (default),
+**Settings → Editor Settings → Code editor** selects **Script Editor** (default),
 **Code** (VS Code) or **Zed**. The choice is an editor-wide preference, saved independently
 of projects and included in settings undo/redo. Existing settings without the new
-preference select Integrated Editor. The former unused external-editor slot is
+preference select Script Editor. The former unused external-editor slot is
 retained only for file compatibility; Sublime is not an offered choice.
 
 Double-click a `.luau`, `.lua`, or `.ls` asset or use **Edit script** in its context menu. Code/Zed
 launch with a separate filename argument, not shell-interpolated commands. Their
 CLI must be installed/on PATH; Windows Code also checks standard installation
 locations for Code.exe. Launch failures are reported by Assets. The integrated
-panel can be reopened from **Windows → Integrated Editor** or Settings.
+panel can be reopened from **Windows → Script Editor** or Settings.
 
 ### Integrated authoring
 
@@ -750,7 +750,7 @@ this is UI submission culling, not a claim of constant-time scene traversal.
 
 ### Integrated script browser and gameplay mouse capture
 
-The Integrated Editor includes a Scripts sidebar containing only `.luau`, `.lua`
+The Script Editor includes a Scripts sidebar containing only `.luau`, `.lua`
 and `.ls` files beneath the active project's Assets root. It preserves the folder
 hierarchy and omits folders without scripts. Click a filename to open/select its
 tab; hover for its project-relative path. Refresh rescans immediately; visible
@@ -763,3 +763,50 @@ window/tab resizing, Inspector edits and file selection are blocked. Escape
 releases capture; click back into Game to allow gameplay capture again. Focus loss
 and stopping Play retain their normal release behavior. Scene RMB navigation
 continues to use its separate capture path.
+
+## Script Editor, component state and project organization
+
+Script Editor defaults to the bottom dock beside Console and Assets. Its folder
+pane has script/folder icons and a draggable right edge; drag the source pane's
+bottom edge to resize the diagnostics list below. Completion popups are bounded
+by the source area and dismissed on scrolling. The workspace layout revision
+changes once to place the renamed panel in its new default dock.
+
+Component headers no longer contain an enabled checkbox. Right-click a header
+and select **Disable** or **Enable**; camera activation uses the same menu while
+preserving the single-active-camera rule. Script has the same context action.
+The GameObject active checkbox and Static control remain in the object header.
+
+Project now offers **Rendering Settings** and **Tags**; the Levels submenu was
+removed (level assets and runtime level APIs remain). Backface culling is always
+on. In the Layers window right-click a named layer and choose Delete, then confirm
+or cancel in the modal. No per-row Remove buttons are shown. Deletion reassigns
+active-scene objects to Default and clears that bit in their raycast masks.
+
+### Tags
+
+Add tag names in **Project → Tags**, Enter to rename an existing entry, or right-click
+to delete it. `Untagged` is built in. Select a tag in the Inspector above Layer.
+The registry is stored in `Settings/Tags.json`; assignments are stored by name in
+project/level/prefab objects and copied with objects. Runtime changes roll back
+with Play. At most 128 custom names, each up to 64 bytes, are supported. Registry
+editing is disabled during Play; scripts assign existing names, not new registry
+entries. Renaming/deleting updates assignments in the active scene only; other
+saved levels/prefabs are not implicitly rewritten. Their old assignments remain
+stored and visible until explicitly reassigned/saved.
+
+```lua
+self:setTag("Player") -- define Player in Project > Tags first
+print(self:getTag())
+if self:compareTag("Player") then print("Player object") end
+self.tag = "Untagged"
+```
+
+### Prefab script fields
+
+Use an ordinary string global such as `prefabToSpawn = Prefab("")` (the Prefab API
+returns a path string). Inspect fields, enable its override and drop a `.prefab`
+asset onto the field. A selected `.prefab` path also offers a filtered asset picker.
+Call `spawn(prefabToSpawn, Vector3(0,0,0), Vector3(0,0,0))` from a callback; a prefab
+asset drop assigns a path, not a live GameObject reference. No custom language
+syntax or annotations are involved. See `data/examples/luau/PrefabField.luau`.

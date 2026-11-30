@@ -3,7 +3,7 @@
 LegacyEngine embeds the official native Luau compiler and VM. Scripts use ordinary
 Lua/Luau syntax, without custom keywords, annotations or source preprocessing.
 Attach a **Script** component and select `.luau`, `.lua` or `.ls` source.
-The integrated editor is the default; Code and Zed are external alternatives.
+The script editor is the default; Code and Zed are external alternatives.
 
 ```lua
 speed = 3

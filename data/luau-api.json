@@ -1992,6 +1992,27 @@
       "doc": "onTimerTimeout() - owner callback when Timer expires; looping overruns coalesce to one callback per update.",
       "params": [],
       "returns": ""
+    },
+    {
+      "name": "Prefab",
+      "signature": "Prefab(path:string):string - Checked project-relative .prefab path (or empty unassigned slot). Ordinary global defaults are Inspector fields; drop prefab assets onto string overrides and pass the path to spawn().",
+      "doc": "Prefab(path:string):string - Checked project-relative .prefab path (or empty unassigned slot). Ordinary global defaults are Inspector fields; drop prefab assets onto string overrides and pass the path to spawn().",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "tag",
+      "signature": "GameObject.tag:string - Project tag name; default Untagged. Define names in Project > Tags. Assign a registered name using the property or setTag(name).",
+      "doc": "GameObject.tag:string - Project tag name; default Untagged. Define names in Project > Tags. Assign a registered name using the property or setTag(name).",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "getTag",
+      "signature": "object:getTag():string; object:setTag(name); object:compareTag(name):boolean - Read, assign or compare a project tag.",
+      "doc": "object:getTag():string; object:setTag(name); object:compareTag(name):boolean - Read, assign or compare a project tag.",
+      "params": [],
+      "returns": ""
     }
   ]
 }
