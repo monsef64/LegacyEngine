@@ -71,6 +71,7 @@ inline Entity clone(World& source, Entity root, World& destination, Entity exist
         auto target = remap(e);
         destination.copyEntityFrom(source, e, target);
         destination.remove<PrefabInstance>(target);
+        destination.remove<PrefabMember>(target);
         destination.remove<DestroyAfter>(target);
         if (auto* p = destination.tryGet<Parent>(target)) {
             p->entity = remap(p->entity);
@@ -198,6 +199,13 @@ inline void save(AssetManager& assets,
     writeJsonFile(assets.resolve(path),
                   Json{{"format", "LegacyEnginePrefab"}, {"version", 1}, {"scene", scene}});
 }
+// Called only after explicit prefab creation/save or instantiation.
+inline void link(World& world, Entity entity, const std::string& path) {
+    world.add(entity, PrefabInstance{path});
+    for (auto member : tree(world, entity)) {
+        world.add(member, PrefabMember{});
+    }
+}
 inline Entity spawn(AssetManager& assets,
                     const std::string& path,
                     World& world,
@@ -211,7 +219,7 @@ inline Entity spawn(AssetManager& assets,
     transform.rotation = rotation;
     updateHierarchy(*loaded);
     auto result = clone(*loaded, source, world);
-    world.add(result, PrefabInstance{path});
+    link(world, result, path);
     updateHierarchy(world);
     return result;
 }
@@ -242,7 +250,7 @@ inline void refresh(AssetManager& assets,
         if (parent != Entity{}) {
             setParent(world, instance, parent);
         }
-        world.add(instance, PrefabInstance{path});
+        link(world, instance, path);
     }
 }
 inline void

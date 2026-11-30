@@ -195,6 +195,8 @@ inline void setObjectActive(World& world, Entity entity, bool enabled) {
 struct PrefabInstance {
     std::string asset;
 };
+// Explicit template membership; parenting alone never makes a scene object a prefab member.
+struct PrefabMember {};
 struct DestroyAfter {
     float seconds = 0;
 };

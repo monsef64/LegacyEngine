@@ -45,3 +45,13 @@ animation and model slots; drag scripts/assets onto exposed string textboxes;
 reject directories/out-of-root paths; verify Undo/Redo, save/reopen and Play/Stop
 rollback. Drag compatible/incompatible Hierarchy objects onto reference fields.
 Graphical drag/drop behavior has not been exercised in this headless environment.
+
+## Disk project reload regression
+
+The native walkthrough also calls `ProjectIO::save` and `ProjectIO::load` on an
+actual `.legacy` file with external `Settings/ProjectSettings.json`. Observed:
+`Disk script/path/overrides/reference restored=1`. This checks the attached script
+path, enabled flag, scalar override and remapped component reference after reload.
+Previously the file loader called only the legacy decoder, silently losing
+JSON-only LuauScript components despite their presence in the saved project.
+The file loader now restores settings and uses the complete project decoder.

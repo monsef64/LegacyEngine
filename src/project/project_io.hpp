@@ -934,6 +934,9 @@ inline std::string encode(World& world,
         world, source, camera, meshes, assetDirectory.empty() ? "Assets" : assetDirectory));
     const auto entities = world.entities();
     for (std::size_t i = 0; i < entities.size(); ++i) {
+        if (world.has<PrefabMember>(entities[i])) {
+            document["objects"][i]["components"]["PrefabMember"] = Json::object();
+        }
         if (const auto* script = world.tryGet<LuauScript>(entities[i])) {
             require(script->path.empty() ||
                     (script->path.size() <= 4096 && materialPathValid(script->path) &&
@@ -976,6 +979,12 @@ inline std::string encode(World& world,
             }
         }
     }
+    // Preserve explicit prefab membership in editors that understand this version.
+    if (document["objects"].size() && std::any_of(entities.begin(), entities.end(), [&](Entity e) {
+            return world.has<PrefabMember>(e);
+        })) {
+        document["version"] = 30;
+    }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
     return text;
@@ -991,6 +1000,10 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
         require(objects.size() == entities.size());
         for (std::size_t i = 0; i < entities.size(); ++i) {
             const auto& components = objects[i].at("components");
+            if (components.contains("PrefabMember")) {
+                require(components.at("PrefabMember").is_object());
+                result.world.add(entities[i], PrefabMember{});
+            }
             if (components.contains("LuauScript")) {
                 const auto& value = components.at("LuauScript");
                 LuauScript script{value.at("path").get<std::string>(),
@@ -1128,7 +1141,9 @@ inline bool load(const std::string& path,
                 require(settings.at("version") == 1);
                 document["editorCamera"] = settings.at("editorCamera");
             }
-            decodeLegacy(ProjectJson::toLegacy(document), loaded, meshes);
+            // Use the complete decoder after restoring external settings. The
+            // legacy bridge omits JSON-only components such as LuauScript.
+            decode(document.dump(), loaded, meshes);
         } else {
             decode(text, loaded, meshes);
         }
