@@ -1,4 +1,5 @@
 #include "input/input.hpp"
+#include "prefabs/prefab.hpp"
 #include "project/project_io.hpp"
 #include "scripting/luau_runtime.hpp"
 #include <iostream>
@@ -64,5 +65,65 @@ function onDestroy() print("destroyed") end
     ProjectIO::Loaded loaded;
     ProjectIO::decode(encoded, loaded, ProjectIO::Meshes{});
     std::cout << "Serialized objects=" << loaded.world.entities().size() << std::endl;
+    // Exercise the editor's real disk save/load path, including external settings.
+    const auto projectPath = assets.root.parent_path() / "luau-project" / "Example.legacy";
+    std::filesystem::create_directories(projectPath.parent_path());
+    std::string error, diskSource, diskAssets;
+    OrbitCamera diskCamera;
+    World diskWorld;
+    if (!ProjectIO::save(projectPath.string(), world, "", OrbitCamera{}, {}, error) ||
+        !ProjectIO::load(
+            projectPath.string(), diskWorld, diskSource, diskCamera, {}, error, &diskAssets)) {
+        std::cerr << "Disk roundtrip failed: " << error << std::endl;
+        return 1;
+    }
+    bool restored = false;
+    diskWorld.each<LuauScript>([&](Entity, LuauScript& saved) {
+        const auto ref = std::get<ScriptReference>(saved.fields.at("body"));
+        restored = saved.path == "Example.luau" && saved.enabled &&
+                   std::get<float>(saved.fields.at("speed")) == 5.f && ref.type == "RigidBody" &&
+                   diskWorld.has<RigidBody>(ref.entity);
+    });
+    std::cout << "Disk script/path/overrides/reference restored=" << restored << std::endl;
+    World prefabWorld;
+    auto prefabRoot = prefabWorld.create(), originalChild = prefabWorld.create();
+    prefabWorld.add(prefabRoot, Transform{});
+    prefabWorld.add(originalChild, Transform{});
+    setParent(prefabWorld, originalChild, prefabRoot);
+    Prefabs::save(assets, "Manual.prefab", prefabWorld, prefabRoot, {});
+    World scene;
+    auto instance = Prefabs::spawn(assets, "Manual.prefab", scene, {}, {}, {});
+    auto added = scene.create(), grandchild = scene.create();
+    scene.add(added, Transform{});
+    scene.add(grandchild, Transform{});
+    scene.add(added, ObjectName{"ProjectOnly"});
+    setParent(scene, added, instance);
+    setParent(scene, grandchild, added);
+    const auto templateBefore = readJsonFile(assets.resolve("Manual.prefab"), ProjectIO::maxBytes);
+    bool prefabOkay = !scene.has<PrefabMember>(added) && !scene.has<PrefabMember>(grandchild);
+    if (!ProjectIO::save(projectPath.string(), scene, "", {}, {}, error) ||
+        !ProjectIO::load(projectPath.string(), diskWorld, diskSource, diskCamera, {}, error)) {
+        std::cerr << error << std::endl;
+        return 1;
+    }
+    Prefabs::validateLinks(assets, diskWorld, {});
+    prefabOkay &= diskWorld.entities().size() == 4 &&
+                  readJsonFile(assets.resolve("Manual.prefab"), ProjectIO::maxBytes) == templateBefore;
+    diskWorld.each<ObjectName>([&](Entity e, const ObjectName& name) {
+        if (name.value == "ProjectOnly") {
+            prefabOkay &= !diskWorld.has<PrefabMember>(e) &&
+                          diskWorld.has<PrefabInstance>(getParent(diskWorld, e)) &&
+                          Prefabs::tree(diskWorld, e).size() == 2;
+        }
+    });
+    Prefabs::save(assets, "Manual.prefab", scene, instance, {});
+    Prefabs::refresh(assets, "Manual.prefab", scene, {});
+    auto savedTemplate = Prefabs::load(assets, "Manual.prefab", {});
+    prefabOkay &= savedTemplate->entities().size() == 4;
+    for (auto e : scene.entities()) {
+        prefabOkay &= scene.has<PrefabMember>(e);
+    }
+    std::cout << "Project-only prefab children/structure/explicit save=" << prefabOkay << std::endl;
     SDL_Quit();
+    return restored && prefabOkay ? 0 : 1;
 }

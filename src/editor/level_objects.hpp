@@ -96,6 +96,7 @@ copyLevelObject(World& sourceWorld, Entity source, World& world, bool preservePa
     component(Skybox{});
     component(ObjectActivity{});
     component(PrefabInstance{});
+    component(PrefabMember{});
     component(DirectionalLight{});
     component(PointLight{});
     component(SpotLight{});
@@ -554,10 +555,11 @@ inline bool drawLevelObjects(World& world,
             if (depth) {
                 ImGui::Indent(static_cast<float>(depth) * 12);
             }
-            bool prefab = false;
+            bool prefab = world.has<PrefabInstance>(object.entity);
             for (Entity ancestor = object.entity; world.alive(ancestor);
                  ancestor = getParent(world, ancestor)) {
-                if (world.has<PrefabInstance>(ancestor)) {
+                if (world.has<PrefabMember>(object.entity) &&
+                    world.has<PrefabInstance>(ancestor)) {
                     prefab = true;
                     break;
                 }

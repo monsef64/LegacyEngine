@@ -8,7 +8,7 @@ and Luau attachment paths. It is an asset format, not a script constructor.
 1. Build an object hierarchy in the level.
 2. Drag its root from Hierarchy onto the Asset Browser. The browser creates a
    uniquely named `.prefab` file in the current folder and links the original
-   object to it. Linked roots and their descendants are blue in Hierarchy.
+   object to it. Linked roots and saved template members are blue in Hierarchy.
 3. Drag a prefab asset onto Scene, or right-click it and choose **Instantiate in
    level**.
 
@@ -16,6 +16,24 @@ Asset/mesh references remain project-relative. References to objects outside the
 saved subtree are cleared; a prefab does not capture the rest of the level.
 Nested asset links are flattened when saving a prefab: this is not a prefab
 variant/override system.
+
+## Project-only attached children
+
+Parenting an object beneath a prefab instance does **not** write the prefab asset
+or make that object a template member. New children (including their subtrees)
+retain normal Hierarchy text color. Save Project / Save Level stores their parent
+structure and components in the scene; reopening preserves these scene additions
+without replacing the instance from its template.
+
+Use Inspector **Save to Prefab** explicitly to include those children in the
+asset. After that save, they become blue template members. The isolated prefab
+window's **Save Prefab** is also an explicit asset save. Ordinary project saves,
+autosaves, parenting and Play do not apply changes to the prefab asset.
+
+Membership is serialized separately from parenting (project JSON version 30).
+Older scenes without membership metadata keep linked roots blue and conservatively
+show unclassified children in normal color until an explicit prefab save. Opening
+an older scene never modifies its prefab asset to infer membership.
 
 ## Isolated Prefab Window
 

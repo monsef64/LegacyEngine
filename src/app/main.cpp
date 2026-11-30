@@ -2200,7 +2200,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 }
                 Prefabs::save(browser.assets, relative, world, source, projectMeshes);
                 history.commit(world, selectedEntity);
-                world.add(source, PrefabInstance{relative});
+                Prefabs::link(world, source, relative);
                 history.commit(world, selectedEntity);
                 browser.selected = relative;
             } catch (const std::exception& e) {
