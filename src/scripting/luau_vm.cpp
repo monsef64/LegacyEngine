@@ -513,10 +513,12 @@ int LuauVM::pushNamedScript(lua_State* L, World& world, Entity entity, const cha
     if (!size || size >= sizeof(proxy.name) || std::strpbrk(name, "/\\#")) {
         return luaL_error(L, "Expected a script component name, not a path");
     }
-    for (std::size_t i = 0; i < size; ++i) {
-        proxy.name[i] = char(std::tolower(static_cast<unsigned char>(name[i])));
-    }
-    if (size > 4 && std::strcmp(proxy.name + size - 4, ".lua") == 0) {
+    // Names are filename stems, preserving case and underscores. Accept an
+    // optional source extension as a convenience, but never a project path.
+    std::memcpy(proxy.name, name, size);
+    if (size > 5 && std::strcmp(proxy.name + size - 5, ".luau") == 0) {
+        proxy.name[size - 5] = 0;
+    } else if (size > 4 && std::strcmp(proxy.name + size - 4, ".lua") == 0) {
         proxy.name[size - 4] = 0;
     } else if (size > 3 && std::strcmp(proxy.name + size - 3, ".ls") == 0) {
         proxy.name[size - 3] = 0;

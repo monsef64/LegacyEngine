@@ -7,6 +7,7 @@
 #include <chrono>
 #include <fstream>
 #include <future>
+#include <map>
 #include <regex>
 #include <set>
 
@@ -33,6 +34,66 @@ class ScriptEditor {
     bool exitDialog = false, exitReady = false;
     std::string error;
     static constexpr std::size_t maxBytes = 64 * 1024;
+    struct ScriptFolder {
+        std::map<std::string, ScriptFolder> folders;
+        std::vector<std::string> files;
+    };
+    ScriptFolder scriptTree;
+    std::filesystem::path browserRoot;
+    double browserRefreshAt = -10;
+    void drawScriptBrowser(const AssetManager& assets) {
+        ImGui::TextUnformatted("Scripts");
+        ImGui::SameLine();
+        const bool refresh = ImGui::SmallButton("Refresh");
+        if (refresh || browserRoot != assets.root || ImGui::GetTime() - browserRefreshAt > 2) {
+            scriptTree = {};
+            browserRoot = assets.root;
+            browserRefreshAt = ImGui::GetTime();
+            try {
+                for (const auto& file : assets.files()) {
+                    const auto ext = AssetManager::extension(file);
+                    if (ext != ".luau" && ext != ".lua" && ext != ".ls") {
+                        continue;
+                    }
+                    auto* folder = &scriptTree;
+                    const std::filesystem::path path(file);
+                    for (const auto& part : path.parent_path()) {
+                        folder = &folder->folders[part.string()];
+                    }
+                    folder->files.push_back(file);
+                }
+            } catch (const std::exception& e) {
+                error = e.what();
+            }
+        }
+        ImGui::TextDisabled("%s", assets.root.filename().string().c_str());
+        auto drawFolder = [&](auto&& drawFolder, const ScriptFolder& folder) -> void {
+            for (const auto& [name, child] : folder.folders) {
+                if (ImGui::TreeNode(name.c_str())) {
+                    drawFolder(drawFolder, child);
+                    ImGui::TreePop();
+                }
+            }
+            for (const auto& file : folder.files) {
+                ImGui::PushID(file.c_str());
+                if (ImGui::Selectable(std::filesystem::path(file).filename().string().c_str())) {
+                    try {
+                        open(assets.resolve(file));
+                    } catch (const std::exception& e) {
+                        error = e.what();
+                    }
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip("%s", file.c_str());
+                }
+                ImGui::PopID();
+            }
+        };
+        drawFolder(drawFolder, scriptTree);
+        if (scriptTree.folders.empty() && scriptTree.files.empty()) {
+            ImGui::TextDisabled("No scripts in this project");
+        }
+    }
     void complete(Document& doc, TextEditor::AutoCompleteState& state) {
         state.suggestions.clear();
         state.labels.clear();
@@ -255,7 +316,7 @@ class ScriptEditor {
     void show() {
         visible = true;
     }
-    void draw() {
+    void draw(const AssetManager& assets) {
         if (checking.valid() &&
             checking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
@@ -299,9 +360,14 @@ class ScriptEditor {
                         error.clear();
                     }
                 }
+                ImGui::BeginChild("Script files", {220, 0}, ImGuiChildFlags_Borders);
+                drawScriptBrowser(assets);
+                ImGui::EndChild();
+                ImGui::SameLine();
+                ImGui::BeginChild("Script documents", {0, 0});
                 if (documents.empty()) {
                     ImGui::TextDisabled(
-                        "Double-click an .luau asset to edit. Ctrl+S saves; Ctrl+Space completes; Ctrl+F finds.");
+                        "Select a script on the left. Ctrl+S saves; Ctrl+Space completes; Ctrl+F finds.");
                 }
                 if (ImGui::BeginTabBar("Scripts")) {
                     for (auto& doc : documents) {
@@ -375,6 +441,7 @@ class ScriptEditor {
                     }
                     ImGui::EndTabBar();
                 }
+                ImGui::EndChild();
             }
             ImGui::End();
         }

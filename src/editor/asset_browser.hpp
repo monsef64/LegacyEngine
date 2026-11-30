@@ -934,7 +934,7 @@ class AssetBrowser {
                                                      : (AssetManager::extension(file) == ".luau" ||
                                                         AssetManager::extension(file) == ".lua" ||
                                                         AssetManager::extension(file) == ".ls")
-                                                         ? "LuauScript"
+                                                         ? "Script"
                                                      : (AssetManager::extension(file) == ".lua" ||
                                                         AssetManager::extension(file) == ".ls")
                                                          ? "Text"
@@ -1120,7 +1120,7 @@ class AssetBrowser {
                                 (AssetManager::extension(file) == ".luau" ||
                                  AssetManager::extension(file) == ".lua" ||
                                  AssetManager::extension(file) == ".ls") &&
-                                ImGui::MenuItem("Attach LuauScript to selected object",
+                                ImGui::MenuItem("Attach Script to selected object",
                                                 nullptr,
                                                 false,
                                                 editable && world.alive(selectedObject))) {

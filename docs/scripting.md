@@ -2,7 +2,7 @@
 
 LegacyEngine embeds the official native Luau compiler and VM. Scripts use ordinary
 Lua/Luau syntax, without custom keywords, annotations or source preprocessing.
-Attach a **Luau Script** component and select `.luau`, `.lua` or `.ls` source.
+Attach a **Script** component and select `.luau`, `.lua` or `.ls` source.
 The integrated editor is the default; Code and Zed are external alternatives.
 
 ```lua
@@ -35,6 +35,47 @@ String globals can receive asset/script paths by dragging from Assets onto their
 Inspector textbox. Drag scripts into the Luau Script asset slot; other component
 asset slots accept matching file types. References accept matching Hierarchy objects.
 Paths are project-relative and drops are validated against the asset root.
+
+## Access another object's Script
+
+```lua
+target = nil -- Inspector GameObject override: drag the other object here
+local otherScript
+
+function onStart()
+    if target then
+        otherScript = target:getScript("MyBoy_iirwue")
+    end
+    if otherScript then
+        print(otherScript.health)
+        otherScript:takeDamage(10)
+    end
+end
+```
+
+Attach `MyBoy_iirwue.luau` to the target. Names preserve case and underscores;
+use the filename stem, not its folder path. An optional source extension is also
+accepted. Lookup is scoped to that object, so separate objects using the same file
+still have independent state. Missing/disabled scripts return nil.
+
+Public global functions and scalar globals are accessible; `local` values stay
+private. Calls support nil, booleans, finite numbers and strings up to 4096 bytes,
+with at most eight arguments/results. Tables, vectors and object/component handles
+are not transferred. A colon call removes the proxy receiver: define the target
+function as `function takeDamage(amount)`, not as a method expecting another self.
+Underscore-prefixed members and reserved runtime/lifecycle entry points are blocked.
+
+Scripts in the startup batch initialize before any onStart runs, allowing lookup
+from onStart regardless of creation order. Relative onStart order is unspecified;
+read source defaults/Inspector overrides, not state another onStart must produce.
+Do not depend on cross-object access in top-level initializers.
+
+Cached proxies validate object generation, attachment and enabled/active state on
+every access. Access after destruction/disable raises a script error, rather than
+using a dangling VM. Re-resolve for interactions when the target may have changed.
+Cross-script calls are synchronous, cannot yield, and reject cyclic/reentrant VM
+calls; they have instruction, frame-call and nesting limits. Static LSP proxy types
+remain dynamic (`any`). Examples: `ScriptAccess.luau` and `MyBoy_iirwue.luau`.
 
 ## Runtime and tools
 

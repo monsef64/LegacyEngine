@@ -319,6 +319,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     std::string currentProject, projectError, savedProjectState, lastWindowTitle, backupStatus;
     bool projectDirty = true;
     InputState input;
+    bool gameplayMouseReleased = false;
     LuauRuntime scripting;
     ScriptEditor scriptEditor;
     configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] {
@@ -331,10 +332,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     scripting.setInputQuery(
         [&](const std::string& name, int phase) { return input.button(name, phase); });
     scripting.setMouseLock([&](bool locked) {
-        if (locked && !input.enabled) {
+        if (locked && (!input.enabled || gameplayMouseReleased)) {
             return false;
         }
-        return input.lockCursor(locked);
+        const bool result = input.lockCursor(locked);
+        if (result && locked) {
+            ImGui::ClearActiveID();
+            ImGui::GetIO().ClearInputKeys();
+            ImGui::GetIO().ClearInputMouse();
+        }
+        return result;
     });
     input.window = window;
     InputSettings inputSettings;
@@ -648,6 +655,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (input.lockedWindow && input.lockedWindow != input.window) {
             input.releaseMouse();
         }
+        if (!playMode.active()) gameplayMouseReleased = false;
         if (input.mouseLocked && !playMode.active()) {
             input.releaseMouse();
         }
@@ -672,6 +680,32 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 SDL_DestroyWindow(gameWindow);
                 gameWindow = nullptr;
                 continue;
+            }
+            if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                ((gameWindow && SDL_GetWindowFromEvent(&event) == gameWindow) || gameHovered)) {
+                gameplayMouseReleased = false;
+            }
+            // Locked gameplay input must never reach authoring widgets, docking,
+            // window resizing, shortcuts, or scene selection. Escape is the exit.
+            if (input.mouseLocked) {
+                if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
+                    input.releaseMouse();
+                    gameplayMouseReleased = true;
+                    ImGui::GetIO().ClearInputKeys();
+                    ImGui::GetIO().ClearInputMouse();
+                    continue;
+                }
+                const bool gameplayEvent = event.type == SDL_EVENT_KEY_DOWN ||
+                    event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_TEXT_INPUT ||
+                    event.type == SDL_EVENT_TEXT_EDITING || event.type == SDL_EVENT_MOUSE_MOTION ||
+                    event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                    event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_MOUSE_WHEEL;
+                if (gameplayEvent) {
+                    input.event(event);
+                    continue;
+                }
+                if (event.type == SDL_EVENT_DROP_FILE || event.type == SDL_EVENT_DROP_TEXT)
+                    continue;
             }
             if (gameWindow && SDL_GetWindowFromEvent(&event) == gameWindow) {
                 const bool fullscreenKey =
@@ -996,7 +1030,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
-        if (cameraLooking || orbitPivot) {
+        if (input.mouseLocked) {
+            ImGui::ClearActiveID();
+            ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoKeyboard;
+        } else {
+            ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoKeyboard;
+        }
+        if (cameraLooking || orbitPivot || input.mouseLocked) {
             for (int button = 0; button < 5; ++button) {
                 ImGui::GetIO().AddMouseButtonEvent(button, false);
             }
@@ -1280,7 +1320,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         bool duplicateRequested = false, copyRequested = false, pasteRequested = false,
              parentRequested = false;
         const bool editAllowed =
-            !editor.dragging() && !projectDialog.pending() && !browser.dialog.pending();
+            !input.mouseLocked && !editor.dragging() && !projectDialog.pending() && !browser.dialog.pending();
         const bool objectSelected = world.alive(selectedEntity);
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Edit")) {
@@ -2380,7 +2420,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             browser.editScriptRequest.clear();
         }
-        scriptEditor.draw();
+        scriptEditor.draw(browser.assets);
         const auto settingsBefore = browser.settings;
         ImGui::BeginDisabled(playMode.active());
         browser.settings.draw(browser.projectFolder);
@@ -2856,7 +2896,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         profiler.checkpoint(ProfilePart::Hierarchy);
         bool wantsTPSLock = false;
-        if (playMode.playing() && input.enabled && input.mouseEnabled && !cameraLooking) {
+        if (playMode.playing() && input.enabled && input.mouseEnabled && !cameraLooking &&
+            !gameplayMouseReleased) {
             const auto active = activeCamera(world);
             if (const auto* c = world.tryGet<TPSCamera>(active)) {
                 const Entity target = c->target != Entity{} ? c->target : getParent(world, active);

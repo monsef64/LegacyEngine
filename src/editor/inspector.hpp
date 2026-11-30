@@ -2324,7 +2324,7 @@ inline void drawInspector(World& world,
                 ImGui::PushID("LuauScript");
                 EditorValues::Checkbox("##Enabled", &script->enabled);
                 ImGui::SameLine();
-                if (ImGui::CollapsingHeader("Luau Script", ImGuiTreeNodeFlags_DefaultOpen)) {
+                if (ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen)) {
                     assetPicker("Script (.luau / .lua / .ls)",
                                 script->path,
                                 assets,
@@ -2458,7 +2458,7 @@ inline void drawInspector(World& world,
                 ImGui::OpenPopup("AddComponent");
             }
             if (ImGui::BeginPopup("AddComponent")) {
-                if (!world.has<LuauScript>(selected) && ImGui::MenuItem("Luau Script")) {
+                if (!world.has<LuauScript>(selected) && ImGui::MenuItem("Script")) {
                     world.add(selected, LuauScript{});
                 }
 

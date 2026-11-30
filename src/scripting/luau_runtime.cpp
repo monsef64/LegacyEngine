@@ -72,6 +72,7 @@ struct LuauRuntime::Impl {
                 pending.push_back(e);
             }
         });
+        std::vector<Entity> initialized;
         for (auto e : pending) {
             auto* script = world->tryGet<LuauScript>(e);
             if (!script) {
@@ -175,6 +176,15 @@ struct LuauRuntime::Impl {
             }
             auto [it, inserted] = entries.emplace(key(e), std::move(entry));
             if (inserted && it->second.vm) {
+                initialized.push_back(e);
+            }
+        }
+        // Register/initialize the entire batch before onStart so a script can
+        // resolve another object's script regardless of entity creation order.
+        // Callback ordering itself remains unspecified.
+        for (auto e : initialized) {
+            auto it = entries.find(key(e));
+            if (it != entries.end() && valid(it->second) && it->second.vm && isActive(*world, e)) {
                 it->second.vm->startRuntime();
                 drain(it->second);
             }
