@@ -50,7 +50,7 @@ function scanExports(text) {
                 else if (/^nil\s*(?:;?\s*(?:--.*)?)?$/.test(rhs)) type = 'GameObject';
                 else if (/^(?:["']|\[(?:=*)\[)/.test(rhs)) type = 'string';
                 else if (/^Vector3\s*\(/.test(rhs)) type = 'Vector3';
-                else if (/^(AudioClip|AnimationClip)\s*\(/.test(rhs)) type = 'string';
+                else if (/^(AudioClip|AnimationClip|Prefab)\s*\(/.test(rhs)) type = 'string';
                 else {
                     const component = /^[\w.]+\s*:\s*getComponent\s*\(\s*(\w+)\s*\)/.exec(rhs);
                     if (component) type = component[1];

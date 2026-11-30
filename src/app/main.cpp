@@ -222,6 +222,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     World world;
     Physics physics;
     LayerSettings layerSettings;
+    TagSettings tagSettings;
     sceneQuery = [&](World& w, Entity e, const Raycast& q) { return queryScene(w, physics, e, q); };
 
     // Meshes are created once and can be shared by any number of entities.
@@ -446,7 +447,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             renderer.setAssetRoot(assets.root);
             renderer.setShadowSettings(renderingSettings.shadows);
             renderer.gpuInstancing = browser.settings.gpuInstancing;
-            renderer.backfaceCulling = renderingSettings.backfaceCulling;
+            renderer.backfaceCulling = true;
             auto prepared = preloadBeforePlay(
                 assets,
                 projectMeshes,
@@ -506,7 +507,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             renderingSettings.apply();
             renderer.setShadowSettings(renderingSettings.shadows);
             renderer.gpuInstancing = browser.settings.gpuInstancing;
-            renderer.backfaceCulling = renderingSettings.backfaceCulling;
+            renderer.backfaceCulling = true;
             renderer.setAssetRoot(browser.assets.root);
             error = e.what();
             return false;
@@ -601,6 +602,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         renderingSettings.load(browser.assets);
         TextureQuality::lifecycle(playMode.active());
         layerSettings.load(browser.assets);
+        tagSettings.load(browser.assets);
         if (levels.root() != browser.assets.root) {
             levels.setRoot(browser.assets.root);
         }
@@ -1137,6 +1139,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 destination.root = assetRoot;
                 Terrains::saveAll(world, destination);
                 renderingSettings.save(destination);
+                tagSettings.save(destination);
+                if (!tagSettings.error.empty()) throw std::runtime_error(tagSettings.error);
                 gameExport.saveProjectSettings(browser.assets, destination);
                 inputSettings.save(destination, input);
                 if (!inputSettings.error.empty()) {
@@ -1409,32 +1413,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (ImGui::MenuItem("Input Settings")) {
                     inputSettings.visible = true;
                 }
+                if (ImGui::MenuItem("Tags")) tagSettings.visible = true;
                 if (ImGui::MenuItem("Layers")) {
                     layerSettings.visible = true;
                 }
-                if (ImGui::MenuItem("Engine Settings")) {
+                if (ImGui::MenuItem("Rendering Settings")) {
                     renderingSettings.visible = true;
-                }
-                if (ImGui::BeginMenu("Levels",
-                                     !playMode.active() && !levels.busy() &&
-                                         !projectDialog.pending())) {
-                    for (const auto& name : std::vector<std::string>(levels.names())) {
-                        if (ImGui::MenuItem(name.c_str(), nullptr, name == levels.current())) {
-                            try {
-
-                                levels.saveCurrent(world, reservedSource, camera);
-                                levels.load(name);
-                            } catch (const std::exception& e) {
-                                levels.error = e.what();
-                            }
-                        }
-                    }
-                    ImGui::EndMenu();
                 }
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Settings")) {
-                if (ImGui::MenuItem("Integrated Editor")) {
+                if (ImGui::MenuItem("Script Editor")) {
                     scriptEditor.show();
                 }
                 if (ImGui::MenuItem("Editor Settings")) {
@@ -1559,17 +1548,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::SetNextWindowSize(ImVec2(540, 320), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSizeConstraints(ImVec2(360, 220),
                                                 ImGui::GetMainViewport()->WorkSize);
-            if (ImGui::Begin("Engine Settings", &renderingSettings.visible)) {
+            if (ImGui::Begin("Rendering Settings", &renderingSettings.visible)) {
                 ImGui::SeparatorText("Rendering");
-                if (ImGui::Checkbox("Backface culling", &renderingSettings.backfaceCulling)) {
-                    const bool after = renderingSettings.backfaceCulling;
-                    renderingSettings.backfaceCulling = !after;
-                    history.perform(world, selectedEntity, [&, after](bool forward) {
-                        renderingSettings.backfaceCulling = forward ? after : !after;
-                        renderer.backfaceCulling = renderingSettings.backfaceCulling;
-                        renderingSettings.save(browser.assets);
-                    });
-                }
                 if (ImGui::Checkbox("Enable VSync", &renderingSettings.vsync)) {
                     const bool after = renderingSettings.vsync;
                     renderingSettings.vsync = !after;
@@ -1643,6 +1623,50 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             ImGui::End();
         }
+        if (tagSettings.visible) {
+            ImGui::SetNextWindowSize({420, 400}, ImGuiCond_FirstUseEver);
+            if (ImGui::Begin("Tags", &tagSettings.visible)) {
+                ImGui::BeginDisabled(playMode.active());
+                ImGui::TextUnformatted("Untagged (built-in)");
+                for (std::size_t i = 1; i < TagSettings::names.size(); ++i) {
+                    ImGui::PushID(int(i));
+                    char name[65]{};
+                    std::snprintf(name, sizeof(name), "%s", TagSettings::names[i].c_str());
+                    if (ImGui::InputText("##Tag", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue) &&
+                        TagSettings::valid(name) && !TagSettings::contains(name)) {
+                        const auto old = TagSettings::names[i];
+                        TagSettings::names[i] = name;
+                        world.each<ObjectTag>([&](Entity, ObjectTag& t) { if (t.value == old) t.value = name; });
+                        tagSettings.save(browser.assets);
+                    }
+                    if (ImGui::BeginPopupContextItem("Tag actions")) {
+                        if (ImGui::MenuItem("Delete")) {
+                            const auto old = TagSettings::names[i];
+                            world.each<ObjectTag>([&](Entity, ObjectTag& t) { if (t.value == old) t.value = "Untagged"; });
+                            TagSettings::names.erase(TagSettings::names.begin() + i);
+                            tagSettings.save(browser.assets);
+                            ImGui::EndPopup();
+                            ImGui::PopID();
+                            break;
+                        }
+                        ImGui::EndPopup();
+                    }
+                    ImGui::PopID();
+                }
+                static char newTag[65]{};
+                ImGui::InputText("New tag", newTag, sizeof(newTag));
+                if (ImGui::Button("Add tag") && TagSettings::valid(newTag) &&
+                    !TagSettings::contains(newTag) && TagSettings::names.size() < 129) {
+                    TagSettings::names.emplace_back(newTag);
+                    newTag[0] = 0;
+                    tagSettings.save(browser.assets);
+                }
+                ImGui::TextDisabled("Enter to rename; right-click a tag to delete.");
+                if (!tagSettings.error.empty()) ImGui::TextWrapped("%s", tagSettings.error.c_str());
+                ImGui::EndDisabled();
+            }
+            ImGui::End();
+        }
         if (layerSettings.visible) {
             const auto area = ImGui::GetMainViewport()->WorkSize;
             ImGui::SetNextWindowSize(ImVec2(std::min(460.f, area.x), std::min(420.f, area.y)),
@@ -1651,26 +1675,39 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 ImVec2(std::min(320.f, area.x), std::min(240.f, area.y)), area);
             if (ImGui::Begin("Layers", &layerSettings.visible)) {
                 ImGui::BeginDisabled(playMode.active());
+                static int pendingLayerDelete = -1;
                 ImGui::TextUnformatted("Default (built-in)");
                 for (int i = 1; i < 32; ++i) {
                     if (!LayerSettings::names[i].empty()) {
                         ImGui::PushID(i);
                         ImGui::TextUnformatted(LayerSettings::names[i].c_str());
-                        ImGui::SameLine();
-                        if (ImGui::SmallButton("Remove")) {
-                            LayerSettings::resetCollision(i);
-                            LayerSettings::names[i].clear();
-                            world.each<ObjectLayer>([&](Entity, ObjectLayer& layer) {
-                                if (layer.value == i) {
-                                    layer.value = 0;
-                                }
-                            });
-                            world.each<Raycast>(
-                                [&](Entity, Raycast& query) { query.layerMask &= ~(1u << i); });
-                            layerSettings.save(browser.assets);
+                        if (ImGui::BeginPopupContextItem("Layer actions")) {
+                            if (ImGui::MenuItem("Delete")) pendingLayerDelete = i;
+                            ImGui::EndPopup();
                         }
                         ImGui::PopID();
                     }
+                }
+                if (pendingLayerDelete >= 1 && !ImGui::IsPopupOpen("Delete layer?"))
+                    ImGui::OpenPopup("Delete layer?");
+                if (ImGui::BeginPopupModal("Delete layer?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGui::TextWrapped("Delete this layer? Assigned objects become Default and query masks lose this layer.");
+                    if (ImGui::Button("Delete permanently")) {
+                        const int i = pendingLayerDelete;
+                        LayerSettings::resetCollision(i);
+                        LayerSettings::names[i].clear();
+                        world.each<ObjectLayer>([&](Entity, ObjectLayer& layer) { if (layer.value == i) layer.value = 0; });
+                        world.each<Raycast>([&](Entity, Raycast& q) { q.layerMask &= ~(1u << i); });
+                        layerSettings.save(browser.assets);
+                        pendingLayerDelete = -1;
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Cancel")) {
+                        pendingLayerDelete = -1;
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::EndPopup();
                 }
                 static char newLayer[65]{};
                 ImGui::SetNextItemWidth(std::max(60.f, ImGui::GetContentRegionAvail().x - 50));
@@ -2826,7 +2863,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
         renderer.setShadowSettings(renderingSettings.shadows);
         renderer.gpuInstancing = browser.settings.gpuInstancing;
-        renderer.backfaceCulling = renderingSettings.backfaceCulling;
+        renderer.backfaceCulling = true;
         renderer.setAssetRoot(browser.assets.root);
         renderer.updateSkyboxFades(world, playMode.playing() ? std::min(seconds, .25f) : 0.0f);
         updateHierarchy(world);
@@ -2937,7 +2974,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
         renderer.setShadowSettings(renderingSettings.shadows);
         renderer.gpuInstancing = browser.settings.gpuInstancing;
-        renderer.backfaceCulling = renderingSettings.backfaceCulling;
+        renderer.backfaceCulling = true;
         renderer.setAssetRoot(browser.assets.root);
         if (width > 0 && height > 0) {
             // The Scene/level view never renders at the faster Game cadence.

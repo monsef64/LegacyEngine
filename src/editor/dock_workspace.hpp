@@ -15,7 +15,7 @@ inline void drawWorkspace(const EditorRect& toolbar, bool& reset) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBringToFrontOnFocus |
                      ImGuiWindowFlags_NoNavFocus);
-    const ImGuiID id = ImGui::GetID("EditorDockspaceReferenceV4");
+    const ImGuiID id = ImGui::GetID("EditorDockspaceReferenceV5");
     if (reset || !ImGui::DockBuilderGetNode(id)) {
         reset = false;
         for (bool& open : panelOpen) {
@@ -34,12 +34,12 @@ inline void drawWorkspace(const EditorRect& toolbar, bool& reset) {
         ImGui::DockBuilderDockWindow("Prefab Window", prefab);
         ImGui::DockBuilderDockWindow("Inspector", right);
         ImGui::DockBuilderDockWindow("Scene", center);
-        ImGui::DockBuilderDockWindow("Integrated Editor", center);
+        ImGui::DockBuilderDockWindow("Script Editor", bottom);
         ImGui::DockBuilderDockWindow("Game", center);
         ImGui::DockBuilderDockWindow("Assets", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);
-        const char* bottomTabs[]{"Assets", "Console"};
-        for (short order = 0; order < 2; ++order) {
+        const char* bottomTabs[]{"Assets", "Console", "Script Editor"};
+        for (short order = 0; order < 3; ++order) {
             const auto tabId = ImHashStr(bottomTabs[order]);
             if (auto* window = ImGui::FindWindowByID(tabId)) {
                 window->DockOrder = order;

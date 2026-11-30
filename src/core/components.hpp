@@ -36,6 +36,10 @@
 #include <vector>
 
 // Human-readable label used by the level object list.
+struct ObjectTag {
+    std::string value = "Untagged";
+};
+
 struct ObjectName {
     std::string value;
 };

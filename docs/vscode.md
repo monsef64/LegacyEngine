@@ -1,6 +1,6 @@
 # VS Code and Luau Language Server
 
-The integrated editor remains the default. Select VS Code in external-editor
+The script editor remains the default. Select VS Code in external-editor
 preferences and install its `code` launcher to open scripts externally.
 
 ## Setup

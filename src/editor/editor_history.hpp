@@ -114,6 +114,7 @@ inline std::string sceneSignature(World& world) {
                     field);
             }
         });
+        component(e, ObjectTag{}, [&](const ObjectTag& t) { scalar(t.value.size()); result += t.value; });
         component(e, ObjectActivity{}, [&](const ObjectActivity& a) { scalar(a.enabled); });
         component(e, Timer{}, [&](const Timer& t) {
             scalar(t.duration);

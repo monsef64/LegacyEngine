@@ -1,3 +1,4 @@
+#include "project/tags.hpp"
 #include "scripting/gameplay_host.hpp"
 #include "scripting/luau_platform.hpp"
 #include "scripting/luau_runtime.hpp"
@@ -83,11 +84,13 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     updateHierarchy(world);
     LayerSettings layers;
     layers.load(assets);
+    TagSettings tags;
+    tags.load(assets);
     RenderingSettings rendering;
     rendering.load(assets, true);
     renderer.setShadowSettings(rendering.shadows);
     // GPU instancing is an editor preference; exported games use automatic batching.
-    renderer.backfaceCulling = rendering.backfaceCulling;
+    renderer.backfaceCulling = true;
     renderer.setAssetRoot(assets.root);
     TextureQuality::lifecycle(true);
     LevelSystem levels(meshes);

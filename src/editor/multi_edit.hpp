@@ -60,7 +60,18 @@ template <class C> bool header(World& world, const char* title) {
             return false;
         }
     }
-    return ImGui::CollapsingHeader(title);
+    const bool open = ImGui::CollapsingHeader(title);
+    if (ImGui::BeginPopupContextItem(title)) {
+        if constexpr (InspectorHasEnabled<C>::value) {
+            const bool allEnabled = std::all_of(hierarchySelection.begin(), hierarchySelection.end(),
+                [&](Entity e) { return world.get<C>(e).enabled; });
+            if (ImGui::MenuItem(allEnabled ? "Disable" : "Enable")) {
+                for (auto e : hierarchySelection) world.get<C>(e).enabled = !allEnabled;
+            }
+        }
+        ImGui::EndPopup();
+    }
+    return open;
 }
 template <class C, class Owner, class V>
 LEGACY_BATCH_NOINLINE void field(World& world,
@@ -214,7 +225,7 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         B(Animation, playOnStart);
     }
     H(AudioListener) {
-        B(AudioListener, enabled);
+
     }
     H(AudioSource) {
         S(AudioSource, clip);
@@ -235,7 +246,6 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         ImGui::BeginDisabled(runtime);
         field<C>(w, p, "Mode (0 Dynamic, 1 Static)", &LightSettings::mode, 0, 1);
         ImGui::EndDisabled();
-        field<C>(w, p, "Enabled", &LightSettings::enabled);
         field<C>(w, p, "Color", &LightSettings::color, 0, 100);
         field<C>(w, p, "Intensity", &LightSettings::intensity, 0, 1000);
         field<C>(w, p, "Shadows", &LightSettings::shadows);
@@ -271,7 +281,7 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         S(FPSCamera, speed);
     }
     H(Recoil) {
-        B(Recoil, enabled);
+
         B(Recoil, playOnStart);
         B(Recoil, sequenceLoop);
         S(Recoil, burstCount);
@@ -281,7 +291,7 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         }
     }
     H(TPSCamera) {
-        B(TPSCamera, enabled);
+
         S(TPSCamera, target);
         V(TPSCamera, offset);
         B(TPSCamera, mouseLook);
@@ -319,39 +329,39 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         B(Raycast, includeTriggers);
     }
     H(NavMeshAgent) {
-        B(NavMeshAgent, enabled);
+
         F(NavMeshAgent, speed, 0, 100);
         F(NavMeshAgent, stoppingDistance, .01f, 10);
         B(NavMeshAgent, updateRotation);
         F(NavMeshAgent, angularSpeed, 0, 3600);
     }
     H(NavMeshObstacle) {
-        B(NavMeshObstacle, enabled);
+
         F(NavMeshObstacle, size, .001f, 1000000);
         V(NavMeshObstacle, center);
     }
     H(BoneAttachment) {
-        B(BoneAttachment, enabled);
+
         S(BoneAttachment, source);
         F(BoneAttachment, node, -1, 4095);
         V(BoneAttachment, offset);
         F(BoneAttachment, rotation, -360, 360);
     }
     H(Vehicle) {
-        B(Vehicle, enabled);
+
 #define VF(n, initial, lo, hi) F(Vehicle, n, lo, hi);
         VEHICLE_SETTINGS(VF)
 #undef VF
     }
     H(Fog) {
-        B(Fog, enabled);
+
         F(Fog, color, 0, 1);
         F(Fog, density, 0, 10);
         S(Fog, start);
         S(Fog, end);
     }
     H(CloudSystem) {
-        B(CloudSystem, enabled);
+
         B(CloudSystem, volumetric);
         F(CloudSystem, color, 0, 1);
         F(CloudSystem, size, .1f, 10000);
@@ -368,7 +378,6 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
             return;
         }
 #define W(n, lo, hi) field<C>(w, p, #n, &River::n, lo, hi)
-        W(enabled, 0, 1);
         W(flowing, 0, 1);
         W(transparent, 0, 1);
         W(collisionEffects, 0, 1);
@@ -395,7 +404,6 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
     water(Water{}, "Water");
     H(Laser) {
 #define L(n, lo, hi) field<Laser>(w, p, #n, &LaserSettings::n, lo, hi)
-        L(enabled, 0, 1);
         L(color, 0, 100);
         L(intensity, 0, 100);
         L(range, .01f, 10000);
@@ -405,7 +413,7 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
 #undef L
     }
     H(LightShafts) {
-        B(LightShafts, enabled);
+
         V(LightShafts, direction);
         F(LightShafts, color, 0, 100);
         S(LightShafts, height);
@@ -471,7 +479,7 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         }
     }
     H(Skybox) {
-        B(Skybox, enabled);
+
         F(Skybox, type, 0, 1);
         F(Skybox, color, 0, 100);
         B(Skybox, affectEnvironment);

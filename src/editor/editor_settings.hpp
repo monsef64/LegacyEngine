@@ -16,7 +16,7 @@ struct EditorSettings {
     int theme = 0;
     int filePicker = 0;     // 0: Zenity/native (default), 1: ImGui
     int externalEditor = 0; // Legacy serialized slot; retained for compatibility.
-    int codeEditor = 0;     // 0: Integrated Editor (default), 1: Code, 2: Zed
+    int codeEditor = 0;     // 0: Script Editor (default), 1: Code, 2: Zed
     float scrollZoomSpeed = 1.f;
     float raycastThickness = 2.f; // viewport pixels; editor gizmo only
     int maxFps = 0;               // legacy persisted field; editor pacing is fixed at 60 Hz
@@ -160,7 +160,7 @@ struct EditorSettings {
                 applyEditorPalette(theme);
                 save();
             }
-            if (EditorValues::Combo("Code editor", &codeEditor, "Integrated Editor\0Code\0Zed\0")) {
+            if (EditorValues::Combo("Code editor", &codeEditor, "Script Editor\0Code\0Zed\0")) {
                 save();
             }
             if (EditorValues::Combo("File picker", &filePicker, "Zenity\0ImGui\0")) {

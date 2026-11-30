@@ -10,6 +10,7 @@
 #include "physics/queries.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/layers.hpp"
+#include "project/tags.hpp"
 #include "rendering/texture_quality.hpp"
 #include "scene/scene_camera.hpp"
 #include "scene/skybox_transition.hpp"
@@ -614,6 +615,17 @@ LuauScene::LuauScene(lua_State* L,
             return 1;
         });
     lua_setglobal(L, "AnimationClip");
+    lua_pushcfunction(
+        L, +[](lua_State* state) -> int {
+            const char* path = luaL_checkstring(state, 1);
+            if (*path && !Prefabs::asset(path)) {
+                return luaL_error(state, "Expected project-relative .prefab path");
+            }
+            lua_settop(state, 1);
+            return 1;
+        });
+    lua_setglobal(L, "Prefab");
+
     const char* cameraFunctions[]{"createCamera",
                                   "setActiveCamera",
                                   "getActiveCamera",
@@ -870,6 +882,23 @@ int LuauScene::api(lua_State* L) {
     if (op == 1) {
         self.destroy(h.entity);
         return 0;
+    }
+    if (op >= 14 && op <= 16) {
+        if (op == 14) {
+            const char* tag = luaL_checkstring(L, 2);
+            if (!TagSettings::contains(tag)) {
+                return luaL_error(L, "Unknown tag; define it in Project > Tags");
+            }
+            h.world->add(h.entity, ObjectTag{tag});
+            return 0;
+        }
+        const auto tag = TagSettings::get(*h.world, h.entity);
+        if (op == 15) {
+            lua_pushstring(L, tag.c_str());
+        } else {
+            lua_pushboolean(L, tag == luaL_checkstring(L, 2));
+        }
+        return 1;
     }
     if (op == 13) {
         return LuauVM::pushNamedScript(L, self.world_, h.entity, luaL_checkstring(L, 2));
@@ -1312,6 +1341,9 @@ int LuauScene::objectIndex(lua_State* L) {
         int operation;
     };
     const Method objectMethods[]{{"getScript", 13},
+                                 {"setTag", 14},
+                                 {"getTag", 15},
+                                 {"compareTag", 16},
                                  {"setActive", 210},
                                  {"isActive", 211},
                                  {"setPosition", 200},
@@ -1387,6 +1419,10 @@ int LuauScene::objectIndex(lua_State* L) {
         lua_pushboolean(L, h.world->get<FPSCamera>(h.entity).isFreecam);
         return 1;
     }
+    if (!std::strcmp(key, "tag")) {
+        lua_pushstring(L, TagSettings::get(*h.world, h.entity).c_str());
+        return 1;
+    }
     if (!std::strcmp(key, "layer")) {
         lua_pushstring(L,
                        LayerSettings::names[LayerSettings::effective(*h.world, h.entity)].c_str());
@@ -1417,6 +1453,14 @@ int LuauScene::objectNewIndex(lua_State* L) {
     if (!std::strcmp(key, "isFreecam") && h.world->has<FPSCamera>(h.entity)) {
         luaL_checktype(L, 3, LUA_TBOOLEAN);
         h.world->get<FPSCamera>(h.entity).isFreecam = lua_toboolean(L, 3);
+        return 0;
+    }
+    if (!std::strcmp(key, "tag")) {
+        const char* tag = luaL_checkstring(L, 3);
+        if (!TagSettings::contains(tag)) {
+            return luaL_error(L, "Unknown tag; define it in Project > Tags");
+        }
+        h.world->add(h.entity, ObjectTag{tag});
         return 0;
     }
     if (!std::strcmp(key, "layer")) {

@@ -936,6 +936,10 @@ inline std::string encode(World& world,
         world, source, camera, meshes, assetDirectory.empty() ? "Assets" : assetDirectory));
     const auto entities = world.entities();
     for (std::size_t i = 0; i < entities.size(); ++i) {
+        if (const auto* tag = world.tryGet<ObjectTag>(entities[i])) {
+            require(!tag->value.empty() && tag->value.size() <= 64);
+            document["objects"][i]["components"]["ObjectTag"] = Json{{"value", tag->value}};
+        }
         if (const auto* t = world.tryGet<Timer>(entities[i])) {
             require(t->valid());
             document["objects"][i]["components"]["Timer"] = Json{{"duration", t->duration},
@@ -998,6 +1002,10 @@ inline std::string encode(World& world,
             entities.begin(), entities.end(), [&](Entity e) { return world.has<Timer>(e); })) {
         document["version"] = 31;
     }
+    if (std::any_of(
+            entities.begin(), entities.end(), [&](Entity e) { return world.has<ObjectTag>(e); })) {
+        document["version"] = 32;
+    }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
     return text;
@@ -1013,6 +1021,11 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
         require(objects.size() == entities.size());
         for (std::size_t i = 0; i < entities.size(); ++i) {
             const auto& components = objects[i].at("components");
+            if (components.contains("ObjectTag")) {
+                const auto tag = components.at("ObjectTag").at("value").get<std::string>();
+                require(!tag.empty() && tag.size() <= 64);
+                result.world.add(entities[i], ObjectTag{tag});
+            }
             if (components.contains("Timer")) {
                 const auto& data = components.at("Timer");
                 Timer t;

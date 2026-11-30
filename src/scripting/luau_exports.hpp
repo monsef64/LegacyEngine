@@ -9,17 +9,17 @@
 #include <iomanip>
 #include <sstream>
 inline bool exportReferenceType(const std::string& type) {
-    return type == "Timer" || type == "Recoil" || type == "Decal" || type == "GameObject" || type == "Transform" ||
-           type == "RigidBody" || type == "Collider" || type == "MeshRenderer" ||
-           type == "ObjectName" || type == "LuauScript" || type == "Camera" ||
-           type == "AudioSource" || type == "AudioListener" || type == "DirectionalLight" ||
-           type == "PointLight" || type == "SpotLight" || type == "Skybox" ||
-           type == "CharacterController" || type == "NavMeshObstacle" || type == "NavMeshAgent" ||
-           type == "TPSCamera" || type == "FPSCamera" || type == "Raycast" || type == "Animation" ||
-           type == "Animator" || type == "ParticleSystem" || type == "Laser" ||
-           type == "LightShafts" || type == "Water" || type == "BoneAttachment" ||
-           type == "Vehicle" || type == "CloudSystem" || type == "River" || type == "Fog" ||
-           type == "CameraEffects";
+    return type == "Timer" || type == "Recoil" || type == "Decal" || type == "GameObject" ||
+           type == "Transform" || type == "RigidBody" || type == "Collider" ||
+           type == "MeshRenderer" || type == "ObjectName" || type == "LuauScript" ||
+           type == "Camera" || type == "AudioSource" || type == "AudioListener" ||
+           type == "DirectionalLight" || type == "PointLight" || type == "SpotLight" ||
+           type == "Skybox" || type == "CharacterController" || type == "NavMeshObstacle" ||
+           type == "NavMeshAgent" || type == "TPSCamera" || type == "FPSCamera" ||
+           type == "Raycast" || type == "Animation" || type == "Animator" ||
+           type == "ParticleSystem" || type == "Laser" || type == "LightShafts" ||
+           type == "Water" || type == "BoneAttachment" || type == "Vehicle" ||
+           type == "CloudSystem" || type == "River" || type == "Fog" || type == "CameraEffects";
 }
 inline bool exportAssetType(const std::string& type) {
     return type == "Asset" || type == "AudioClip" || type == "Texture" || type == "Prefab" ||
@@ -130,7 +130,8 @@ inline void syncScriptExports(std::string_view source, std::vector<LegacyExportF
                     if (!valid) {
                         continue;
                     }
-                } else if ((functionName == "AudioClip" || functionName == "AnimationClip") &&
+                } else if ((functionName == "AudioClip" || functionName == "AnimationClip" ||
+                            functionName == "Prefab") &&
                            call->args.size == 1) {
                     const auto* text = call->args.data[0]->as<Luau::AstExprConstantString>();
                     if (!text) {

@@ -5,7 +5,7 @@
 #include "rendering/texture_quality.hpp"
 #include <SDL3/SDL.h>
 struct RenderingSettings {
-    bool visible = false, vsync = true, backfaceCulling = true;
+    bool visible = false, vsync = true;
     ShadowSettings shadows;
     int textureQuality = 0;
     std::string error;
@@ -31,7 +31,6 @@ struct RenderingSettings {
         }
         root = assets.root;
         vsync = true;
-        backfaceCulling = true;
         shadows = {};
         textureQuality = 0;
         TextureQuality::project = 0;
@@ -42,15 +41,10 @@ struct RenderingSettings {
                 auto json = readJsonFile(path, 4096);
                 if ((json.at("version") != 1 && json.at("version") != 2 &&
                      json.at("version") != 3 && json.at("version") != 4 &&
-                     json.at("version") != 5 && json.at("version") != 6 && json.at("version") != 7) ||
+                     json.at("version") != 5 && json.at("version") != 6 &&
+                     json.at("version") != 7 && json.at("version") != 8) ||
                     !json.at("vsync").is_boolean()) {
                     throw std::runtime_error("Invalid rendering settings");
-                }
-                if (json.at("version") >= 6) {
-                    if (!json.at("backfaceCulling").is_boolean()) {
-                        throw std::runtime_error("Invalid backface culling setting");
-                    }
-                    backfaceCulling = json.at("backfaceCulling").get<bool>();
                 }
                 if (json.at("version") >= 4) {
                     if (!json.at("textureQuality").is_number_integer()) {
@@ -90,8 +84,7 @@ struct RenderingSettings {
     }
     void save(const AssetManager& assets) const {
         writeJsonFile(file(assets),
-                      Json{{"version", 7},
-                           {"backfaceCulling", backfaceCulling},
+                      Json{{"version", 8},
                            {"textureQuality", textureQuality},
                            {"softShadows", shadows.soft},
                            {"vsync", vsync},

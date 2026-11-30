@@ -21,6 +21,7 @@
 #include "models/model_asset.hpp"
 #include "particles/particle_io.hpp"
 #include "project/layers.hpp"
+#include "project/tags.hpp"
 #include "scene/scene_camera.hpp"
 #include "scripting/luau_exports.hpp"
 #include "scripting/luau_runtime.hpp"
@@ -302,47 +303,8 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                           : !std::strcmp(name, "FPSCamera")     ? "FPS"
                                                                 : name;
     constexpr bool hasSwitch = InspectorHasEnabled<T>::value || std::is_same_v<T, Camera>;
-    // Reserve a measured control region. A hidden header label lets us clip the
-    // visible title rather than drawing long names underneath the switch.
-    const std::string title = std::string(hasSwitch ? "" : display) + "###" + name;
-    const auto headerPadding = ImGui::GetStyle().FramePadding;
-    const float checkPadding = std::max(0.f, headerPadding.y * .5f);
-    const float checkSize = ImGui::GetFontSize() + checkPadding * 2;
-    const float textWidth = ImGui::CalcTextSize("Enabled").x;
-    const auto start = ImGui::GetCursorScreenPos();
-    const float outerExtend = std::trunc(ImGui::GetStyle().WindowPadding.x * .5f);
-    const float width = ImGui::GetContentRegionAvail().x + 2 * outerExtend;
-    const bool switchLabel = width > ImGui::GetFontSize() * 6 + checkSize + textWidth +
-                                         ImGui::GetStyle().ItemInnerSpacing.x + headerPadding.x * 2;
-    const float switchWidth =
-        checkSize + (switchLabel ? ImGui::GetStyle().ItemInnerSpacing.x + textWidth : 0.f);
-    const bool overSwitch =
-        hasSwitch && ImGui::IsMouseHoveringRect(
-                         {std::max(start.x - outerExtend,
-                                   start.x - outerExtend + width - headerPadding.x - switchWidth),
-                          start.y},
-                         {start.x - outerExtend + width, start.y + ImGui::GetFrameHeight()});
-    // Exclude this region from the collapse button, including a click on the
-    // very first hovered frame (AllowOverlap alone can toggle both controls).
-    if (overSwitch) {
-        ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
-    }
-    const bool open = ImGui::CollapsingHeader(
-        title.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
-    if (overSwitch) {
-        ImGui::PopItemFlag();
-    }
+    const bool open = ImGui::CollapsingHeader(display, ImGuiTreeNodeFlags_DefaultOpen);
     const auto header = ImGui::GetItemRectMin(), end = ImGui::GetItemRectMax();
-    const float switchX = std::max(header.x, end.x - headerPadding.x - switchWidth);
-    if constexpr (hasSwitch) {
-        const ImVec2 textStart(header.x + outerExtend + ImGui::GetFontSize() + headerPadding.x * 3,
-                               header.y + headerPadding.y);
-        const float right = std::max(textStart.x, switchX - ImGui::GetStyle().ItemSpacing.x);
-        auto* draw = ImGui::GetWindowDrawList();
-        draw->PushClipRect(textStart, ImVec2(right, end.y), true);
-        draw->AddText(textStart, ImGui::GetColorU32(ImGuiCol_Text), display);
-        draw->PopClipRect();
-    }
     ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(header.x, header.y + 3),
                                               ImVec2(header.x + 3, end.y - 3),
                                               ImGui::GetColorU32(ImGuiCol_CheckMark),
@@ -351,6 +313,21 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
     ImGui::PopStyleVar(2);
     bool remove = false;
     if (ImGui::BeginPopupContextItem(name)) {
+        if constexpr (hasSwitch) {
+            auto& component = world.get<T>(entity);
+            if constexpr (std::is_same_v<T, Camera>) {
+                if (ImGui::MenuItem(component.active ? "Disable" : "Enable")) {
+                    if (component.active) {
+                        component.active = false;
+                    } else {
+                        activateCamera(world, entity);
+                    }
+                }
+            } else if (ImGui::MenuItem(component.enabled ? "Disable" : "Enable")) {
+                component.enabled = !component.enabled;
+            }
+        }
+
         if (ImGui::MenuItem("Copy values")) {
             componentClipboard.copy<T>(world, entity);
         }
@@ -594,36 +571,6 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
 
         world.remove<T>(entity);
         return false;
-    }
-    // Overlay the existing runtime switch on the header, even while collapsed.
-    if constexpr (hasSwitch) {
-        const auto cursor = ImGui::GetCursorScreenPos();
-        ImGui::SetCursorScreenPos(
-            {switchX, header.y + std::max(0.f, (end.y - header.y - checkSize) * .5f)});
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(checkPadding, checkPadding));
-        ImGui::PushClipRect(header, end, true);
-        ImGui::PushID(name);
-        const char* switchText = switchLabel ? "Enabled" : "##Enabled";
-        if constexpr (std::is_same_v<T, Camera>) {
-            auto& camera = world.get<T>(entity);
-            bool enabled = camera.active;
-            if (EditorValues::Checkbox(switchText, &enabled)) {
-                if (enabled) {
-                    activateCamera(world, entity);
-                } else {
-                    camera.active = false;
-                }
-            }
-        } else {
-            EditorValues::Checkbox(switchText, &world.get<T>(entity).enabled);
-        }
-        if (!switchLabel && ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Enabled");
-        }
-        ImGui::PopID();
-        ImGui::PopClipRect();
-        ImGui::PopStyleVar();
-        ImGui::SetCursorScreenPos(cursor);
     }
     return open;
 }
@@ -925,6 +872,16 @@ inline void drawInspector(World& world,
             ImGui::SameLine();
             if (auto* t = world.tryGet<Transform>(selected)) {
                 EditorValues::Checkbox("Static", &t->isStatic);
+            }
+            const auto tag = TagSettings::get(world, selected);
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##Tag", ("Tag   " + tag).c_str())) {
+                for (const auto& name : TagSettings::names) {
+                    if (ImGui::Selectable(name.c_str(), tag == name)) {
+                        world.add(selected, ObjectTag{name});
+                    }
+                }
+                ImGui::EndCombo();
             }
             int layer = LayerSettings::effective(world, selected);
             ImGui::SetNextItemWidth(-1);
@@ -2359,9 +2316,15 @@ inline void drawInspector(World& world,
 
             if (auto* script = world.tryGet<LuauScript>(selected)) {
                 ImGui::PushID("LuauScript");
-                EditorValues::Checkbox("##Enabled", &script->enabled);
-                ImGui::SameLine();
-                if (ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen)) {
+                const bool scriptOpen =
+                    ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen);
+                if (ImGui::BeginPopupContextItem("Script actions")) {
+                    if (ImGui::MenuItem(script->enabled ? "Disable" : "Enable")) {
+                        script->enabled = !script->enabled;
+                    }
+                    ImGui::EndPopup();
+                }
+                if (scriptOpen) {
                     assetPicker("Script (.luau / .lua / .ls)",
                                 script->path,
                                 assets,
@@ -2461,17 +2424,33 @@ inline void drawInspector(World& world,
                                         "%s reference (missing components resolve to nil)",
                                         value.type.c_str());
                                 } else {
-                                    char text[4097]{};
-                                    std::snprintf(text, sizeof(text), "%s", value.c_str());
-                                    if (EditorValues::InputText(
-                                            it->first.c_str(), text, sizeof(text))) {
-                                        value = text;
-                                    }
-                                    assetDropTarget(
-                                        value, assets, [](const std::string&) { return true; });
-                                    if (ImGui::IsItemHovered()) {
-                                        ImGui::SetTooltip(
-                                            "Drop an asset or script to assign its project-relative path");
+                                    const auto declaration =
+                                        scriptFieldDeclarations.find(it->first);
+                                    if (declaration != scriptFieldDeclarations.end() &&
+                                        declaration->second.index() == 3 &&
+                                        (AssetManager::extension(std::get<std::string>(
+                                             declaration->second)) == ".prefab" ||
+                                         AssetManager::extension(value) == ".prefab")) {
+                                        assetPicker(it->first.c_str(),
+                                                    value,
+                                                    assets,
+                                                    [](const std::string& path) {
+                                                        return AssetManager::extension(path) ==
+                                                               ".prefab";
+                                                    });
+                                    } else {
+                                        char text[4097]{};
+                                        std::snprintf(text, sizeof(text), "%s", value.c_str());
+                                        if (EditorValues::InputText(
+                                                it->first.c_str(), text, sizeof(text))) {
+                                            value = text;
+                                        }
+                                        assetDropTarget(
+                                            value, assets, [](const std::string&) { return true; });
+                                        if (ImGui::IsItemHovered()) {
+                                            ImGui::SetTooltip(
+                                                "Drop an asset, script or prefab path; pass prefab strings to spawn()");
+                                        }
                                     }
                                 }
                             },

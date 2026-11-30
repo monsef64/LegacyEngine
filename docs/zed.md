@@ -1,6 +1,6 @@
 # Zed and Luau
 
-The integrated editor is the default. Select Zed in the engine's external
+The script editor is the default. Select Zed in the engine's external
 script-editor preference to open assets externally. Ensure the editor's command
 is installed and available on PATH.
 

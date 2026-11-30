@@ -66,7 +66,7 @@ Unparent children first to preserve them; editor Undo restores the deleted hiera
 
 ## Authoring and repeated-mesh rendering
 
-- [Integrated Editor](editor.md#code-editor-preference) is the default script editor;
+- [Script Editor](editor.md#code-editor-preference) is the default script editor;
   choose Code or Zed instead. Native syntax editing, API suggestions and real
   compile-only buffer diagnostics do not expose runtime eval.
 - [GPU instancing](rendering.md) is enabled by default for compatible opaque mesh

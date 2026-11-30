@@ -113,6 +113,7 @@ copyLevelObject(World& sourceWorld, Entity source, World& world, bool preservePa
         world.add(copy, Vehicles::parse(Vehicles::settings(*v)));
     }
     component(ObjectName{});
+    component(ObjectTag{});
     component(LuauScript{});
     component(Timer{});
 
