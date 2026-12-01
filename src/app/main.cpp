@@ -1,6 +1,7 @@
 #include "editor/game_export_window.hpp"
 #include "editor/project_launcher.hpp"
 #include "editor/recent_projects.hpp"
+#include "project/discord_settings.hpp"
 #include "editor/scene_picking.hpp"
 #include "effects/laser_update.hpp"
 #include "engine_version.hpp"
@@ -223,6 +224,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     Physics physics;
     LayerSettings layerSettings;
     TagSettings tagSettings;
+    DiscordSettings discordSettings;
     sceneQuery = [&](World& w, Entity e, const Raycast& q) { return queryScene(w, physics, e, q); };
 
     // Meshes are created once and can be shared by any number of entities.
@@ -603,6 +605,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         TextureQuality::lifecycle(playMode.active());
         layerSettings.load(browser.assets);
         tagSettings.load(browser.assets);
+        discordSettings.load(browser.assets);
         if (levels.root() != browser.assets.root) {
             levels.setRoot(browser.assets.root);
         }
@@ -1139,6 +1142,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 destination.root = assetRoot;
                 Terrains::saveAll(world, destination);
                 renderingSettings.save(destination);
+                discordSettings.save(destination);
                 tagSettings.save(destination);
                 if (!tagSettings.error.empty()) throw std::runtime_error(tagSettings.error);
                 gameExport.saveProjectSettings(browser.assets, destination);
@@ -1417,6 +1421,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (ImGui::MenuItem("Layers")) {
                     layerSettings.visible = true;
                 }
+                if (ImGui::MenuItem("Discord RPC")) discordSettings.visible = true;
                 if (ImGui::MenuItem("Rendering Settings")) {
                     renderingSettings.visible = true;
                 }
@@ -1620,6 +1625,25 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (!renderingSettings.error.empty()) {
                     ImGui::TextWrapped("%s", renderingSettings.error.c_str());
                 }
+            }
+            ImGui::End();
+        }
+        if (discordSettings.visible) {
+            ImGui::SetNextWindowSize({460, 220}, ImGuiCond_FirstUseEver);
+            if (ImGui::Begin("Discord RPC", &discordSettings.visible)) {
+                ImGui::BeginDisabled(playMode.active());
+                if (ImGui::Checkbox("Enable Discord Rich Presence", &discordSettings.enabled)) {
+                    const bool after = discordSettings.enabled;
+                    discordSettings.enabled = !after;
+                    history.perform(world, selectedEntity, [&, after](bool forward) {
+                        discordSettings.enabled = forward ? after : !after;
+                        try { discordSettings.save(browser.assets); discordSettings.error.clear(); }
+                        catch (const std::exception& e) { discordSettings.error = e.what(); }
+                    });
+                }
+                ImGui::TextWrapped("Project opt-in, disabled by default. Requires the Discord desktop client. Scripts set DiscordRPC fields and call refresh() during Play. Activity clears when Play stops.");
+                if (!discordSettings.error.empty()) ImGui::TextWrapped("%s", discordSettings.error.c_str());
+                ImGui::EndDisabled();
             }
             ImGui::End();
         }

@@ -74,3 +74,12 @@ Native definition analysis, valid/invalid member probes, scanner probes and runt
 Inspector override execution were manually checked. Interactive installation,
 completion UI and reload behavior need desktop verification. No automated tests
 or test targets are included.
+
+## Time and Discord RPC
+
+Definitions include uppercase `Color` and `Debug` namespaces, all Time system/UTC
+calendar and tick functions and constants, and the project-opt-in DiscordRPC fields,
+refresh and status API. Engine namespaces use uppercase initial letters; standard
+Luau libraries such as `math` remain lowercase. Old engine `color`/`debug` aliases
+were removed. Discord transport/platform limits are in the engine's
+`docs/time-and-discord.md`; definitions cannot guarantee a running Discord client.

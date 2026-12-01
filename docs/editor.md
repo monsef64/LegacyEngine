@@ -810,3 +810,32 @@ asset onto the field. A selected `.prefab` path also offers a filtered asset pic
 Call `spawn(prefabToSpawn, Vector3(0,0,0), Vector3(0,0,0))` from a callback; a prefab
 asset drop assigns a path, not a live GameObject reference. No custom language
 syntax or annotations are involved. See `data/examples/luau/PrefabField.luau`.
+
+### GameObject/component reference assignment
+
+Script reference overrides now use a drop-zone button rather than a dropdown.
+Drag a GameObject from Hierarchy onto the field, or drag a matching component's
+Inspector header. GameObject fields also accept a component header to assign its
+owner. Typed component fields reject mismatched component headers and objects
+without the required component; component-header drag IDs are mapped independently
+from scripting type IDs.
+
+Click the field to browse a searchable hierarchy popup. GameObject fields show
+all objects. Component fields show matching owners and only the ancestor branches
+needed to locate them. Nonmatching ancestors are dim navigation context, not
+assignable choices. Expand with the arrow, click a matching name to assign, or
+choose **None** to clear. Duplicate names remain distinguishable by their parents.
+
+The same controls are used for Bone Attachment animated-model sources and TPS
+follow targets, including multi-selection; their existing source/model and cycle
+restrictions still apply. Bone/node names and asset selections are not GameObject
+references and retain their own pickers. Changes use the usual scene undo/save and
+Play rollback paths; the popup never changes the main Hierarchy selection.
+
+### Discord Rich Presence project option
+
+**Project → Discord RPC → Enable Discord Rich Presence** is off by default. Enable
+it before Play to permit scripts to publish activity through the local Discord
+desktop client. It saves to project settings, participates in Undo/Redo, and is
+included in exports. See [Time and Discord RPC](time-and-discord.md) for fields,
+refresh/status semantics and platform verification limits.

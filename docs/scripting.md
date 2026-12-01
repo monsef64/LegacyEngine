@@ -92,3 +92,10 @@ Gameplay UI, runtime source evaluation and pre-quit interception remain excluded
 The [full reference](scripting-reference.md) documents the current completion
 catalog and its pending binding-parity audit. Manual execution and syntax checks
 are not substitutes for full desktop/OpenGL and MinGW-w64 runtime verification.
+
+## Engine service namespaces
+
+Engine services use uppercase initial names, including `Color` and `Debug` (the old
+lowercase engine aliases were removed). Standard Luau libraries such as `math` are
+unchanged. See [Time and Discord Rich Presence](time-and-discord.md) for all Time
+calendar/tick functions, constants and opt-in DiscordRPC setup.

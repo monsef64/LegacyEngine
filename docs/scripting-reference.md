@@ -244,7 +244,7 @@ Fog - enabled, color (complete RGB vector), density (0..10), start (>=0), end (>
 
 ### 45. `fadeToColor`
 
-fadeToColor(rgb) -> ColorFade for the current active camera; RGB 0..1, e.g. color.black. Call start(seconds=1) to fade to opaque, stop(seconds=1) to fade to transparent; 0..3600 playing seconds, 0 immediate. Controllers share camera state.
+fadeToColor(rgb) -> ColorFade for the current active camera; RGB 0..1, e.g. Color.black. Call start(seconds=1) to fade to opaque, stop(seconds=1) to fade to transparent; 0..3600 playing seconds, 0 immediate. Controllers share camera state.
 
 ### 46. `CameraEffects`
 
@@ -326,9 +326,9 @@ onCollisionExit(collider) - solid contact ends; other collider may be nil if rem
 
 Raycast - Line, adjustable LineOfSight fan, or Sphere overlap query component
 
-### 66. `color`
+### 66. `Color`
 
-color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors
+Color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors
 
 ### 67. `cast`
 
@@ -722,21 +722,21 @@ isButtonReleased(projectButtonName) -> boolean
 
 isButtonDown(projectButtonName) -> boolean
 
-### 165. `debug`
+### 165. `Debug`
 
-debug - safe logging only; no Lua debug introspection
+Debug - safe logging only; no Lua debug introspection
 
 ### 166. `log`
 
-debug.log(...) - write a normal message
+Debug.log(...) - write a normal message
 
 ### 167. `error`
 
-debug.error(...) - write an error without throwing
+Debug.error(...) - write an error without throwing
 
 ### 168. `warning`
 
-debug.warning(...) - write a warning
+Debug.warning(...) - write a warning
 
 ### 169. `new`
 
@@ -1198,3 +1198,10 @@ ObjectName.value: string
 
 See [Timer fields, controls and callback](components-scripting.md#timer) and
 `data/examples/luau/CreateTimer.luau` for native component creation from Lua/Luau.
+
+## Time, DiscordRPC, Color and Debug
+
+Engine namespace names start uppercase. Use `Color.red` and `Debug.log(...)`;
+component `.color` properties and standard `math`/`string` libraries are unchanged.
+The [Time and Discord reference](time-and-discord.md) documents all seventeen Time
+functions, calendar constants and the project-enabled DiscordRPC service.

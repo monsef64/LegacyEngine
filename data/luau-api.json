@@ -456,9 +456,9 @@
       "returns": ""
     },
     {
-      "name": "color",
-      "signature": "color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors",
-      "doc": "color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors",
+      "name": "Color",
+      "signature": "Color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors",
+      "doc": "Color.red, green, blue, white, black, yellow, cyan, magenta, gray, orange, purple, pink - RGB vectors",
       "params": [],
       "returns": ""
     },
@@ -1149,30 +1149,30 @@
       "returns": ""
     },
     {
-      "name": "debug",
-      "signature": "debug - safe logging only; no Lua debug introspection",
-      "doc": "debug - safe logging only; no Lua debug introspection",
+      "name": "Debug",
+      "signature": "Debug - safe logging only; no Lua debug introspection",
+      "doc": "Debug - safe logging only; no Lua debug introspection",
       "params": [],
       "returns": ""
     },
     {
       "name": "log",
-      "signature": "debug.log(...) - write a normal message",
-      "doc": "debug.log(...) - write a normal message",
+      "signature": "Debug.log(...) - write a normal message",
+      "doc": "Debug.log(...) - write a normal message",
       "params": [],
       "returns": ""
     },
     {
       "name": "error",
-      "signature": "debug.error(...) - write an error without throwing",
-      "doc": "debug.error(...) - write an error without throwing",
+      "signature": "Debug.error(...) - write an error without throwing",
+      "doc": "Debug.error(...) - write an error without throwing",
       "params": [],
       "returns": ""
     },
     {
       "name": "warning",
-      "signature": "debug.warning(...) - write a warning",
-      "doc": "debug.warning(...) - write a warning",
+      "signature": "Debug.warning(...) - write a warning",
+      "doc": "Debug.warning(...) - write a warning",
       "params": [],
       "returns": ""
     },
@@ -2013,6 +2013,293 @@
       "doc": "object:getTag():string; object:setTag(name); object:compareTag(name):boolean - Read, assign or compare a project tag.",
       "params": [],
       "returns": ""
+    },
+    {
+      "name": "Time",
+      "signature": "Time - system calendar, UTC conversion and monotonic process ticks; see Time.*",
+      "doc": "Time - system calendar, UTC conversion and monotonic process ticks; see Time.*",
+      "params": [],
+      "returns": ""
+    },
+    {
+      "name": "DiscordRPC",
+      "signature": "DiscordRPC - local desktop Rich Presence; opt in under Project > Discord RPC before Play.",
+      "doc": "DiscordRPC - local desktop Rich Presence; opt in under Project > Discord RPC before Play.",
+      "params": [],
+      "returns": ""
+    }
+  ],
+  "Time": [
+    {
+      "name": "getDateDictFromSystem",
+      "signature": "Time.getDateDictFromSystem(utc?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getTimeDictFromSystem",
+      "signature": "Time.getTimeDictFromSystem(utc?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getDateTimeDictFromSystem",
+      "signature": "Time.getDateTimeDictFromSystem(utc?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getDateStringFromSystem",
+      "signature": "Time.getDateStringFromSystem(utc?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getTimeStringFromSystem",
+      "signature": "Time.getTimeStringFromSystem(utc?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getDateTimeStringFromSystem",
+      "signature": "Time.getDateTimeStringFromSystem(utc?, useSpace?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getTimeZoneFromSystem",
+      "signature": "Time.getTimeZoneFromSystem()",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getOffsetStringFromOffsetMinutes",
+      "signature": "Time.getOffsetStringFromOffsetMinutes(offsetMinutes)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getUnixTimeFromSystem",
+      "signature": "Time.getUnixTimeFromSystem()",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getTicksMsec",
+      "signature": "Time.getTicksMsec()",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getTicksUsec",
+      "signature": "Time.getTicksUsec()",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getUnixTimeFromDateTime",
+      "signature": "Time.getUnixTimeFromDateTime(dateTimeDict)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getDateTimeDictFromUnixTime",
+      "signature": "Time.getDateTimeDictFromUnixTime(unixTime)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getDateTimeStringFromUnixTime",
+      "signature": "Time.getDateTimeStringFromUnixTime(unixTime, useSpace?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getDateTimeDictFromDateTimeString",
+      "signature": "Time.getDateTimeDictFromDateTimeString(dateTimeString, weekday?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getUnixTimeFromDateTimeString",
+      "signature": "Time.getUnixTimeFromDateTimeString(dateTimeString, weekday?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "getDateTimeStringFromDateTimeDict",
+      "signature": "Time.getDateTimeStringFromDateTimeDict(dateTimeDict, useSpace?)",
+      "doc": "Calendar/clock API. Calendar conversions are UTC; system getters default to local time."
+    },
+    {
+      "name": "MONTH_JANUARY",
+      "signature": "Time.MONTH_JANUARY = 1"
+    },
+    {
+      "name": "MONTH_FEBRUARY",
+      "signature": "Time.MONTH_FEBRUARY = 2"
+    },
+    {
+      "name": "MONTH_MARCH",
+      "signature": "Time.MONTH_MARCH = 3"
+    },
+    {
+      "name": "MONTH_APRIL",
+      "signature": "Time.MONTH_APRIL = 4"
+    },
+    {
+      "name": "MONTH_MAY",
+      "signature": "Time.MONTH_MAY = 5"
+    },
+    {
+      "name": "MONTH_JUNE",
+      "signature": "Time.MONTH_JUNE = 6"
+    },
+    {
+      "name": "MONTH_JULY",
+      "signature": "Time.MONTH_JULY = 7"
+    },
+    {
+      "name": "MONTH_AUGUST",
+      "signature": "Time.MONTH_AUGUST = 8"
+    },
+    {
+      "name": "MONTH_SEPTEMBER",
+      "signature": "Time.MONTH_SEPTEMBER = 9"
+    },
+    {
+      "name": "MONTH_OCTOBER",
+      "signature": "Time.MONTH_OCTOBER = 10"
+    },
+    {
+      "name": "MONTH_NOVEMBER",
+      "signature": "Time.MONTH_NOVEMBER = 11"
+    },
+    {
+      "name": "MONTH_DECEMBER",
+      "signature": "Time.MONTH_DECEMBER = 12"
+    },
+    {
+      "name": "WEEKDAY_SUNDAY",
+      "signature": "Time.WEEKDAY_SUNDAY = 0"
+    },
+    {
+      "name": "WEEKDAY_MONDAY",
+      "signature": "Time.WEEKDAY_MONDAY = 1"
+    },
+    {
+      "name": "WEEKDAY_TUESDAY",
+      "signature": "Time.WEEKDAY_TUESDAY = 2"
+    },
+    {
+      "name": "WEEKDAY_WEDNESDAY",
+      "signature": "Time.WEEKDAY_WEDNESDAY = 3"
+    },
+    {
+      "name": "WEEKDAY_THURSDAY",
+      "signature": "Time.WEEKDAY_THURSDAY = 4"
+    },
+    {
+      "name": "WEEKDAY_FRIDAY",
+      "signature": "Time.WEEKDAY_FRIDAY = 5"
+    },
+    {
+      "name": "WEEKDAY_SATURDAY",
+      "signature": "Time.WEEKDAY_SATURDAY = 6"
+    }
+  ],
+  "DiscordRPC": [
+    {
+      "name": "appId",
+      "signature": "DiscordRPC.appId - Rich Presence field"
+    },
+    {
+      "name": "details",
+      "signature": "DiscordRPC.details - Rich Presence field"
+    },
+    {
+      "name": "state",
+      "signature": "DiscordRPC.state - Rich Presence field"
+    },
+    {
+      "name": "largeImage",
+      "signature": "DiscordRPC.largeImage - Rich Presence field"
+    },
+    {
+      "name": "largeImageText",
+      "signature": "DiscordRPC.largeImageText - Rich Presence field"
+    },
+    {
+      "name": "smallImage",
+      "signature": "DiscordRPC.smallImage - Rich Presence field"
+    },
+    {
+      "name": "smallImageText",
+      "signature": "DiscordRPC.smallImageText - Rich Presence field"
+    },
+    {
+      "name": "startTimestamp",
+      "signature": "DiscordRPC.startTimestamp - Rich Presence field"
+    },
+    {
+      "name": "endTimestamp",
+      "signature": "DiscordRPC.endTimestamp - Rich Presence field"
+    },
+    {
+      "name": "status",
+      "signature": "DiscordRPC.status - Rich Presence field"
+    },
+    {
+      "name": "refresh",
+      "signature": "DiscordRPC.refresh() - queue local Discord activity refresh"
+    }
+  ],
+  "Debug": [
+    {
+      "name": "log",
+      "signature": "Debug.log(...) - bounded engine logging"
+    },
+    {
+      "name": "warning",
+      "signature": "Debug.warning(...) - bounded engine logging"
+    },
+    {
+      "name": "error",
+      "signature": "Debug.error(...) - bounded engine logging"
+    }
+  ],
+  "Color": [
+    {
+      "name": "red",
+      "signature": "Color.red - RGB Vector3"
+    },
+    {
+      "name": "green",
+      "signature": "Color.green - RGB Vector3"
+    },
+    {
+      "name": "blue",
+      "signature": "Color.blue - RGB Vector3"
+    },
+    {
+      "name": "white",
+      "signature": "Color.white - RGB Vector3"
+    },
+    {
+      "name": "black",
+      "signature": "Color.black - RGB Vector3"
+    },
+    {
+      "name": "yellow",
+      "signature": "Color.yellow - RGB Vector3"
+    },
+    {
+      "name": "cyan",
+      "signature": "Color.cyan - RGB Vector3"
+    },
+    {
+      "name": "magenta",
+      "signature": "Color.magenta - RGB Vector3"
+    },
+    {
+      "name": "gray",
+      "signature": "Color.gray - RGB Vector3"
+    },
+    {
+      "name": "orange",
+      "signature": "Color.orange - RGB Vector3"
+    },
+    {
+      "name": "purple",
+      "signature": "Color.purple - RGB Vector3"
+    },
+    {
+      "name": "pink",
+      "signature": "Color.pink - RGB Vector3"
     }
   ]
 }

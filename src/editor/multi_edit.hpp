@@ -63,10 +63,13 @@ template <class C> bool header(World& world, const char* title) {
     const bool open = ImGui::CollapsingHeader(title);
     if (ImGui::BeginPopupContextItem(title)) {
         if constexpr (InspectorHasEnabled<C>::value) {
-            const bool allEnabled = std::all_of(hierarchySelection.begin(), hierarchySelection.end(),
-                [&](Entity e) { return world.get<C>(e).enabled; });
+            const bool allEnabled = std::all_of(hierarchySelection.begin(),
+                                                hierarchySelection.end(),
+                                                [&](Entity e) { return world.get<C>(e).enabled; });
             if (ImGui::MenuItem(allEnabled ? "Disable" : "Enable")) {
-                for (auto e : hierarchySelection) world.get<C>(e).enabled = !allEnabled;
+                for (auto e : hierarchySelection) {
+                    world.get<C>(e).enabled = !allEnabled;
+                }
             }
         }
         ImGui::EndPopup();
@@ -113,24 +116,26 @@ LEGACY_BATCH_NOINLINE void field(World& world,
             changed = materialPathValid(edited);
         }
     } else if constexpr (std::is_same_v<V, Entity>) {
-        const auto* name = world.tryGet<ObjectName>(edited);
-        ImGui::Button(name ? name->value.c_str() : "None (drop GameObject)");
-        if (ImGui::BeginDragDropTarget()) {
-            if (const auto* payload = ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
-                if (payload->DataSize == sizeof(Entity)) {
-                    edited = *static_cast<const Entity*>(payload->Data);
-                    changed = world.alive(edited);
+        const char* type = std::is_same_v<C, BoneAttachment> ? "MeshRenderer" : "Transform";
+        changed = referencePicker(label, world, edited, type, [&](Entity candidate) {
+            if constexpr (std::is_same_v<C, BoneAttachment>) {
+                return world.has<Transform>(candidate) &&
+                       std::find(hierarchySelection.begin(), hierarchySelection.end(), candidate) ==
+                           hierarchySelection.end() &&
+                       !BoneAttachments::sourceModel(world, candidate).empty();
+            } else if constexpr (std::is_same_v<C, TPSCamera>) {
+                auto ancestor = candidate;
+                for (unsigned depth = 0; world.alive(ancestor) && depth < 128; ++depth) {
+                    if (std::find(hierarchySelection.begin(), hierarchySelection.end(), ancestor) !=
+                        hierarchySelection.end()) {
+                        return false;
+                    }
+                    ancestor = getParent(world, ancestor);
                 }
+                return !world.alive(ancestor);
             }
-            ImGui::EndDragDropTarget();
-        }
-        ImGui::SameLine();
-        ImGui::TextUnformatted(label);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Clear")) {
-            edited = {};
-            changed = true;
-        }
+            return true;
+        });
     } else if constexpr (std::is_enum_v<V> || std::is_integral_v<V>) {
         int value = int(edited);
         changed = ImGui::DragInt(
@@ -161,6 +166,12 @@ LEGACY_BATCH_NOINLINE void field(World& world,
                     }
                 } else {
                     copy.*member = edited;
+                }
+                if constexpr (std::is_same_v<V, Entity> && std::is_same_v<C, BoneAttachment>) {
+                    copy.node = -1;
+                }
+                if constexpr (std::is_same_v<V, Entity> && std::is_same_v<C, TPSCamera>) {
+                    copy.initialized = false;
                 }
                 if (!valid(copy)) {
                     throw std::runtime_error("Value violates component constraints");
@@ -224,9 +235,7 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         B(Animation, loop);
         B(Animation, playOnStart);
     }
-    H(AudioListener) {
-
-    }
+    H(AudioListener) {}
     H(AudioSource) {
         S(AudioSource, clip);
         F(AudioSource, volume, 0, 1);

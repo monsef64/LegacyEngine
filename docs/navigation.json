@@ -68,6 +68,10 @@
     "title": "Luau integration"
   },
   {
+    "file": "time-and-discord.md",
+    "title": "Time and Discord Rich Presence"
+  },
+  {
     "file": "animator.md",
     "title": "Animator state machines"
   },

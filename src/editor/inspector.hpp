@@ -11,6 +11,7 @@
 #include "editor/component_clipboard.hpp"
 #include "editor/editor_layout.hpp"
 #include "editor/level_objects.hpp"
+#include "editor/reference_picker.hpp"
 #include "editor/rotation_editor.hpp"
 #include "editor/transform_edit.hpp"
 #include "editor/value_context.hpp"
@@ -1627,23 +1628,12 @@ inline void drawInspector(World& world,
                     if (auto* b = world.tryGet<BoneAttachment>(selected);
                         b && componentHeader<BoneAttachment>(world, selected, "BoneAttachment")) {
 
-                        const auto* label = world.tryGet<ObjectName>(b->source);
-                        if (ImGui::BeginCombo("Animated model",
-                                              label ? label->value.c_str() : "Select model")) {
-                            for (auto e : world.entities()) {
-                                if (e != selected && world.has<Transform>(e) &&
-                                    !BoneAttachments::sourceModel(world, e).empty()) {
-                                    const auto* name = world.tryGet<ObjectName>(e);
-                                    ImGui::PushID(int(e.index));
-                                    if (ImGui::Selectable(name ? name->value.c_str() : "Model",
-                                                          b->source == e)) {
-                                        b->source = e;
-                                        b->node = -1;
-                                    }
-                                    ImGui::PopID();
-                                }
-                            }
-                            ImGui::EndCombo();
+                        if (referencePicker(
+                                "Animated model", world, b->source, "MeshRenderer", [&](Entity e) {
+                                    return e != selected && world.has<Transform>(e) &&
+                                           !BoneAttachments::sourceModel(world, e).empty();
+                                })) {
+                            b->node = -1;
                         }
                         if (assets && world.alive(b->source)) {
                             try {
@@ -2024,34 +2014,23 @@ inline void drawInspector(World& world,
                     componentID == 28 && c &&
                     componentHeader<TPSCamera>(world, selected, "TPSCamera")) {
 
-                    const auto* name = world.tryGet<ObjectName>(c->target);
-                    ImGui::Button(name ? name->value.c_str()
-                                       : "Drop follow target (empty = parent)");
-                    if (ImGui::BeginDragDropTarget()) {
-                        if (const auto* drop = ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
-                            const Entity target = *static_cast<const Entity*>(drop->Data);
-                            bool valid = target != selected && world.has<Transform>(target);
-                            Entity ancestor = target;
-                            for (unsigned depth = 0; world.alive(ancestor) && depth < 128;
-                                 ++depth) {
-                                if (ancestor == selected) {
-                                    valid = false;
-                                }
-                                ancestor = getParent(world, ancestor);
-                            }
-                            if (valid) {
-                                c->target = target;
-                                c->initialized = false;
-                            }
-                        }
-                        ImGui::EndDragDropTarget();
-                    }
-                    if (c->target != Entity{}) {
-                        ImGui::SameLine();
-                        if (ImGui::SmallButton("Clear target")) {
-                            c->target = {};
-                            c->initialized = false;
-                        }
+                    if (referencePicker("Follow target (None = parent)",
+                                        world,
+                                        c->target,
+                                        "Transform",
+                                        [&](Entity e) {
+                                            auto ancestor = e;
+                                            for (unsigned depth = 0;
+                                                 world.alive(ancestor) && depth < 128;
+                                                 ++depth) {
+                                                if (ancestor == selected) {
+                                                    return false;
+                                                }
+                                                ancestor = getParent(world, ancestor);
+                                            }
+                                            return !world.alive(ancestor);
+                                        })) {
+                        c->initialized = false;
                     }
                     editVector("Target offset", c->offset);
                     EditorValues::Checkbox("Mouse orbit", &c->mouseLook);
@@ -2318,6 +2297,12 @@ inline void drawInspector(World& world,
                 ImGui::PushID("LuauScript");
                 const bool scriptOpen =
                     ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen);
+                if (ImGui::BeginDragDropSource()) {
+                    const EditorComponentPayload payload{selected, 5};
+                    ImGui::SetDragDropPayload("EDITOR_COMPONENT", &payload, sizeof(payload));
+                    ImGui::TextUnformatted("Script");
+                    ImGui::EndDragDropSource();
+                }
                 if (ImGui::BeginPopupContextItem("Script actions")) {
                     if (ImGui::MenuItem(script->enabled ? "Disable" : "Enable")) {
                         script->enabled = !script->enabled;
@@ -2382,47 +2367,8 @@ inline void drawInspector(World& world,
                                 } else if constexpr (std::is_same_v<T, Vec3>) {
                                     editVector(it->first.c_str(), value);
                                 } else if constexpr (std::is_same_v<T, ScriptReference>) {
-                                    const auto* target = world.tryGet<ObjectName>(value.entity);
-                                    const std::string preview =
-                                        world.alive(value.entity)
-                                            ? (target ? target->value : "GameObject")
-                                            : "None";
-                                    if (ImGui::BeginCombo(it->first.c_str(), preview.c_str())) {
-                                        if (ImGui::Selectable("None", !world.alive(value.entity))) {
-                                            value.entity = {};
-                                        }
-                                        for (auto entity : world.entities()) {
-                                            if (!exportHasComponent(world, entity, value.type)) {
-                                                continue;
-                                            }
-                                            const auto* name = world.tryGet<ObjectName>(entity);
-                                            ImGui::PushID(int(entity.index));
-                                            if (ImGui::Selectable(name ? name->value.c_str()
-                                                                       : "GameObject",
-                                                                  entity == value.entity)) {
-                                                value.entity = entity;
-                                            }
-                                            ImGui::PopID();
-                                        }
-                                        ImGui::EndCombo();
-                                    }
-                                    if (ImGui::BeginDragDropTarget()) {
-                                        if (const auto* payload =
-                                                ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
-                                            if (payload->DataSize == sizeof(Entity)) {
-                                                const auto entity =
-                                                    *static_cast<const Entity*>(payload->Data);
-                                                if (world.alive(entity) &&
-                                                    exportHasComponent(world, entity, value.type)) {
-                                                    value.entity = entity;
-                                                }
-                                            }
-                                        }
-                                        ImGui::EndDragDropTarget();
-                                    }
-                                    ImGui::TextDisabled(
-                                        "%s reference (missing components resolve to nil)",
-                                        value.type.c_str());
+                                    referencePicker(
+                                        it->first.c_str(), world, value.entity, value.type);
                                 } else {
                                     const auto declaration =
                                         scriptFieldDeclarations.find(it->first);

@@ -499,7 +499,7 @@ LuauScene::LuauScene(lua_State* L,
         pushVector(L, colors[i]);
         lua_setfield(L, -2, colorNames[i]);
     }
-    lua_setglobal(L, "color");
+    lua_setglobal(L, "Color");
     lua_pushcfunction(L, [](lua_State* state) -> int {
         if (!TextureQuality::playing) {
             return luaL_error(state, "setTextureQuality is Play-only");
