@@ -120,7 +120,7 @@ void LuauVM::reset() {
         lua_pushcclosure(state_, log, 2);
         lua_setfield(state_, -2, names[i]);
     }
-    lua_setglobal(state_, "debug");
+    lua_setglobal(state_, "Debug");
 }
 
 int LuauVM::print(lua_State* state) {

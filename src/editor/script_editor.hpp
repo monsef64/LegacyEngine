@@ -111,7 +111,7 @@ class ScriptEditor {
         if (std::regex_search(
                 prefix,
                 match,
-                std::regex(R"((Input|Physics|Scene|Levels|Tasks|Events|SaveData)\s*[.:]\s*$)"))) {
+                std::regex(R"((Game|Screen|Random|File|Time|DiscordRPC|Color|Debug)\s*[.:]\s*$)"))) {
             type = match[1];
         } else if (std::regex_search(prefix, match, std::regex(R"((\w+)\s*\.\s*$)"))) {
             const std::string receiver = match[1];

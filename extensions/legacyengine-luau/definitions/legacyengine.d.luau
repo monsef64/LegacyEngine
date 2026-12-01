@@ -786,7 +786,7 @@ declare function setCurrentLevel(name: string): (boolean, string?)
 declare function nextLevel(): (boolean, string?)
 declare function previousLevel(): (boolean, string?)
 declare function fadeSkybox(destination: Skybox, speed: number): ()
-declare debug: {log: (...any) -> (), warning: (...any) -> (), error: (...any) -> ()}
+declare Debug: {log: (...any) -> (), warning: (...any) -> (), error: (...any) -> ()}
 declare Screen: {
     width: number, height: number, currentResolution: Resolution,
     brightness: number, fullScreen: boolean,
@@ -859,3 +859,45 @@ declare extern type Timer with
 end
 
 declare function Prefab(path: string): string
+
+-- Engine namespaces use uppercase initial letters; standard Luau libraries do not.
+declare Color: {red: Vector3, green: Vector3, blue: Vector3, white: Vector3,
+    black: Vector3, yellow: Vector3, cyan: Vector3, magenta: Vector3, gray: Vector3,
+    orange: Vector3, purple: Vector3, pink: Vector3}
+type DateInput = {year: number?, month: number?, day: number?, hour: number?,
+    minute: number?, second: number?, weekday: number?, dst: boolean?}
+type DateDict = {year: number, month: number, day: number, weekday: number?, dst: boolean}
+type ClockDict = {hour: number, minute: number, second: number}
+type DateTimeDict = DateDict & ClockDict
+declare Time: {
+    getDateDictFromSystem: (utc: boolean?) -> DateDict,
+    getTimeDictFromSystem: (utc: boolean?) -> ClockDict,
+    getDateTimeDictFromSystem: (utc: boolean?) -> DateTimeDict,
+    getDateStringFromSystem: (utc: boolean?) -> string,
+    getTimeStringFromSystem: (utc: boolean?) -> string,
+    getDateTimeStringFromSystem: (utc: boolean?, useSpace: boolean?) -> string,
+    getTimeZoneFromSystem: () -> {name: string, bias: number},
+    getOffsetStringFromOffsetMinutes: (offsetMinutes: number) -> string,
+    getUnixTimeFromSystem: () -> number,
+    getTicksMsec: () -> number,
+    getTicksUsec: () -> number,
+    getUnixTimeFromDateTime: (dateTimeDict: DateInput) -> number,
+    getDateTimeDictFromUnixTime: (unixTime: number) -> DateTimeDict,
+    getDateTimeStringFromUnixTime: (unixTime: number, useSpace: boolean?) -> string,
+    getDateTimeDictFromDateTimeString: (dateTimeString: string, weekday: boolean?) -> DateTimeDict,
+    getUnixTimeFromDateTimeString: (dateTimeString: string, weekday: boolean?) -> number,
+    getDateTimeStringFromDateTimeDict: (dateTimeDict: DateInput, useSpace: boolean?) -> string,
+    MONTH_JANUARY: number, MONTH_FEBRUARY: number, MONTH_MARCH: number,
+    MONTH_APRIL: number, MONTH_MAY: number, MONTH_JUNE: number,
+    MONTH_JULY: number, MONTH_AUGUST: number, MONTH_SEPTEMBER: number,
+    MONTH_OCTOBER: number, MONTH_NOVEMBER: number, MONTH_DECEMBER: number,
+    WEEKDAY_SUNDAY: number, WEEKDAY_MONDAY: number, WEEKDAY_TUESDAY: number,
+    WEEKDAY_WEDNESDAY: number, WEEKDAY_THURSDAY: number, WEEKDAY_FRIDAY: number,
+    WEEKDAY_SATURDAY: number
+}
+declare DiscordRPC: {
+    appId: string, details: string, state: string,
+    largeImage: string, largeImageText: string, smallImage: string, smallImageText: string,
+    startTimestamp: number?, endTimestamp: number?, status: string,
+    refresh: () -> (boolean, string?)
+}

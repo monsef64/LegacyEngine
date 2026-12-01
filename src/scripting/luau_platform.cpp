@@ -4,6 +4,8 @@
 #include "engine_version.hpp"
 #include "project/json_io.hpp"
 #include "scripting/luau_vm.hpp"
+#include "scripting/luau_time.hpp"
+#include "scripting/luau_discord.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -782,6 +784,8 @@ void proxy(lua_State* L, const char* name, lua_CFunction index, lua_CFunction wr
 }
 } // namespace
 void install(lua_State* L) {
+    ScriptTime::install(L);
+    DiscordPresence::install(L);
     proxy(L, "Screen", screenIndex, screenWrite);
     proxy(L, "Game", gameIndex, gameWrite);
     lua_newtable(L);

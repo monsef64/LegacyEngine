@@ -2,6 +2,7 @@
 #include "input/input.hpp"
 #include "project/tags.hpp"
 #include "scripting/luau_compat.hpp"
+#include "scripting/luau_discord.hpp"
 #include "scripting/luau_exports.hpp"
 #include "scripting/luau_platform.hpp"
 #include "scripting/luau_vm.hpp"
@@ -311,6 +312,7 @@ void LuauRuntime::start(World& world, const AssetManager& assets) {
                             assets.root.parent_path().filename().string(),
                             assets.root,
                             impl_->editor);
+    DiscordPresence::configure(assets);
     TagSettings tags;
     tags.load(assets);
     impl_->world->each<Timer>([](Entity, Timer& timer) {
@@ -321,12 +323,14 @@ void LuauRuntime::start(World& world, const AssetManager& assets) {
 }
 void LuauRuntime::stop() {
     impl_->stopping = true;
+    DiscordPresence::service.stop();
     for (auto& pair : impl_->entries) {
         if (pair.second.vm) {
             pair.second.vm->shutdown();
             impl_->drain(pair.second);
         }
     }
+    DiscordPresence::service.stop();
     impl_->entries.clear();
     impl_->world = nullptr;
     impl_->assets = nullptr;
