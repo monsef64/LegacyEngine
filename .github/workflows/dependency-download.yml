@@ -44,8 +44,12 @@ jobs:
       - name: One-flag download and configure (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True
+        run: |
+          cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True
+          cmake --build build-binary --target legacy_json --parallel 2
       - name: One-flag download and configure (MinGW)
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        run: cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True
+        run: |
+          cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True
+          cmake --build build-binary --target legacy_json --parallel 2
