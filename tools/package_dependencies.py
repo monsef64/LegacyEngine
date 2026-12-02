@@ -21,7 +21,7 @@ if stage.exists():
 stage.mkdir()
 # Preserve paths within fetched projects; discard implementation sources and build
 # products other than headers/libraries. CMake exports point to these same paths.
-allowed = {'.h', '.hpp', '.hh', '.hxx', '.inl', '.inc', '.a', '.lib', '.dll', '.so', '.dylib'}
+allowed = {'.h', '.hpp', '.hh', '.hxx', '.inl', '.inc', '.a', '.lib', '.dll', '.so', '.dylib', '.cmake'}
 for source in (build / '_deps').rglob('*'):
     if not source.is_file():
         continue
@@ -43,10 +43,20 @@ export = export.replace(build.as_posix(), '${CMAKE_CURRENT_LIST_DIR}')
 if str(build) in export:
     raise SystemExit('Unrelocated build path in exported target file')
 (stage / 'sdk-targets.cmake').write_text(export)
+# Relocate SDL's own exports/configuration, retained instead of re-exporting its
+# headers into a second export set. Also relocate other copied CMake fragments.
+for fragment in (stage / '_deps').rglob('*.cmake'):
+    text = fragment.read_text(errors='replace')
+    # Each fragment can be nested: derive a relative SDK-root expression.
+    relative = pathlib.PurePosixPath(*(['..'] * len(fragment.parent.relative_to(stage).parts)))
+    replacement = '${CMAKE_CURRENT_LIST_DIR}/' + str(relative)
+    fragment.write_text(text.replace(build.as_posix(), replacement))
+
 shutil.copy2(build / 'LegacyDependenciesVersion.cmake', stage)
 shutil.copytree(args.luau, stage / 'luau')
 shutil.copy2(pathlib.Path(__file__).resolve().parent.parent / 'cmake/LuauPrebuilt.cmake', stage / 'LuauPrebuilt.cmake')
 (stage / 'LegacyDependenciesConfig.cmake').write_text(
+    'include("${CMAKE_CURRENT_LIST_DIR}/_deps/sdl3-build/SDL3Config.cmake")\n' +
     'include("${CMAKE_CURRENT_LIST_DIR}/sdk-targets.cmake")\n' +
     (build / 'sdk-aliases.cmake').read_text() +
     'set(LEGACY_LUAU_ROOT "${CMAKE_CURRENT_LIST_DIR}/luau")\n'
