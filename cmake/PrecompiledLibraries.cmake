@@ -124,4 +124,16 @@ foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt assimp::ass
     endif()
   endif()
 endforeach()
+# Assimp's bundled zlib target does not publish its header directories. Source
+# mode adds them to legacy_json directly; reconstruct that usage requirement for
+# the relocated v1 SDK rather than accidentally using host /usr/include/zlib.h.
+set(_sdk_zlib_source "${_sdk_root}/_deps/assimp-src/contrib/zlib")
+set(_sdk_zlib_generated "${_sdk_root}/_deps/assimp-build/contrib/zlib")
+if(EXISTS "${_sdk_root}/_deps/assimp-src")
+  if(NOT EXISTS "${_sdk_zlib_source}/zlib.h" OR NOT EXISTS "${_sdk_zlib_generated}/zconf.h")
+    message(FATAL_ERROR "Dependency SDK is missing bundled zlib.h or generated zconf.h")
+  endif()
+  set_property(TARGET zlibstatic APPEND PROPERTY INTERFACE_INCLUDE_DIRECTORIES
+    "${_sdk_zlib_generated}" "${_sdk_zlib_source}")
+endif()
 message(STATUS "LegacyEngine: precompiled dependency SDK ${_sdk_root} (no fetched dependency compilation)")

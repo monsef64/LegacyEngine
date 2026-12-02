@@ -153,3 +153,13 @@ https://github.com/monsef64/LegacyEngine/actions/runs/46983057458 . No local SDK
 path or custom download URL was supplied. This confirms public asset retrieval,
 pinned checksum verification, extraction and imported-target configuration on all
 three platforms, in addition to the producer's relocated editor/player links.
+
+### v1 zlib header include fix
+
+Assimp's zlib archive did not export its public/generated header include paths.
+Hosts with system zlib development headers masked this omission during the original
+link checks. The consumer now adds the bundled v1 SDK's `assimp-src/contrib/zlib`
+and `assimp-build/contrib/zlib` paths to the imported zlib target, validating that
+both zlib.h and generated zconf.h exist. No SDK redownload or system zlib-dev package
+is needed. The public download workflow additionally builds legacy_json to cover
+its direct consumption of those headers. Desktop launches remain unverified.
