@@ -21,7 +21,26 @@ if(NOT PRECOMPILED_LIBS_ROOT)
     file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages.json" _packages)
     string(JSON _hash ERROR_VARIABLE _error GET "${_packages}" "${_platform}" sha256)
     if(_error)
-      message(FATAL_ERROR "Dependency package ${_platform} has not finished publishing yet; see the Dependency libraries GitHub Actions workflow")
+      # The immutable release publishes all three packages and checksums together.
+      # A checked-in digest takes precedence once recorded; first publication can
+      # bootstrap directly from the publisher's HTTPS checksum asset.
+      set(_checksums "${CMAKE_BINARY_DIR}/dependency-SHA256SUMS.txt")
+      file(DOWNLOAD "https://github.com/monsef64/LegacyEngine/releases/download/${_tag}/SHA256SUMS.txt"
+        "${_checksums}" TLS_VERIFY ON STATUS _checksum_status)
+      list(GET _checksum_status 0 _checksum_code)
+      if(NOT _checksum_code EQUAL 0)
+        message(FATAL_ERROR "Dependency SDK release is not available yet (${_checksum_status}). See https://github.com/monsef64/LegacyEngine/actions/workflows/dependency-libraries.yml")
+      endif()
+      file(STRINGS "${_checksums}" _checksum_lines)
+      set(_hash "")
+      foreach(_line IN LISTS _checksum_lines)
+        if(_line MATCHES "^([0-9a-fA-F]+)  dependencies-${_platform}\\.tar\\.gz$")
+          set(_hash "${CMAKE_MATCH_1}")
+        endif()
+      endforeach()
+      if(NOT _hash)
+        message(FATAL_ERROR "Release checksum list has no package for ${_platform}")
+      endif()
     endif()
     set(PRECOMPILED_LIBS_URL "https://github.com/monsef64/LegacyEngine/releases/download/${_tag}/dependencies-${_platform}.tar.gz")
     set(PRECOMPILED_LIBS_SHA256 "${_hash}")
@@ -63,6 +82,10 @@ foreach(_pair IN ITEMS
     "WINDOWS7;${LEGACY_WINDOWS7}")
   list(GET _pair 0 _key)
   list(GET _pair 1 _expected)
+  # The MSVCRT package targets Windows 7 and is also valid for newer Windows.
+  if(_key STREQUAL "WINDOWS7" AND WIN32 AND NOT LEGACY_WINDOWS7 AND LEGACY_SDK_WINDOWS7)
+    continue()
+  endif()
   if(_key STREQUAL "COMPILER_MAJOR" AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
      NOT _expected LESS LEGACY_SDK_COMPILER_MAJOR)
     continue()

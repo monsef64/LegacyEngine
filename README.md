@@ -28,11 +28,11 @@ cmake --build build --parallel 2
 ./build/LegacyEngine
 ```
 
-To consume an existing binary dependency SDK instead of fetching/building third-party
-libraries, configure with `-DPRECOMPILED_LIBS=True -DPRECOMPILED_LIBS_ROOT=/path/to/sdk`.
-A complete compatible SDK is required; full SDK archives are not published yet.
-See [precompiled libraries](docs/precompiled-libraries.md) for the layout, optional
-SHA256-verified download and current GCC/MinGW Release limitations.
+To download ready-compiled external libraries automatically, add
+`-DPRECOMPILED_LIBS=True`. GitHub Actions builds and publishes the platform SDKs;
+CMake selects the matching package and verifies its SHA256. See
+[precompiled libraries](docs/precompiled-libraries.md) for publication status,
+supported toolchains, and optional offline overrides.
 
 
 A graphical session and OpenGL 3.3 driver are required. See the

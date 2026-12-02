@@ -54,13 +54,13 @@ jobs:
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: bash tools/build_dependencies.sh
+        run: bash tools/run_dependency_build.sh
       - name: Build and verify MinGW SDK
         if: runner.os == 'Windows'
         shell: msys2 {0}
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: bash tools/build_dependencies.sh
+        run: bash tools/run_dependency_build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: dependencies-${{ matrix.platform }}

@@ -4,32 +4,55 @@ Use the exact CMake switch `-DPRECOMPILED_LIBS=True` (`-PRECOMPILED_LIBS`
 is not valid CMake command-line syntax).
 
 ```sh
-cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release \
-  -DPRECOMPILED_LIBS=True -DPRECOMPILED_LIBS_ROOT="$HOME/LegacyDependencies"
-cmake --build build-binary --parallel 2
-./build-binary/LegacyEngine
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True
+cmake --build build --parallel 2
+./build/LegacyEngine
 ```
 
-**Availability:** this repository does not yet publish a full dependency SDK.
-The existing Luau-only SDK and engine release archives are NOT full SDKs. Until
-matching SDKs are distributed, a binary provider must supply the layout below.
-Turning the flag on alone reports this requirement rather than secretly cloning
-and compiling dependencies. Normal source mode remains the default.
+No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
+or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v1` release archive.
+SHA256 is checked before extraction. Checked-in digests take precedence; for the
+initial publication, checksums are retrieved from the same publisher's immutable
+HTTPS release asset. Missing/incomplete publications fail clearly; they never
+fall back to cloning/building dependencies. Use a new build directory when
+switching source/binary modes, or remove the old CMake cache.
 
-A trusted SDK archive can also be retrieved with an integrity check:
+**Publication status:** the first GitHub Actions build was started at
+https://github.com/monsef64/LegacyEngine/actions/runs/46976939602 . The one-flag
+download becomes available only after all producer jobs and relocated editor/player
+link checks succeed and the publish job uploads the release. Do not interpret a
+queued producer as published/verified binaries.
+
+Source mode remains the default. Only fetched libraries are precompiled; engine
+code and bundled small sources (GLAD, miniaudio, simdjson, text editor, Monocypher)
+still compile. The SDK includes Luau built with the same compiler as its other
+libraries, rather than requiring a separately supplied Luau path.
+
+Optional offline/custom overrides are still supported:
 
 ```sh
 cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release \
-  -DPRECOMPILED_LIBS=True \
-  -DPRECOMPILED_LIBS_URL="https://your-host/your-sdk.tar.gz" \
-  -DPRECOMPILED_LIBS_SHA256="<64 hexadecimal digits from your SDK publisher>"
+  -DPRECOMPILED_LIBS=True -DPRECOMPILED_LIBS_ROOT="$HOME/LegacyDependencies"
 ```
 
-Use a new build directory when changing source/binary modes. Downloading and
-extracting the SDK is the only FetchContent operation in binary mode. With a
-local SDK there are no dependency downloads. Engine libraries and bundled small
-sources (GLAD, miniaudio, simdjson, text editor, Monocypher) still compile; this
-switch skips fetched dependencies, not compilation of the engine itself.
+A custom archive can be specified with `PRECOMPILED_LIBS_URL` and its mandatory
+`PRECOMPILED_LIBS_SHA256`. These are advanced overrides, not required for normal use.
+
+## Building and publishing packages
+
+`.github/workflows/dependency-libraries.yml` builds Linux and both Windows CRT
+variants. `tools/build_dependencies.sh` first builds pinned Luau, then configures
+the same dependency versions/options as the engine with physics IPO disabled.
+`legacy_dependency_binaries` builds only the exported external library graph.
+`tools/package_dependencies.py` packages matching headers, generated headers,
+archives and licenses, relocates the exported CMake targets, and bundles Luau.
+Producer source/build trees are then hidden and a clean consumer must link both
+LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automated
+tests or test targets are used.
+
+After all platforms succeed, the workflow publishes archives and SHA256SUMS.txt
+to the immutable `dependencies-v1` GitHub release. It never overwrites a published
+version; dependency/ABI changes require bumping the release tag and rebuilding.
 
 ## SDK provider contract, format 1
 
@@ -58,7 +81,7 @@ set(LEGACY_SDK_COMPILER_MAJOR 13)
 set(LEGACY_SDK_WINDOWS7 OFF)
 ```
 
-Only single-config Release GCC/MinGW SDKs are currently accepted. Compiler major,
+Only single-config Release GCC/MinGW SDKs are currently accepted. Compiler major (or newer GCC on Linux),
 architecture, platform, pointer width and Windows 7 mode must match. These checks
 are necessary, not sufficient: the provider must also match libstdc++ ABI, glibc
 baseline, Windows runtime (MSVCRT vs UCRT), CPU baseline and C++ compilation options.
@@ -100,8 +123,8 @@ set_target_properties(meshoptimizer PROPERTIES
 The engine's custom OpenGL ImGui backend remains engine source, separate from
 `legacy_imgui_core`; do not include `src/ui/imgui_opengl3.cpp` in the SDK archive.
 ImGuizmo links against the core, not the engine's UI wrapper. Zlib/zstd include
-paths must be public on their imported targets. Luau imports are taken entirely
-from this SDK in binary mode, without downloading the separate Luau package.
+paths must be public on their imported targets. Published SDKs import their bundled Luau, without downloading the separate Luau package.
+Custom SDKs may omit Luau to use the existing separate pinned Luau downloader.
 
 ## Manual verification
 
