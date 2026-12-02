@@ -839,3 +839,14 @@ it before Play to permit scripts to publish activity through the local Discord
 desktop client. It saves to project settings, participates in Undo/Redo, and is
 included in exports. See [Time and Discord RPC](time-and-discord.md) for fields,
 refresh/status semantics and platform verification limits.
+
+Script Editor's errors area starts one line tall. Drag the horizontal divider
+above it upward to expand the list, or double-click the divider to collapse it.
+The source uses the remaining height; expansion is retained per open script tab.
+
+Optional typed script slots use standard Luau globals such as
+`bigNoAnim = nil :: AnimationClip?` or `body = nil :: RigidBody?`. Asset fields are
+filtered by declared type, including when empty; component fields retain matching
+hierarchy selection. Source metadata is loaded when opening a different script
+and can be refreshed with Inspect script fields after same-file edits. Metadata
+never changes saved overrides. See [empty typed slots](scripting.md#empty-typed-inspector-slots).

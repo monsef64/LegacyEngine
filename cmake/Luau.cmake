@@ -1,4 +1,6 @@
-include("${CMAKE_CURRENT_LIST_DIR}/LuauPrebuilt.cmake")
+if(NOT TARGET Luau.VM OR NOT TARGET Luau.Compiler)
+  include("${CMAKE_CURRENT_LIST_DIR}/LuauPrebuilt.cmake")
+endif()
 add_library(legacy_scripting STATIC
   src/scripting/luau_runtime.cpp src/scripting/luau_vm.cpp
   src/scripting/luau_scene.cpp src/scripting/luau_events.cpp

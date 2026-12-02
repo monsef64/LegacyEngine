@@ -1,5 +1,7 @@
 #pragma once
+#include "animation/animation_clip.hpp"
 #include "assets/assets.hpp"
+#include "audio/audio_clip.hpp"
 #include "core/components.hpp"
 #include "scripting/luau_fields.hpp"
 #include <Luau/Allocator.h>
@@ -41,6 +43,59 @@ inline bool exportAssetPath(const std::string& path) {
         }
     }
     return true;
+}
+inline bool exportAssetValueValid(const std::string& type, const std::string& path) {
+    if (!exportAssetPath(path)) {
+        return false;
+    }
+    if (path.empty()) {
+        return true;
+    }
+    if (type == "AudioClip") {
+        return audioAsset(path);
+    }
+    if (type == "AnimationClip") {
+        return animationAsset(path);
+    }
+    if (type == "Texture") {
+        return materialTexturePath(path) || AssetManager::extension(path) == ".hdr";
+    }
+    if (type == "Prefab") {
+        return AssetManager::extension(path) == ".prefab";
+    }
+    return type == "Asset";
+}
+// Luau represents T? as a union containing AstTypeOptional. Only direct built-in
+// names are inferred; resolving arbitrary aliases would require semantic analysis.
+inline std::string exportOptionalType(Luau::AstType* annotation) {
+    while (auto* group = annotation->as<Luau::AstTypeGroup>()) {
+        annotation = group->type;
+    }
+    const auto* unionType = annotation->as<Luau::AstTypeUnion>();
+    if (!unionType || unionType->types.size != 2) {
+        return {};
+    }
+    std::string name;
+    bool optional = false;
+    for (auto* part : unionType->types) {
+        while (auto* group = part->as<Luau::AstTypeGroup>()) {
+            part = group->type;
+        }
+        if (part->is<Luau::AstTypeOptional>()) {
+            optional = true;
+            continue;
+        }
+        const auto* reference = part->as<Luau::AstTypeReference>();
+        if (!reference || reference->prefix || reference->hasParameterList) {
+            return {};
+        }
+        if (std::string_view(reference->name.value) == "nil") {
+            optional = true;
+        } else {
+            name = reference->name.value;
+        }
+    }
+    return optional && (exportReferenceType(name) || exportAssetType(name)) ? name : "";
 }
 inline bool exportName(const std::string& name) {
     if (name.empty() || name.size() > 128 ||
@@ -104,7 +159,20 @@ inline void syncScriptExports(std::string_view source, std::vector<LegacyExportF
             auto* value = assignment->values.data[i];
             LegacyExportField field;
             field.name = name;
-            if (numeric(value, field.number)) {
+            while (auto* group = value->as<Luau::AstExprGroup>()) {
+                value = group->expr;
+            }
+            if (const auto* assertion = value->as<Luau::AstExprTypeAssertion>()) {
+                auto* expr = assertion->expr;
+                while (auto* group = expr->as<Luau::AstExprGroup>()) {
+                    expr = group->expr;
+                }
+                field.type = exportOptionalType(assertion->annotation);
+                if (!expr->is<Luau::AstExprConstantNil>() || field.type.empty()) {
+                    continue;
+                }
+                field.initiallyNil = true;
+            } else if (numeric(value, field.number)) {
                 field.type = "number";
             } else if (auto* boolean = value->as<Luau::AstExprConstantBool>()) {
                 field.type = "boolean";

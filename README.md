@@ -28,6 +28,13 @@ cmake --build build --parallel 2
 ./build/LegacyEngine
 ```
 
+To consume an existing binary dependency SDK instead of fetching/building third-party
+libraries, configure with `-DPRECOMPILED_LIBS=True -DPRECOMPILED_LIBS_ROOT=/path/to/sdk`.
+A complete compatible SDK is required; full SDK archives are not published yet.
+See [precompiled libraries](docs/precompiled-libraries.md) for the layout, optional
+SHA256-verified download and current GCC/MinGW Release limitations.
+
+
 A graphical session and OpenGL 3.3 driver are required. See the
 [build guide](docs/building.md) for dependencies and manual verification.
 

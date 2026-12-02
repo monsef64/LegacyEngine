@@ -63,134 +63,145 @@ if(LEGACY_LOW_END_DEFAULTS)
   add_compile_definitions(LEGACY_LOW_END_DEFAULTS=1)
 endif()
 
-include(FetchContent)
-# Mesh simplification is invoked only by the user's Generate LODs action.
-set(MESHOPT_BUILD_DEMO OFF CACHE BOOL "" FORCE)
-set(MESHOPT_BUILD_GLTFPACK OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(meshoptimizer
-  URL https://github.com/zeux/meshoptimizer/archive/refs/tags/v0.22.tar.gz)
-FetchContent_MakeAvailable(meshoptimizer)
-set(RECASTNAVIGATION_DEMO OFF CACHE BOOL "" FORCE)
-set(RECASTNAVIGATION_TESTS OFF CACHE BOOL "" FORCE)
-set(RECASTNAVIGATION_EXAMPLES OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(recastnavigation
-  URL https://github.com/recastnavigation/recastnavigation/archive/refs/tags/v1.6.0.tar.gz)
-# Recast 1.6 declares a pre-3.5 minimum; keep its policy floor compatible
-# with CMake 4 without changing the fetched source or requiring an old CMake.
-if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.0 AND NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
-  set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+option(PRECOMPILED_LIBS "Use a binary dependency SDK; never build fetched dependencies" OFF)
+if(PRECOMPILED_LIBS)
+  include(cmake/PrecompiledLibraries.cmake)
 endif()
-FetchContent_MakeAvailable(recastnavigation)
+
+include(FetchContent)
+if(NOT PRECOMPILED_LIBS)
+  # Mesh simplification is invoked only by the user's Generate LODs action.
+  set(MESHOPT_BUILD_DEMO OFF CACHE BOOL "" FORCE)
+  set(MESHOPT_BUILD_GLTFPACK OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(meshoptimizer
+    URL https://github.com/zeux/meshoptimizer/archive/refs/tags/v0.22.tar.gz)
+  FetchContent_MakeAvailable(meshoptimizer)
+  set(RECASTNAVIGATION_DEMO OFF CACHE BOOL "" FORCE)
+  set(RECASTNAVIGATION_TESTS OFF CACHE BOOL "" FORCE)
+  set(RECASTNAVIGATION_EXAMPLES OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(recastnavigation
+    URL https://github.com/recastnavigation/recastnavigation/archive/refs/tags/v1.6.0.tar.gz)
+  # Recast 1.6 declares a pre-3.5 minimum; keep its policy floor compatible
+  # with CMake 4 without changing the fetched source or requiring an old CMake.
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.0 AND NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+  endif()
+  FetchContent_MakeAvailable(recastnavigation)
+endif()
+
 add_library(legacy_navigation STATIC src/navigation/navigation.cpp)
 target_include_directories(legacy_navigation PUBLIC src)
 target_link_libraries(legacy_navigation PUBLIC legacy_json PRIVATE Recast Detour)
 
-# --- SDL3 (window, input, OpenGL context) -----------------------------------
-#
-# An installed SDL3 is used when there is one. Otherwise, or when
-# LEGACY_VENDORED_SDL is ON, SDL3 is downloaded and linked statically, which
-# gives an executable that does not need SDL3 installed to run.
+if(NOT PRECOMPILED_LIBS)
+  # --- SDL3 (window, input, OpenGL context) -----------------------------------
+  #
+  # An installed SDL3 is used when there is one. Otherwise, or when
+  # LEGACY_VENDORED_SDL is ON, SDL3 is downloaded and linked statically, which
+  # gives an executable that does not need SDL3 installed to run.
 
-option(LEGACY_VENDORED_SDL "Download SDL3 and link it statically, even if SDL3 is installed" OFF)
-set(LEGACY_SDL_TAG "release-3.4.20" CACHE STRING "SDL3 git tag to download when SDL3 is vendored")
+  option(LEGACY_VENDORED_SDL "Download SDL3 and link it statically, even if SDL3 is installed" OFF)
+  set(LEGACY_SDL_TAG "release-3.4.20" CACHE STRING "SDL3 git tag to download when SDL3 is vendored")
 
-if(NOT LEGACY_VENDORED_SDL)
-  find_package(SDL3 CONFIG QUIET)
-endif()
+  if(NOT LEGACY_VENDORED_SDL)
+    find_package(SDL3 CONFIG QUIET)
+  endif()
 
-if(SDL3_FOUND)
-  message(STATUS "LegacyEngine: using the installed SDL3 ${SDL3_VERSION}")
-else()
-  message(STATUS "LegacyEngine: downloading SDL3 ${LEGACY_SDL_TAG} (this takes a moment)")
-  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-  set(SDL_STATIC ON CACHE BOOL "" FORCE)
-  set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
-
-  FetchContent_Declare(
-    SDL3
-    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-    GIT_TAG ${LEGACY_SDL_TAG}
-    GIT_SHALLOW TRUE
-  )
-  FetchContent_MakeAvailable(SDL3)
-endif()
-
-# --- Jolt physics (static, portable CPU baseline) ----------------------------
-set(BUILD_SHARED_LIBS OFF)
-set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
-set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
-set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
-# Engine collision overlays use our wireframes, not Jolt's debug renderer.
-# Scene serialization uses ProjectIO JSON, not Jolt ObjectStream.
-set(CPP_RTTI_ENABLED OFF CACHE BOOL "" FORCE)
-set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
-set(DEBUG_RENDERER_IN_DISTRIBUTION OFF CACHE BOOL "" FORCE)
-set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
-set(PROFILER_IN_DISTRIBUTION OFF CACHE BOOL "" FORCE)
-set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
-set(USE_SSE4_1 OFF CACHE BOOL "" FORCE)
-set(USE_SSE4_2 OFF CACHE BOOL "" FORCE)
-set(USE_F16C OFF CACHE BOOL "" FORCE)
-set(USE_LZCNT OFF CACHE BOOL "" FORCE)
-set(USE_TZCNT OFF CACHE BOOL "" FORCE)
-set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
-set(USE_AVX OFF CACHE BOOL "" FORCE)
-set(USE_AVX2 OFF CACHE BOOL "" FORCE)
-set(USE_AVX512 OFF CACHE BOOL "" FORCE)
-set(USE_FMADD OFF CACHE BOOL "" FORCE)
-set(JPH_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
-set(JPH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(jolt
-  URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.3.0.tar.gz
-  SOURCE_SUBDIR Build)
-FetchContent_MakeAvailable(jolt)
-# Limit IPO to physics: whole-editor LTO is expensive on low-memory builders.
-option(LEGACY_PHYSICS_LTO "Link-time optimize static Jolt in optimized builds" ON)
-if(LEGACY_PHYSICS_LTO)
-  include(CheckIPOSupported)
-  check_ipo_supported(RESULT LEGACY_IPO_SUPPORTED OUTPUT LEGACY_IPO_ERROR LANGUAGES CXX)
-  if(LEGACY_IPO_SUPPORTED)
-    set_target_properties(Jolt PROPERTIES
-      INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE
-      INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
+  if(SDL3_FOUND)
+    message(STATUS "LegacyEngine: using the installed SDL3 ${SDL3_VERSION}")
   else()
-    message(STATUS "Jolt IPO unavailable; section garbage collection remains enabled: ${LEGACY_IPO_ERROR}")
-  endif()
-endif()
+    message(STATUS "LegacyEngine: downloading SDL3 ${LEGACY_SDL_TAG} (this takes a moment)")
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 
-# --- Assimp: static OBJ, glTF and Half-Life MDL model import --------------------------
-set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
-set(ASSIMP_INSTALL OFF CACHE BOOL "" FORCE)
-set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
-set(ASSIMP_NO_EXPORT ON CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
-get_cmake_property(legacy_cache_variables CACHE_VARIABLES)
-foreach(variable IN LISTS legacy_cache_variables)
-  if(variable MATCHES "^ASSIMP_BUILD_.*_IMPORTER$" AND NOT variable MATCHES "^ASSIMP_BUILD_(OBJ|GLTF|MDL|MD2)_IMPORTER$")
-    set(${variable} OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+      SDL3
+      GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+      GIT_TAG ${LEGACY_SDL_TAG}
+      GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(SDL3)
   endif()
-endforeach()
-set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_OBJ_IMPORTER ON CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_GLTF_IMPORTER ON CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_MDL_IMPORTER ON CACHE BOOL "" FORCE)
-# Assimp 5.4 MDL references the shared normal lookup implemented by MD2.
-# MD2 remains excluded by the engine source-format allowlist.
-set(ASSIMP_BUILD_MD2_IMPORTER ON CACHE BOOL "" FORCE)
-set(ASSIMP_BUILD_BLEND_IMPORTER OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(assimp
-  URL https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz)
-FetchContent_MakeAvailable(assimp)
-set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
-FetchContent_Declare(zstd
-  URL https://github.com/facebook/zstd/archive/refs/tags/v1.5.7.tar.gz
-  SOURCE_SUBDIR build/cmake)
-FetchContent_MakeAvailable(zstd)
+
+  # --- Jolt physics (static, portable CPU baseline) ----------------------------
+  set(BUILD_SHARED_LIBS OFF)
+  set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
+  set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+  set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
+  # Engine collision overlays use our wireframes, not Jolt's debug renderer.
+  # Scene serialization uses ProjectIO JSON, not Jolt ObjectStream.
+  set(CPP_RTTI_ENABLED OFF CACHE BOOL "" FORCE)
+  set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+  set(DEBUG_RENDERER_IN_DISTRIBUTION OFF CACHE BOOL "" FORCE)
+  set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
+  set(PROFILER_IN_DISTRIBUTION OFF CACHE BOOL "" FORCE)
+  set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
+  set(USE_SSE4_1 OFF CACHE BOOL "" FORCE)
+  set(USE_SSE4_2 OFF CACHE BOOL "" FORCE)
+  set(USE_F16C OFF CACHE BOOL "" FORCE)
+  set(USE_LZCNT OFF CACHE BOOL "" FORCE)
+  set(USE_TZCNT OFF CACHE BOOL "" FORCE)
+  set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+  set(USE_AVX OFF CACHE BOOL "" FORCE)
+  set(USE_AVX2 OFF CACHE BOOL "" FORCE)
+  set(USE_AVX512 OFF CACHE BOOL "" FORCE)
+  set(USE_FMADD OFF CACHE BOOL "" FORCE)
+  set(JPH_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
+  set(JPH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(jolt
+    URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.3.0.tar.gz
+    SOURCE_SUBDIR Build)
+  FetchContent_MakeAvailable(jolt)
+  # Limit IPO to physics: whole-editor LTO is expensive on low-memory builders.
+  option(LEGACY_PHYSICS_LTO "Link-time optimize static Jolt in optimized builds" ON)
+  if(LEGACY_PHYSICS_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT LEGACY_IPO_SUPPORTED OUTPUT LEGACY_IPO_ERROR LANGUAGES CXX)
+    if(LEGACY_IPO_SUPPORTED)
+      set_target_properties(Jolt PROPERTIES
+        INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE
+        INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
+    else()
+      message(STATUS "Jolt IPO unavailable; section garbage collection remains enabled: ${LEGACY_IPO_ERROR}")
+    endif()
+  endif()
+
+  # --- Assimp: static OBJ, glTF and Half-Life MDL model import --------------------------
+  set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
+  set(ASSIMP_INSTALL OFF CACHE BOOL "" FORCE)
+  set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+  set(ASSIMP_NO_EXPORT ON CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
+  get_cmake_property(legacy_cache_variables CACHE_VARIABLES)
+  foreach(variable IN LISTS legacy_cache_variables)
+    if(variable MATCHES "^ASSIMP_BUILD_.*_IMPORTER$" AND NOT variable MATCHES "^ASSIMP_BUILD_(OBJ|GLTF|MDL|MD2)_IMPORTER$")
+      set(${variable} OFF CACHE BOOL "" FORCE)
+    endif()
+  endforeach()
+  set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_OBJ_IMPORTER ON CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_GLTF_IMPORTER ON CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_MDL_IMPORTER ON CACHE BOOL "" FORCE)
+  # Assimp 5.4 MDL references the shared normal lookup implemented by MD2.
+  # MD2 remains excluded by the engine source-format allowlist.
+  set(ASSIMP_BUILD_MD2_IMPORTER ON CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_BLEND_IMPORTER OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(assimp
+    URL https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz)
+  FetchContent_MakeAvailable(assimp)
+  set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
+  FetchContent_Declare(zstd
+    URL https://github.com/facebook/zstd/archive/refs/tags/v1.5.7.tar.gz
+    SOURCE_SUBDIR build/cmake)
+  FetchContent_MakeAvailable(zstd)
+
+endif()
 
 add_library(legacy_models STATIC src/models/model_import.cpp)
 target_include_directories(legacy_models PUBLIC src)
@@ -205,26 +216,33 @@ add_library(glad STATIC third_party/glad/src/gl.c)
 target_include_directories(glad SYSTEM PUBLIC third_party/glad/include)
 
 # --- Dear ImGui (SDL3 + OpenGL3 backends) -----------------------------------
-FetchContent_Declare(imgui
-  GIT_REPOSITORY https://github.com/ocornut/imgui.git
-  GIT_TAG v1.92.5-docking
-  GIT_SHALLOW TRUE)
-FetchContent_MakeAvailable(imgui)
-add_library(legacy_imgui STATIC
-  ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
-  ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-  ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
-  src/ui/imgui_opengl3.cpp)
-target_include_directories(legacy_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
-target_link_libraries(legacy_imgui PUBLIC SDL3::SDL3 glad ${CMAKE_DL_LIBS})
+if(NOT PRECOMPILED_LIBS)
+  FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG v1.92.5-docking
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(imgui)
+endif()
+if(NOT PRECOMPILED_LIBS)
+  add_library(legacy_imgui_core STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp)
+  target_include_directories(legacy_imgui_core SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+  target_link_libraries(legacy_imgui_core PUBLIC SDL3::SDL3)
+endif()
+add_library(legacy_imgui STATIC src/ui/imgui_opengl3.cpp)
+target_link_libraries(legacy_imgui PUBLIC legacy_imgui_core SDL3::SDL3 glad ${CMAKE_DL_LIBS})
 
 # --- ImGuizmo (transform handles, pinned for reproducible builds) -----------
-FetchContent_Declare(imguizmo
-  GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
-  GIT_TAG 105e4fde45e4e74aae8973d98750820ef7aca7e2)
-set(IMGUIZMO_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(imguizmo)
-target_link_libraries(imguizmo PUBLIC legacy_imgui)
+if(NOT PRECOMPILED_LIBS)
+  FetchContent_Declare(imguizmo
+    GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+    GIT_TAG 105e4fde45e4e74aae8973d98750820ef7aca7e2)
+  set(IMGUIZMO_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(imguizmo)
+  target_link_libraries(imguizmo PUBLIC legacy_imgui_core)
+endif()
 
 find_package(Threads REQUIRED)
 add_library(legacy_miniaudio STATIC src/audio/miniaudio.cpp)
@@ -355,4 +373,12 @@ option(LEGACY_BUILD_BENCHMARKS "Build CPU render-setup benchmarks" OFF)
 if(LEGACY_BUILD_BENCHMARKS)
   add_executable(render_setup_benchmark benchmarks/render_setup.cpp)
   target_include_directories(render_setup_benchmark PRIVATE src)
+endif()
+
+option(LEGACY_BUILD_DEPENDENCY_SDK "Export fetched dependency binaries for distribution" OFF)
+if(LEGACY_BUILD_DEPENDENCY_SDK)
+  if(PRECOMPILED_LIBS)
+    message(FATAL_ERROR "SDK production requires PRECOMPILED_LIBS=OFF")
+  endif()
+  include(cmake/ExportDependencySDK.cmake)
 endif()

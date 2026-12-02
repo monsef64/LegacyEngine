@@ -76,3 +76,18 @@ A real disk save/load restores settings with fresh countdown state. Timer defini
 loading and native semantic analysis of CreateTimer.luau both reported zero script
 diagnostics. Desktop Inspector controls, reorder/copy/reset and Play rollback still
 require graphical verification. No automated tests or targets were added/run.
+
+## Optional typed empty slots
+
+Native walkthrough observed `Optional typed fields/discovery/nil/overrides/disk=1`.
+It discovers eight slots (GameObject, RigidBody, Timer and five asset types), rejects
+local/nested/unknown/nonoptional/scalar declarations, executes top-level nil defaults,
+checks nil with no overrides and explicit cleared asset overrides, then binds assigned
+component and asset paths before onStart after a real project disk save/load.
+
+Native definition analysis of EmptyInspectorSlots.luau reported zero diagnostics
+with exported asset path aliases. The companion scanner manually recognized simple
+`nil :: Type?` defaults and ignored locals; complex union formatting remains native-
+Inspector-authoritative. Native compilation and editor/player syntax checks passed.
+Desktop filtered picker/drops, clear, Undo/Redo and Play rollback remain pending.
+No automated tests or test targets were added/run.

@@ -39,6 +39,7 @@
 
 inline std::map<std::string, ScriptField> scriptFieldDeclarations;
 inline std::string scriptFieldPath;
+inline std::map<std::string, std::string> scriptFieldAssetTypes;
 
 // Keep file I/O and declaration parsing out of the per-frame Inspector path.
 // Cache declarations, never field values: Inspector edits and undo remain authoritative.
@@ -201,6 +202,7 @@ inline void drawParticleSettings(ParticleSystem& p, const AssetManager* assets) 
                     changed = true;
                 }
             }
+            ImGui::PopID();
         }
         ImGui::TreePop();
     };
@@ -2320,7 +2322,14 @@ inline void drawInspector(World& world,
                                 });
                     ImGui::TextDisabled(
                         "Lifecycle: onStart, onUpdate(dt), onFixedUpdate(dt), onDestroy");
-                    if (ImGui::Button("Inspect script fields") && assets) {
+                    const bool inspectFields = ImGui::Button("Inspect script fields");
+                    const auto declarationPath =
+                        assets ? (assets->root / script->path).generic_string() : std::string{};
+                    if (assets && !script->path.empty() &&
+                        (inspectFields || scriptFieldPath != declarationPath)) {
+                        scriptFieldDeclarations.clear();
+                        scriptFieldAssetTypes.clear();
+                        scriptFieldPath = declarationPath;
                         try {
                             const auto path = assets->resolve(script->path);
                             if (std::filesystem::file_size(path) > 64 * 1024) {
@@ -2335,6 +2344,13 @@ inline void drawInspector(World& world,
                             const auto declarations = LuauRuntime::inspectFields(source);
                             // Cache declarations, not overrides; selecting an override is explicit.
                             scriptFieldDeclarations = declarations;
+                            std::vector<LegacyExportField> metadata;
+                            syncScriptExports(source, metadata);
+                            for (const auto& field : metadata) {
+                                if (exportAssetType(field.type)) {
+                                    scriptFieldAssetTypes[field.name] = field.type;
+                                }
+                            }
                             scriptFieldPath = (assets->root / script->path).generic_string();
                         } catch (const std::exception& e) {
                             SDL_Log("Script fields: %s", inspectorError(e).c_str());
@@ -2370,19 +2386,15 @@ inline void drawInspector(World& world,
                                     referencePicker(
                                         it->first.c_str(), world, value.entity, value.type);
                                 } else {
-                                    const auto declaration =
-                                        scriptFieldDeclarations.find(it->first);
-                                    if (declaration != scriptFieldDeclarations.end() &&
-                                        declaration->second.index() == 3 &&
-                                        (AssetManager::extension(std::get<std::string>(
-                                             declaration->second)) == ".prefab" ||
-                                         AssetManager::extension(value) == ".prefab")) {
+                                    const auto assetType = scriptFieldAssetTypes.find(it->first);
+                                    if (assetType != scriptFieldAssetTypes.end() &&
+                                        scriptFieldPath == declarationPath) {
                                         assetPicker(it->first.c_str(),
                                                     value,
                                                     assets,
-                                                    [](const std::string& path) {
-                                                        return AssetManager::extension(path) ==
-                                                               ".prefab";
+                                                    [&](const std::string& path) {
+                                                        return exportAssetValueValid(
+                                                            assetType->second, path);
                                                     });
                                     } else {
                                         char text[4097]{};

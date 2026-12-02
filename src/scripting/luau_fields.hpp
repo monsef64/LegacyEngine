@@ -7,6 +7,7 @@ struct LegacyExportField {
     bool boolean = false;
     Entity entity{};
     Vec3 vector{};
+    bool initiallyNil = false;
 };
 inline std::string luauScriptName(const std::string& path) {
     return std::filesystem::path(path).stem().string();

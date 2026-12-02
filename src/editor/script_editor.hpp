@@ -21,7 +21,7 @@ class ScriptEditor {
         TextEditor editor;
         bool dirty = false, needsCheck = true;
         double changedAt = 0;
-        float sourceHeight = 300;
+        float diagnosticsExtraHeight = 0;
         std::vector<LuauRuntime::Diagnostic> diagnostics;
     };
     struct Result {
@@ -111,7 +111,8 @@ class ScriptEditor {
         if (std::regex_search(
                 prefix,
                 match,
-                std::regex(R"((Game|Screen|Random|File|Time|DiscordRPC|Color|Debug)\s*[.:]\s*$)"))) {
+                std::regex(
+                    R"((Game|Screen|Random|File|Time|DiscordRPC|Color|Debug)\s*[.:]\s*$)"))) {
             type = match[1];
         } else if (std::regex_search(prefix, match, std::regex(R"((\w+)\s*\.\s*$)"))) {
             const std::string receiver = match[1];
@@ -416,12 +417,18 @@ class ScriptEditor {
                                                 : doc->diagnostics.empty()          ? "Compile OK"
                                                                            : "See diagnostics");
                             const float availableHeight = ImGui::GetContentRegionAvail().y;
-                            doc->sourceHeight = std::clamp(
-                                doc->sourceHeight, 60.f, std::max(60.f, availableHeight - 65));
-                            ImGui::BeginChild("Source area",
-                                              {0, doc->sourceHeight},
-                                              ImGuiChildFlags_ResizeY | ImGuiChildFlags_Borders);
-                            doc->sourceHeight = ImGui::GetWindowHeight();
+                            const float dividerHeight = 5.f;
+                            const float gap = ImGui::GetStyle().ItemSpacing.y;
+                            const float oneLine = ImGui::GetTextLineHeightWithSpacing() +
+                                                  2 * ImGui::GetStyle().WindowPadding.y + 2;
+                            const float maximumErrors =
+                                std::max(oneLine, availableHeight - 60.f - dividerHeight - gap * 2);
+                            const float errorsHeight = std::clamp(
+                                oneLine + doc->diagnosticsExtraHeight, oneLine, maximumErrors);
+                            const float sourceHeight = std::max(
+                                1.f, availableHeight - errorsHeight - dividerHeight - gap * 2);
+                            ImGui::BeginChild(
+                                "Source area", {0, sourceHeight}, ImGuiChildFlags_Borders);
                             if (editorCodeFont) {
                                 ImGui::PushFont(editorCodeFont, 17.0f);
                             }
@@ -430,7 +437,31 @@ class ScriptEditor {
                                 ImGui::PopFont();
                             }
                             ImGui::EndChild();
-                            if (ImGui::BeginChild("Diagnostics", {0, 0}, ImGuiChildFlags_Borders)) {
+                            ImGui::InvisibleButton(
+                                "Errors divider",
+                                {std::max(1.f, ImGui::GetContentRegionAvail().x), dividerHeight});
+                            if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+                            }
+                            if (ImGui::IsItemActive()) {
+                                doc->diagnosticsExtraHeight =
+                                    std::clamp(errorsHeight - ImGui::GetIO().MouseDelta.y,
+                                               oneLine,
+                                               maximumErrors) -
+                                    oneLine;
+                            }
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetTooltip(
+                                    "Drag to resize errors; double-click to collapse");
+                            }
+                            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+                                doc->diagnosticsExtraHeight = 0;
+                            }
+                            if (ImGui::BeginChild(
+                                    "Diagnostics", {0, errorsHeight}, ImGuiChildFlags_Borders)) {
+                                if (doc->diagnostics.empty()) {
+                                    ImGui::TextDisabled("No errors");
+                                }
                                 for (const auto& d : doc->diagnostics) {
                                     const std::string label = std::to_string(d.row) + ":" +
                                                               std::to_string(d.column) + " " +

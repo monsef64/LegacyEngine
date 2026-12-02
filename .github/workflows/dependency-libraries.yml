@@ -1,0 +1,91 @@
+name: Dependency libraries
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/dependency-libraries.yml
+      - cmake/ExportDependencySDK.cmake
+      - tools/package_dependencies.py
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64-gnu
+          - os: windows-latest
+            platform: windows-x86_64-ucrt
+            msystem: UCRT64
+            prefix: mingw-w64-ucrt-x86_64
+          - os: windows-latest
+            platform: windows-x86_64-msvcrt
+            msystem: MINGW64
+            prefix: mingw-w64-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: >-
+            git python
+            ${{ matrix.prefix }}-gcc
+            ${{ matrix.prefix }}-cmake
+            ${{ matrix.prefix }}-ninja
+      - name: Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev libasound2-dev libpulse-dev libudev-dev libdrm-dev libgbm-dev libegl1-mesa-dev libgl-dev
+      - name: Build and verify Linux SDK
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: bash tools/build_dependencies.sh
+      - name: Build and verify MinGW SDK
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: bash tools/build_dependencies.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependencies-${{ matrix.platform }}
+          path: |
+            dependency-packages/*.tar.gz
+            dependency-packages/*.sha256
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+          pattern: dependencies-*
+      - name: Publish verified immutable SDKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd packages
+          cat *.sha256 > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          gh release create dependencies-v1 --target "$GITHUB_SHA" --title "Precompiled dependency SDK v1" --notes "Release GCC/MinGW x86_64 dependency libraries and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt

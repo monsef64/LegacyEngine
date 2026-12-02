@@ -44,7 +44,10 @@ function scanExports(text) {
             if (match && !locals.has(match[1])) {
                 const name = match[1], rhs = original[line].slice(match[0].length).trim();
                 fields.delete(name);
-                let type;
+                let type, optional = false;
+                const assertion = /^nil\s*::\s*([A-Za-z_]\w*)\s*\?\s*;?\s*(?:--.*)?$/.exec(rhs);
+                if (assertion) { type = assertion[1]; optional = true; }
+                else
                 if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?\s*(?:;?\s*(?:--.*)?)?$/i.test(rhs)) type = 'number';
                 else if (/^(true|false)\s*(?:;?\s*(?:--.*)?)?$/.test(rhs)) type = 'boolean';
                 else if (/^nil\s*(?:;?\s*(?:--.*)?)?$/.test(rhs)) type = 'GameObject';
@@ -55,7 +58,7 @@ function scanExports(text) {
                     const component = /^[\w.]+\s*:\s*getComponent\s*\(\s*(\w+)\s*\)/.exec(rhs);
                     if (component) type = component[1];
                 }
-                if (type) fields.set(name, {type, name});
+                if (type) fields.set(name, {type, name, optional});
             }
         }
         for (const token of visible.matchAll(/[A-Za-z_]\w*|[{}()]/g)) {
