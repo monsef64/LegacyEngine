@@ -28,6 +28,13 @@ cmake --build build --parallel 2
 ./build/LegacyEngine
 ```
 
+To download ready-compiled external libraries automatically, add
+`-DPRECOMPILED_LIBS=True`. GitHub Actions builds and publishes the platform SDKs;
+CMake selects the matching package and verifies its SHA256. See
+[precompiled libraries](docs/precompiled-libraries.md) for publication status,
+supported toolchains, and optional offline overrides.
+
+
 A graphical session and OpenGL 3.3 driver are required. See the
 [build guide](docs/building.md) for dependencies and manual verification.
 

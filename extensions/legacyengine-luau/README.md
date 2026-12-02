@@ -83,3 +83,12 @@ refresh and status API. Engine namespaces use uppercase initial letters; standar
 Luau libraries such as `math` remain lowercase. Old engine `color`/`debug` aliases
 were removed. Discord transport/platform limits are in the engine's
 `docs/time-and-discord.md`; definitions cannot guarantee a running Discord client.
+
+## Empty typed globals
+
+Use `body = nil :: RigidBody?` or `clip = nil :: AnimationClip?` for initially empty
+Inspector slots with standard Luau assertions. Asset/Texture/AudioClip/AnimationClip/
+Prefab are exported path-string type aliases. The project scanner indexes simple
+single-line `nil :: Type?` forms as optional globals; the native Inspector additionally
+accepts a direct type-or-nil union. Locals remain private. Refresh generated project
+definitions after saving and reinstall the rebuilt VSIX to receive new type aliases.

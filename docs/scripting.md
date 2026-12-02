@@ -99,3 +99,37 @@ Engine services use uppercase initial names, including `Color` and `Debug` (the 
 lowercase engine aliases were removed). Standard Luau libraries such as `math` are
 unchanged. See [Time and Discord Rich Presence](time-and-discord.md) for all Time
 calendar/tick functions, constants and opt-in DiscordRPC setup.
+
+## Empty typed Inspector slots
+
+Standard Luau type assertions can declare an initially empty global slot:
+
+```lua
+body = nil :: RigidBody?
+target = nil :: GameObject?
+bigNoAnim = nil :: AnimationClip?
+sound = nil :: AudioClip?
+texture = nil :: Texture?
+prefabToSpawn = nil :: Prefab?
+otherAsset = nil :: Asset?
+```
+
+These are ordinary global assignments, not custom declarations. Click Override
+in Inspector to assign through the reference or asset picker/drop zone. Components
+use matching-owner hierarchy filtering; assets use their matching file filters.
+The slot remains nil without an override. Clearing an asset override also binds
+nil for these initially-nil slots; removing the override restores source behavior.
+Overrides still apply after top-level execution and before onStart.
+
+`AnimationClip`, `AudioClip`, `Texture`, `Prefab` and `Asset` are exported tooling
+type aliases for path strings, not asset object classes. Runtime APIs such as
+`playClip` and `spawn` consume the assigned path. Generic Asset accepts any valid
+project asset file; other asset slots filter their extensions. Nil guards are
+necessary before passing an optional path to an API that requires a string.
+
+The engine reads direct optional built-in type names, or a two-way union such as
+`nil :: (RigidBody | nil)`. It does not resolve custom aliases, module-qualified
+types, generic types, multi-type unions or non-nil asserted expressions for this
+empty-slot discovery. Locals stay private. `bigNoAnim :: AnimationClip?` alone is
+not a declaration: the `= nil` assignment is required. Existing untyped `target =
+nil` still exposes a GameObject slot. Example: `data/examples/luau/EmptyInspectorSlots.luau`.

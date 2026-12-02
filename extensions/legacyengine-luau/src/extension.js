@@ -5,7 +5,7 @@ const path = require('node:path');
 const {scanExports} = require('./exports');
 const CONFIG = 'luau-lsp.types.definitionFiles';
 const generated = '.legacyengine/luau';
-const components = new Set(['GameObject','Transform','RigidBody','Collider','MeshRenderer','ObjectName','LuauScript','Camera','AudioSource','AudioListener','DirectionalLight','PointLight','SpotLight','Skybox','CharacterController','NavMeshObstacle','NavMeshAgent','TPSCamera','FPSCamera','Raycast','Animation','Animator','ParticleSystem','Laser','LightShafts','Water','BoneAttachment','Vehicle','CloudSystem','River','Fog','CameraEffects','Recoil','Decal']);
+const components = new Set(['GameObject','Transform','RigidBody','Collider','MeshRenderer','ObjectName','LuauScript','Camera','AudioSource','AudioListener','DirectionalLight','PointLight','SpotLight','Skybox','CharacterController','NavMeshObstacle','NavMeshAgent','TPSCamera','FPSCamera','Raycast','Animation','Animator','ParticleSystem','Laser','LightShafts','Water','BoneAttachment','Vehicle','CloudSystem','River','Fog','CameraEffects','Recoil','Decal','Timer']);
 const aliases = {number:'number',float:'number',int:'number',integer:'number',bool:'boolean',boolean:'boolean',string:'string',Vector3:'Vector3',Asset:'string',AudioClip:'string',Texture:'string',Prefab:'string',AnimationClip:'string'};
 let output, timer, queue = Promise.resolve();
 const configured = new Set();
@@ -31,7 +31,8 @@ async function refresh(folder, context) {
         const bytes = await vscode.workspace.fs.readFile(uri);
         if (bytes.length > 65536) { output.appendLine('Skipped oversized script: ' + uri.fsPath); continue; }
         for (const field of scanExports(Buffer.from(bytes).toString('utf8'))) {
-            const type = aliases[field.type] || (components.has(field.type) ? field.type + '?' : undefined);
+            const alias = aliases[field.type];
+            const type = alias ? alias + (field.optional ? '?' : '') : (components.has(field.type) ? field.type + '?' : undefined);
             if (!type || reserved.has(field.name) || ['onStart','onUpdate','onFixedUpdate','onDestroy','onCollisionEnter','onCollisionStay','onCollisionExit','onTriggerEnter','onTriggerStay','onTriggerExit'].includes(field.name)) continue;
             if (!fields.has(field.name)) fields.set(field.name, new Set());
             fields.get(field.name).add(type);

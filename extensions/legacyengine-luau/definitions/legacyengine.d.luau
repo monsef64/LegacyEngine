@@ -1,9 +1,15 @@
 -- LegacyEngine definitions for JohnnyMorganz.luau-lsp (standard platform).
 -- Tooling declarations only. Never execute or require this file.
 -- Explicit typed subset; see README for coverage and runtime-validation limits.
-type Vector2 = { x: number, y: number }
-type Vector3 = { x: number, y: number, z: number }
-type Quaternion = { x: number, y: number, z: number, w: number }
+export type Vector2 = { x: number, y: number }
+export type Vector3 = { x: number, y: number, z: number }
+export type Quaternion = { x: number, y: number, z: number, w: number }
+-- Asset handles are project-relative path strings at runtime.
+export type Asset = string
+export type Texture = string
+export type AudioClip = string
+export type AnimationClip = string
+export type Prefab = string
 type Resolution = { width: number, height: number, refreshRate: number }
 declare extern type EventToken with
 end

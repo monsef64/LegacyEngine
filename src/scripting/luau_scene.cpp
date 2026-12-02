@@ -4409,8 +4409,9 @@ void LuauScene::setExports(const std::vector<LegacyExportField>& fields) {
             lua_pushnumber(state_, field.number);
         } else if (field.type == "boolean") {
             lua_pushboolean(state_, field.boolean);
-        } else if (field.type == "Texture" &&
-                   !(materialTexturePath(field.text) || skyboxHDRPath(field.text))) {
+        } else if (exportAssetType(field.type) &&
+                   ((!exportAssetValueValid(field.type, field.text)) ||
+                    (field.initiallyNil && field.text.empty()))) {
             lua_pushnil(state_);
         } else if (field.type == "string" || exportAssetType(field.type)) {
             lua_pushlstring(state_, field.text.data(), field.text.size());

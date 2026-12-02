@@ -270,9 +270,77 @@ end
     const bool prefabFieldOkay = prefabFields.size() == 1 && prefabFields.count("prefabToSpawn");
     std::cout << "Tags scripting/registry/disk and prefab-field spawn="
               << (tagOkay && tagRestored && prefabFieldOkay) << std::endl;
+    const std::string optionalSource = R"lua(
+body = nil :: RigidBody?
+target = nil :: (GameObject | nil)
+clip = nil :: AnimationClip?
+sound = nil :: AudioClip?
+texture = nil :: Texture?
+prefab = nil :: Prefab?
+asset = nil :: Asset?
+timer = nil :: Timer?
+local private = nil :: RigidBody?
+unknown = nil :: UnknownType?
+notOptional = nil :: RigidBody
+scalar = nil :: string?
+assert(body == nil and clip == nil and sound == nil and texture == nil and prefab == nil)
+function nested() nestedValue = nil :: AudioClip? end
+function onStart()
+    if body then
+        assert(target ~= nil)
+        assert(clip == "Walk.leanim" and sound == "Sound.wav" and texture == "Image.png")
+        assert(prefab == "Thing.prefab" and asset == "Notes.txt" and timer == nil)
+        print("OPTIONAL_ASSIGNED_OK")
+    else
+        assert(target == nil and clip == nil and sound == nil and texture == nil and prefab == nil and asset == nil)
+        print("OPTIONAL_EMPTY_OK")
+    end
+end
+)lua";
+    std::ofstream(assets.root / "Optional.luau") << optionalSource;
+    const auto optionalFields = LuauRuntime::inspectFields(optionalSource);
+    const bool discoveredOptional =
+        optionalFields.size() == 8 &&
+        std::get<ScriptReference>(optionalFields.at("body")).type == "RigidBody" &&
+        std::holds_alternative<std::string>(optionalFields.at("clip"));
+    World optionalWorld;
+    auto optionalOwner = optionalWorld.create(), optionalTarget = optionalWorld.create();
+    optionalWorld.add(optionalOwner, Transform{});
+    optionalWorld.add(optionalTarget, Transform{});
+    optionalWorld.add(optionalTarget, RigidBody{});
+    optionalWorld.add(optionalOwner, LuauScript{"Optional.luau", true});
+    bool emptyOptional = false, assignedOptional = false;
+    LuauRuntime optionalRuntime;
+    optionalRuntime.setLogger([&](const std::string& text) {
+        std::cout << text << std::endl;
+        emptyOptional |= text.find("OPTIONAL_EMPTY_OK") != std::string::npos;
+        assignedOptional |= text.find("OPTIONAL_ASSIGNED_OK") != std::string::npos;
+    });
+    optionalRuntime.start(optionalWorld, assets);
+    optionalRuntime.stop();
+    auto& optionalScript = optionalWorld.get<LuauScript>(optionalOwner);
+    optionalScript.fields = optionalFields; // Explicit empty overrides also remain nil.
+    optionalRuntime.start(optionalWorld, assets);
+    optionalRuntime.stop();
+    optionalScript.fields["body"] = ScriptReference{"RigidBody", optionalTarget};
+    optionalScript.fields["target"] = ScriptReference{"GameObject", optionalTarget};
+    optionalScript.fields["clip"] = std::string("Walk.leanim");
+    optionalScript.fields["sound"] = std::string("Sound.wav");
+    optionalScript.fields["texture"] = std::string("Image.png");
+    optionalScript.fields["prefab"] = std::string("Thing.prefab");
+    optionalScript.fields["asset"] = std::string("Notes.txt");
+    if (!ProjectIO::save(projectPath.string(), optionalWorld, "", {}, {}, error) ||
+        !ProjectIO::load(projectPath.string(), diskWorld, diskSource, diskCamera, {}, error)) {
+        return 1;
+    }
+    optionalRuntime.start(diskWorld, assets);
+    optionalRuntime.stop();
+    std::cout << "Optional typed fields/discovery/nil/overrides/disk="
+              << (discoveredOptional && emptyOptional && assignedOptional) << std::endl;
     SDL_Quit();
     return restored && prefabOkay && bridgeOkay && staleOkay && timerOkay && timerRestored &&
-                   tagOkay && tagRestored && prefabFieldOkay
+                   tagOkay && tagRestored && prefabFieldOkay && discoveredOptional &&
+                   emptyOptional && assignedOptional
                ? 0
                : 1;
 }

@@ -1205,3 +1205,11 @@ Engine namespace names start uppercase. Use `Color.red` and `Debug.log(...)`;
 component `.color` properties and standard `math`/`string` libraries are unchanged.
 The [Time and Discord reference](time-and-discord.md) documents all seventeen Time
 functions, calendar constants and the project-enabled DiscordRPC service.
+
+## Optional asset/component slots
+
+`bigNoAnim = nil :: AnimationClip?` and `body = nil :: RigidBody?` expose empty
+Inspector slots using standard Luau syntax. Supported asset aliases are Asset,
+Texture, AudioClip, AnimationClip and Prefab; assigned asset values are paths.
+See [empty typed slots](scripting.md#empty-typed-inspector-slots) for nil behavior,
+matching filters and inference limits.
