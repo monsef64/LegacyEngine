@@ -146,3 +146,10 @@ The sandbox's outbound network restriction prevented a local direct release-asse
 download (TLS EOF following GitHub's asset redirect). The dedicated Dependency
 download verification workflow checks the exact one-flag command from unrestricted
 GitHub runners instead. This network restriction is not a fallback to source builds.
+
+The exact one-flag download/configure command subsequently passed on Linux,
+MSYS2 UCRT64 and MSYS2 MINGW64 in
+https://github.com/monsef64/LegacyEngine/actions/runs/46983057458 . No local SDK
+path or custom download URL was supplied. This confirms public asset retrieval,
+pinned checksum verification, extraction and imported-target configuration on all
+three platforms, in addition to the producer's relocated editor/player links.
