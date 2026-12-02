@@ -13,6 +13,7 @@ parser.add_argument('--luau', type=pathlib.Path, required=True)
 parser.add_argument('--output', type=pathlib.Path, required=True)
 args = parser.parse_args()
 build = args.build.resolve()
+cmake_build = (build / 'sdk-build-root.txt').read_text().strip()
 out = args.output.resolve()
 out.mkdir(parents=True, exist_ok=True)
 stage = out / ('dependencies-' + args.platform)
@@ -25,7 +26,7 @@ allowed = {'.h', '.hpp', '.hh', '.hxx', '.inl', '.inc', '.a', '.lib', '.dll', '.
 for source in (build / '_deps').rglob('*'):
     if not source.is_file():
         continue
-    if source.suffix.lower() not in allowed and not source.name.lower().startswith(('license', 'copying', 'copyright')):
+    if source.name != 'imgui_impl_opengl3.cpp' and source.suffix.lower() not in allowed and not source.name.lower().startswith(('license', 'copying', 'copyright')):
         continue
     destination = stage / '_deps' / source.relative_to(build / '_deps')
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -38,9 +39,9 @@ for pattern in ('*legacy_imgui_core*.a', '*legacy_imgui_core*.lib'):
         shutil.copy2(source, destination)
 export = (build / 'sdk-targets.cmake').read_text()
 # Export files use forward slashes on both platforms.
-export = export.replace(build.as_posix(), '${CMAKE_CURRENT_LIST_DIR}')
+export = export.replace(cmake_build, '${CMAKE_CURRENT_LIST_DIR}')
 # Protect against accidentally shipping absolute build-machine paths.
-if str(build) in export:
+if cmake_build in export:
     raise SystemExit('Unrelocated build path in exported target file')
 (stage / 'sdk-targets.cmake').write_text(export)
 # Relocate SDL's own exports/configuration, retained instead of re-exporting its
@@ -50,7 +51,7 @@ for fragment in (stage / '_deps').rglob('*.cmake'):
     # Each fragment can be nested: derive a relative SDK-root expression.
     relative = pathlib.PurePosixPath(*(['..'] * len(fragment.parent.relative_to(stage).parts)))
     replacement = '${CMAKE_CURRENT_LIST_DIR}/' + str(relative)
-    fragment.write_text(text.replace(build.as_posix(), replacement))
+    fragment.write_text(text.replace(cmake_build, replacement))
 
 shutil.copy2(build / 'LegacyDependenciesVersion.cmake', stage)
 shutil.copytree(args.luau, stage / 'luau')

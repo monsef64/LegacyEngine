@@ -1,3 +1,4 @@
+file(WRITE "${CMAKE_BINARY_DIR}/sdk-build-root.txt" "${CMAKE_BINARY_DIR}")
 # Producer-only: export the fetched binary target graph, never engine targets.
 function(legacy_collect_sdk_targets directory)
   get_property(_targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
