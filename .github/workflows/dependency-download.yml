@@ -1,0 +1,51 @@
+name: Dependency download verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - cmake/dependency-packages.json
+      - cmake/PrecompiledLibraries.cmake
+      - .github/workflows/dependency-download.yml
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: windows-latest
+            msystem: UCRT64
+            prefix: mingw-w64-ucrt-x86_64
+          - os: windows-latest
+            msystem: MINGW64
+            prefix: mingw-w64-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: >-
+            git python
+            ${{ matrix.prefix }}-gcc
+            ${{ matrix.prefix }}-cmake
+            ${{ matrix.prefix }}-ninja
+      - name: One-flag download and configure (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True
+      - name: One-flag download and configure (MinGW)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True

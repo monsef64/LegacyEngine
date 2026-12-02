@@ -1,1 +1,11 @@
-{}
+{
+  "linux-x86_64-gnu": {
+    "sha256": "47d094689d9432c1a64b198c54f3b0b276a31de927fce5881ec50d0030487ff0"
+  },
+  "windows-x86_64-msvcrt": {
+    "sha256": "0d4dee6195625b0ff133e0178a8f5c1d604b930e2adb73c9bbf95030986a58d3"
+  },
+  "windows-x86_64-ucrt": {
+    "sha256": "aba942e809ced2c8a3480e81ac2e4f90e5a0e7e4a5150eee9492888e48020e47"
+  }
+}

@@ -17,11 +17,11 @@ HTTPS release asset. Missing/incomplete publications fail clearly; they never
 fall back to cloning/building dependencies. Use a new build directory when
 switching source/binary modes, or remove the old CMake cache.
 
-**Publication status:** the first GitHub Actions build was started at
-https://github.com/monsef64/LegacyEngine/actions/runs/46976939602 . The one-flag
-download becomes available only after all producer jobs and relocated editor/player
-link checks succeed and the publish job uploads the release. Do not interpret a
-queued producer as published/verified binaries.
+**Published:** [dependency SDK v1](https://github.com/monsef64/LegacyEngine/releases/tag/dependencies-v1).
+All three producer jobs and relocated editor/player link checks passed in
+[GitHub Actions](https://github.com/monsef64/LegacyEngine/actions/runs/46980443683).
+Downloads are about 14 MB per platform. Release archive SHA256 digests are pinned
+in `cmake/dependency-packages.json`.
 
 Source mode remains the default. Only fetched libraries are precompiled; engine
 code and bundled small sources (GLAD, miniaudio, simdjson, text editor, Monocypher)
@@ -128,15 +128,21 @@ Custom SDKs may omit Luau to use the existing separate pinned Luau downloader.
 
 ## Manual verification
 
-No automated tests or test targets are added. Configuration should reject a
-missing SDK, invalid hash, incompatible metadata, missing target or non-imported
+No automated tests or test targets are added. Configuration rejects an
+unavailable release, invalid hash, incompatible metadata, missing target or non-imported
 target before dependency source configuration. A matching SDK still requires a
 real editor/player link and desktop launch on each supported platform; metadata
-validation is not an ABI compatibility proof. No full SDK link/desktop run has
-yet been verified for this mode.
+validation is not an ABI compatibility proof. All three full SDKs passed
+editor/player link verification on GitHub Actions.
+Desktop launches remain unverified.
 
 Configuration-only manual checks completed in this checkout: no-SDK error and
 missing-target error were confirmed; a deliberately synthetic SDK containing
 imported interface placeholders configured/generated the full engine graph without
 fetching dependencies. That placeholder probe was not built or linked and is not
 a usable binary SDK. The original source-mode dependency versions are unchanged.
+
+The sandbox's outbound network restriction prevented a local direct release-asset
+download (TLS EOF following GitHub's asset redirect). The dedicated Dependency
+download verification workflow checks the exact one-flag command from unrestricted
+GitHub runners instead. This network restriction is not a fallback to source builds.
