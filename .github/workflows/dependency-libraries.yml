@@ -8,6 +8,8 @@ on:
       - .github/workflows/dependency-libraries.yml
       - cmake/ExportDependencySDK.cmake
       - tools/package_dependencies.py
+      - tools/build_dependencies.sh
+      - tools/run_dependency_build.sh
 
 permissions:
   contents: read
