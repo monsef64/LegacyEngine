@@ -76,13 +76,7 @@ void seal(const std::filesystem::path& path,
     std::vector<unsigned char> compressed;
     const std::vector<unsigned char>* payload = &plain;
     if (label.compare(0, 6, "chunk/") == 0) {
-        compressed.resize(ZSTD_compressBound(plain.size()));
-        const auto size =
-            ZSTD_compress(compressed.data(), compressed.size(), plain.data(), plain.size(), 3);
-        if (ZSTD_isError(size)) {
-            throw std::runtime_error("Export Zstandard compression failed");
-        }
-        compressed.resize(size);
+        compressed = compressAssetZstd(plain.data(), plain.size());
         payload = &compressed;
     }
     std::vector<unsigned char> encrypted(40 + payload->size());

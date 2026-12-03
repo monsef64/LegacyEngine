@@ -14,6 +14,9 @@ Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard 
 // model for each embedded material, image, animation and mesh request.
 std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path);
 void invalidateModelContainer();
+// Level 22 with bounded match tables/window and no worker multiplication.
+std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size);
+void writeAssetDocument(std::ostream& out, const Json& document);
 inline Json readJsonFile(const std::filesystem::path& path, std::size_t limit) {
     if (embeddedAsset(path.generic_string())) {
         const auto root = readModelContainer(assetContainerPath(path));
@@ -102,7 +105,14 @@ inline void writeJsonFile(const std::filesystem::path& path, const Json& documen
     temp += ".tmp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     try {
         std::ofstream out(temp, std::ios::binary);
-        out << document.dump() << '\n';
+        const auto extension = path.extension().string();
+        if (extension == ".mesh" || extension == ".lemesh" || extension == ".leanim" ||
+            extension == ".terrain" || extension == ".mat" || extension == ".prefab" ||
+            extension == ".controller") {
+            writeAssetDocument(out, document);
+        } else {
+            out << document.dump() << '\n';
+        }
         out.close();
         if (!out) {
             throw std::runtime_error("Cannot write JSON file");

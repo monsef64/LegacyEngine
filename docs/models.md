@@ -115,3 +115,29 @@ selection bounds reuse asynchronously loaded renderer bounds instead of decoding
 the selected mesh again. These changes do
 not eliminate disk, decompression, JSON DOM conversion or GPU-upload costs, and
 no loading speedup has been benchmarked.
+
+## Zstandard asset storage
+
+Newly imported/resaved `.mesh`, `.lemesh`, `.leanim`, `.terrain`, `.mat`, `.prefab`
+and `.controller` documents use the existing `LEMZ0002` CBOR/Zstandard envelope.
+The shared writer applies this to embedded-model edits as well, preserving compressed
+storage on save. Old JSON and zlib-compressed engine assets remain readable; no
+bulk migration or source-file changes occur. Reimport/resave to convert old assets.
+
+Compression uses Zstd level 22 with an 8 MiB window, bounded hash/chain tables,
+a single compression worker and frame checksums. These limits intentionally differ
+from unrestricted ultra-level defaults to avoid excessive compression workspace.
+Compression may take longer and cannot guarantee the mathematically smallest file.
+Decompressed-size limits remain enforced by each asset reader.
+
+Exported game chunks use the same high-effort Zstd settings, covering all packaged
+file types. PNG retains its required DEFLATE encoding; WAV/OGG/MP3/FLAC, image files,
+OBJ/glTF/GLB and scripts are not replaced with incompatible Zstd-wrapped source files.
+Their bytes are covered by Zstd when packaged for game export. Config/project JSON
+remains editable, rather than being indiscriminately converted to binary.
+
+Disk compression does not reduce the size of decoded PCM, live mesh buffers or
+animation data. JSON parsing now releases its input/tape workspace after each parse,
+instead of retaining the largest allocation on every worker. This addresses retained
+CPU RAM independently of compression. Runtime RAM still depends on loaded assets,
+GPU-driver allocations and scene complexity; no fixed RSS reduction is promised.

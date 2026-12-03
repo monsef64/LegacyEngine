@@ -42,8 +42,9 @@ Json parseJson(const std::string& text, std::size_t limit) {
         throw std::runtime_error("JSON exceeds configured size limit");
     }
     try {
-        // Grow on demand: file readers supply their own limit (meshes allow 256 MiB).
-        thread_local simdjson::dom::parser parser;
+        // Do not pin the largest imported document's padded input/tape in every
+        // worker thread for its lifetime. The returned DOM owns its values.
+        simdjson::dom::parser parser;
         auto document = parser.parse(text);
         return convert(document.value(), 0);
     } catch (const simdjson::simdjson_error& e) {
@@ -55,6 +56,44 @@ Json parseJson(const std::string& text, std::size_t limit) {
 // Zstandard). Limits are applied before allocation and checked again after inflation.
 #include <zlib.h>
 #include <zstd.h>
+std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size) {
+    std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context(ZSTD_createCCtx(), ZSTD_freeCCtx);
+    if (!context) {
+        throw std::runtime_error("Cannot allocate Zstandard compression context");
+    }
+    auto parameter = [&](ZSTD_cParameter key, int value) {
+        if (ZSTD_isError(ZSTD_CCtx_setParameter(context.get(), key, value))) {
+            throw std::runtime_error("Cannot configure Zstandard compression");
+        }
+    };
+    parameter(ZSTD_c_compressionLevel, 22);
+    // Maximum effort without the hundreds of MiB required by unrestricted
+    // ultra-level tables. This is a disk-size policy, not runtime memory compression.
+    parameter(ZSTD_c_windowLog, 23);
+    parameter(ZSTD_c_chainLog, 20);
+    parameter(ZSTD_c_hashLog, 20);
+    parameter(ZSTD_c_nbWorkers, 0);
+    parameter(ZSTD_c_checksumFlag, 1);
+    std::vector<unsigned char> packed(ZSTD_compressBound(size));
+    const auto count = ZSTD_compress2(context.get(), packed.data(), packed.size(), data, size);
+    if (ZSTD_isError(count)) {
+        throw std::runtime_error("Zstandard asset compression failed");
+    }
+    packed.resize(count);
+    return packed;
+}
+void writeAssetDocument(std::ostream& out, const Json& document) {
+    const auto plain = Json::to_cbor(document);
+    if (plain.empty() || plain.size() > 256 * 1024 * 1024) {
+        throw std::runtime_error("Expanded asset exceeds 256 MiB limit");
+    }
+    const auto packed = compressAssetZstd(plain.data(), plain.size());
+    out.write("LEMZ0002", 8); // Existing CBOR/Zstd envelope; old readers already support it.
+    for (unsigned i = 0; i < 8; ++i) {
+        out.put(char((std::uint64_t(plain.size()) >> (8 * i)) & 255));
+    }
+    out.write(reinterpret_cast<const char*>(packed.data()), std::streamsize(packed.size()));
+}
 Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard) {
     unsigned char size[8]{};
     stream.read(reinterpret_cast<char*>(size), 8);
