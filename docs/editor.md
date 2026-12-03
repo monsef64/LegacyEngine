@@ -866,3 +866,23 @@ Old saved file-picker settings are ignored while retaining their format slot.
 Animator transitions use direct straight arrows with arrowheads at their target.
 Opposite directions have offset lanes; self-transitions use a small loop. Arrows
 remain clickable to edit conditions/fades; Entry and Any State are preserved.
+
+### Memory usage
+
+Debug > Profiler > Memory breakdown shows sampled estimates for scene component
+pools, undo/redo pools and signatures, decoded audio PCM/voices, collider vertices,
+model JSON DOMs, mesh GPU buffers, material textures and shadow atlas storage.
+CPU/GPU categories are separate: these are partial allocation estimates, not a
+complete decomposition of resident process RAM. Nested component payloads, shared
+terrain, animation/script runtimes, audio device buffers, physics bodies, render
+targets, previews, fonts, driver caches and allocator overhead are not fully
+attributed. DOM sizes are approximate; counts include renderer-resident caches.
+Memory traversal occurs at most once a second while the expanded panel is visible.
+
+Physics now retains 1 MiB of scratch rather than 32 MiB, with safe temporary heap
+fallback for complex steps. This reduces reserved scratch by 31 MiB; it does not
+promise a 31 MiB RSS drop because untouched pages/allocators/driver residency vary.
+Undo/redo retain at most 64 entries and prune older entries above 32 MiB of tracked
+pool/signature storage per stack. The latest entry is always kept, even if oversized.
+The baseline and untracked component-owned payloads are additional; this is not a
+hard total-process memory cap. Large scenes may therefore have fewer undo steps.

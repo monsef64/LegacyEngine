@@ -72,6 +72,12 @@ class AudioSystem {
     }
 
   public:
+    std::size_t memoryBytes() const {
+        std::size_t bytes = voices.capacity() * sizeof(Voice);
+        for (const auto& clip : cache) bytes += clip.second.capacity() * sizeof(float);
+        return bytes;
+    }
+    std::size_t cachedClipCount() const { return cache.size(); }
     void publishPreloaded(std::map<std::string,std::vector<float>> clips,const std::filesystem::path& assetRoot){
         cache=std::move(clips);root=assetRoot;cachedBytes=0;for(const auto& clip:cache)cachedBytes+=clip.second.size()*sizeof(float);
     }

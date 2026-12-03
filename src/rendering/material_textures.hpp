@@ -30,6 +30,9 @@ class MaterialTextureCache {
     std::uint64_t frame_ = 0, generation_ = 0;
 
   public:
+    std::size_t gpuBytes() const {
+        return bytes_;
+    }
     ~MaterialTextureCache() {
         clear();
     }

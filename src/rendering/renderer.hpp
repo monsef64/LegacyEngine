@@ -32,6 +32,54 @@
 
 class Renderer {
   public:
+    struct MemoryUsage {
+        std::size_t meshGpu = 0, textureGpu = 0, shadowGpu = 0, colliderCpu = 0, modelJsonCpu = 0;
+        std::size_t meshCount = 0, modelDocumentCount = 0;
+    };
+    MemoryUsage memoryUsage() const {
+        MemoryUsage usage;
+        for (const auto& mesh : meshes_) {
+            if (mesh.vertexBuffer) {
+                usage.meshGpu += std::size_t(mesh.vertexCount) * sizeof(Vertex);
+                ++usage.meshCount;
+            }
+        }
+        usage.textureGpu = materialTextures_.gpuBytes();
+        // Depth24 commonly occupies four bytes per texel on the driver.
+        if (shadowTexture_) {
+            usage.shadowGpu = std::size_t(shadowAtlasResolution_) * shadowAtlasResolution_ *
+                              Lighting::maxShadowLayers * 4;
+        }
+        for (const auto& item : colliderTriangles_) {
+            usage.colliderCpu += item.second.capacity() * sizeof(Vec3);
+        }
+        // DOM estimate including vector capacity, string storage and typical
+        // std::map node links. No temporary serialization of large mesh arrays.
+        auto jsonBytes = [](const auto& self, const Json& value) -> std::size_t {
+            std::size_t bytes = sizeof(Json);
+            if (value.is_string()) {
+                return bytes + value.get_ref<const std::string&>().capacity();
+            }
+            if (value.is_array()) {
+                const auto& array = value.get_ref<const Json::array_t&>();
+                bytes += array.capacity() * sizeof(Json);
+                for (const auto& child : array) {
+                    bytes += self(self, child) - sizeof(Json);
+                }
+            } else if (value.is_object()) {
+                for (auto it = value.begin(); it != value.end(); ++it) {
+                    bytes += sizeof(std::string) + it.key().capacity() + 4 * sizeof(void*) +
+                             self(self, it.value());
+                }
+            }
+            return bytes;
+        };
+        for (const auto& item : modelDocuments_) {
+            usage.modelJsonCpu += jsonBytes(jsonBytes, item.second);
+        }
+        usage.modelDocumentCount = modelDocuments_.size();
+        return usage;
+    }
     std::string materialError, modelError;
     bool backfaceCulling =
         true; // Ordinary mesh/terrain faces; special two-sided passes retain their own policy.

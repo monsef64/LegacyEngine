@@ -1829,7 +1829,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             ImGui::EndPopup();
         }
-        drawProfiler(profiler, showProfiler);
+        drawProfiler(profiler, showProfiler, world, renderer, audio, history);
         // Let text widgets own editing shortcuts while typing. Global routing
         // otherwise makes shortcuts independent of which editor panel has focus.
         if (editAllowed && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive()) {

@@ -1,9 +1,17 @@
 #pragma once
+#include "audio/audio_system.hpp"
 #include "core/profiler.hpp"
+#include "editor/editor_history.hpp"
 #include "platform/process_usage.hpp"
+#include "rendering/renderer.hpp"
 #include <glad/gl.h>
 #include <imgui.h>
-inline void drawProfiler(FrameProfiler& profiler, bool& visible) {
+inline void drawProfiler(FrameProfiler& profiler,
+                         bool& visible,
+                         const World& world,
+                         const Renderer& renderer,
+                         const AudioSystem& audio,
+                         const EditorHistory& history) {
     if (!visible) {
         return;
     }
@@ -41,6 +49,39 @@ inline void drawProfiler(FrameProfiler& profiler, bool& visible) {
                         double(vramTotal) / 1024);
         } else {
             ImGui::TextDisabled("GPU memory usage: driver does not expose GL_NVX_gpu_memory_info");
+        }
+        if (ImGui::CollapsingHeader("Memory breakdown", ImGuiTreeNodeFlags_DefaultOpen)) {
+            static Renderer::MemoryUsage memory;
+            static std::size_t sceneBytes = 0, undoBytes = 0, audioBytes = 0, clips = 0;
+            static auto sampled = std::chrono::steady_clock::time_point{};
+            const auto now = std::chrono::steady_clock::now();
+            if (!profiler.paused && now - sampled >= std::chrono::seconds(1)) {
+                sampled = now;
+                memory = renderer.memoryUsage();
+                sceneBytes = world.storageBytes();
+                undoBytes = history.storageBytes();
+                audioBytes = audio.memoryBytes();
+                clips = audio.cachedClipCount();
+            }
+            constexpr double mib = 1024.0 * 1024.0;
+            ImGui::Text("Scene component pools: %.2f MiB", sceneBytes / mib);
+            ImGui::Text("Undo/redo pools + signatures: %.2f MiB", undoBytes / mib);
+            ImGui::Text(
+                "Audio decoded PCM + voices: %.2f MiB (%zu clips)", audioBytes / mib, clips);
+            ImGui::Text("Collider visualization vertices (CPU): %.2f MiB",
+                        memory.colliderCpu / mib);
+            ImGui::Text("Physics scratch reserve: 1 MiB + temporary overflow");
+            ImGui::Separator();
+            ImGui::Text("Mesh vertex buffers (GPU): %.2f MiB (%zu meshes)",
+                        memory.meshGpu / mib,
+                        memory.meshCount);
+            ImGui::Text("Material textures (GPU estimate): %.2f MiB", memory.textureGpu / mib);
+            ImGui::Text("Shadow atlas (GPU estimate): %.2f MiB", memory.shadowGpu / mib);
+            ImGui::Text("Model JSON DOM (CPU estimate): %.2f MiB (%zu documents)",
+                        memory.modelJsonCpu / mib,
+                        memory.modelDocumentCount);
+            ImGui::TextWrapped(
+                "Partial accounting, not a sum of process RAM. Pool estimates exclude component-owned strings/vectors, shared terrain, animation data, scripts, audio device buffers and physics bodies. GPU resources may also use driver/system RAM. Render targets, previews, fonts, allocator overhead and driver caches are not attributed here.");
         }
         const auto frame = profiler.stats();
         ImGui::SameLine();

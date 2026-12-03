@@ -16,6 +16,7 @@
 #include "navigation/navigation.hpp"
 #include "particles/particle_update.hpp"
 #include "physics/physics.hpp"
+#include "physics/vehicle_visuals.hpp"
 #include "platform/application_lifecycle.hpp"
 #include "platform/player_debug_console.hpp"
 #include "prefabs/prefab.hpp"
@@ -303,6 +304,9 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             updateHierarchy(world);
         });
         dispatchScriptContacts(scripting, physics);
+        updateHierarchy(world);
+        Vehicles::updateWheelMeshes(world, dt);
+        updateHierarchy(world);
         float mouseX = 0, mouseY = 0;
         SDL_GetMouseState(&mouseX, &mouseY);
         const float u = input.mouseLocked ? .5f : mouseX / std::max(1, logicalW);
@@ -322,8 +326,10 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         BoneAttachments::update(world, assets);
         updateHierarchy(world);
         updateCameras(world, dt);
+        updateHierarchy(world);
         audio.update(world, assets, true);
         world.each<AudioSource>([](Entity, AudioSource& source) { source.pendingEvents.clear(); });
+        physics.update(world, 0); // Match editor collider synchronization after parent/camera motion.
         Lasers::update(world, physics);
         Particles::update(world,
                           dt,
@@ -389,6 +395,10 @@ int main(int, char**) {
         GameExport::mount(executablePath(), package);
         std::filesystem::current_path(package.root / "Engine");
         engineDataRoot = package.root / "Engine" / "data";
+#ifdef __linux__
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");
+        SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR, "1");
+#endif
         if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
             throw std::runtime_error(SDL_GetError());
         }
@@ -403,6 +413,7 @@ int main(int, char**) {
                                   720,
                                   SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
                                       SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        if (window) SDL_SetWindowBordered(window, true);
         if (!window || (context = SDL_GL_CreateContext(window)) == nullptr) {
             throw std::runtime_error(SDL_GetError());
         }
