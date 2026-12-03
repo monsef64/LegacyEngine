@@ -8,6 +8,7 @@
 #include "particles/particle_io.hpp"
 #include <deque>
 #include <functional>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -114,7 +115,10 @@ inline std::string sceneSignature(World& world) {
                     field);
             }
         });
-        component(e, ObjectTag{}, [&](const ObjectTag& t) { scalar(t.value.size()); result += t.value; });
+        component(e, ObjectTag{}, [&](const ObjectTag& t) {
+            scalar(t.value.size());
+            result += t.value;
+        });
         component(e, ObjectActivity{}, [&](const ObjectActivity& a) { scalar(a.enabled); });
         component(e, Timer{}, [&](const Timer& t) {
             scalar(t.duration);
@@ -360,6 +364,24 @@ class EditorHistory {
             commit(world, selection);
         }
     }
+    std::size_t storageBytes() const {
+        std::size_t bytes = 0;
+        std::set<const World*> seen;
+        auto count = [&](const auto& entry) {
+            bytes += entry.signature.capacity() + entry.selected.capacity() * sizeof(Entity);
+            if (entry.scene && seen.insert(entry.scene.get()).second) {
+                bytes += entry.scene->storageBytes();
+            }
+        };
+        count(baseline_);
+        for (const auto& entry : undo_) {
+            count(entry);
+        }
+        for (const auto& entry : redo_) {
+            count(entry);
+        }
+        return bytes;
+    }
     bool canUndo() const {
         return !undo_.empty();
     }
@@ -460,6 +482,22 @@ class EditorHistory {
             stack.pop_front();
         }
         stack.push_back(std::move(entry));
+        // Keep the newest undo even for a huge scene. Bound retained pool and
+        // signature storage instead of always keeping 64 full scene snapshots.
+        auto bytes = [&] {
+            std::size_t total = 0;
+            std::set<const World*> seen;
+            for (const auto& item : stack) {
+                total += item.signature.capacity() + item.selected.capacity() * sizeof(Entity);
+                if (item.scene && seen.insert(item.scene.get()).second) {
+                    total += item.scene->storageBytes();
+                }
+            }
+            return total;
+        };
+        while (stack.size() > 1 && bytes() > 32 * 1024 * 1024) {
+            stack.pop_front();
+        }
     }
     bool restore(World& world, Entity& selection, std::deque<Entry>& from, std::deque<Entry>& to) {
         if (from.empty()) {

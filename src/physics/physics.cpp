@@ -281,7 +281,9 @@ struct Physics::Impl {
             }
         }
     } contacts;
-    JPH::TempAllocatorImpl allocator{32 * 1024 * 1024};
+    // Small persistent scratch arena; complex scenes fall back safely to heap
+    // allocations rather than reserving 32 MiB for every editor/player instance.
+    JPH::TempAllocatorImplWithMallocFallback allocator{1024 * 1024};
     // Jolt blocks until these jobs complete before ECS synchronization/event
     // publication. Contacts serialize callbacks; workers never access the ECS.
     JPH::JobSystemThreadPool jobs{2048, 8, int(backgroundWorkerCount())};

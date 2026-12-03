@@ -57,6 +57,17 @@ inline bool operator!=(Entity a, Entity b) {
 
 class World {
   public:
+    // Allocated pool storage only; excludes heap payloads owned by components.
+    std::size_t storageBytes() const {
+        std::size_t bytes = sizeof(*this) + generations_.capacity() * sizeof(std::uint32_t) +
+                            freeSlots_.capacity() * sizeof(std::uint32_t);
+        for (const auto& pool : pools_) {
+            if (pool) {
+                bytes += pool->storageBytes();
+            }
+        }
+        return bytes;
+    }
     World() = default;
     World(const World&) = delete;
     World& operator=(const World&) = delete;
@@ -270,6 +281,7 @@ class World {
     // component of an entity without searching (this is called a sparse set).
     struct PoolBase {
         virtual ~PoolBase() = default;
+        virtual std::size_t storageBytes() const = 0;
         virtual void remove(std::uint32_t entityIndex) = 0;
         virtual std::unique_ptr<PoolBase> clone() const = 0;
         virtual void copyTo(std::uint32_t source,
@@ -284,6 +296,10 @@ class World {
         std::vector<std::uint32_t> owners; // entity index of each component
         std::vector<T> components;         // same order as `owners`
 
+        std::size_t storageBytes() const override {
+            return sizeof(*this) + slots.capacity() * sizeof(std::uint32_t) +
+                   owners.capacity() * sizeof(std::uint32_t) + components.capacity() * sizeof(T);
+        }
         std::unique_ptr<PoolBase> clone() const override {
             return std::make_unique<Pool<T>>(*this);
         }
