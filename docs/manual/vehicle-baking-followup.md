@@ -27,13 +27,9 @@ No automated tests are added or run for this change.
   Cancel preserves it and the separate permanent-delete confirmation removes only
   the named folder/contents. Normal successful Trash deletion must retain Undo.
   Switch projects with a warning open; deletion must be disabled for the new root.
-- Reimport the failing main GoldSrc IDST v10 MDL with all texture/sequence-group
-  companions beside it. Check single-frame poses, zero-FPS sequences, animations,
-  multi-blend models, mesh/materials and resulting clip durations. If it still
-  fails, capture the full new import error and retain the model for diagnosis.
 
 Linux compilation does not verify Windows MinGW builds, interactive rendering,
-driving feel, Trash behavior or the user's particular MDL file.
+driving feel or Trash behavior.
 
 ## Current scripting scope
 

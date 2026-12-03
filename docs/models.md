@@ -1,11 +1,10 @@
 # Importing static and animated 3D models
 
-Use **Assets > Import > Files / Models** for OBJ, glTF/GLB, or Half-Life 1
-GoldSrc MDL (IDST version 10). OBJ imports geometry/materials; skeletal glTF and
-GoldSrc MDL imports also preserve supported bones and animation clips. Blender,
-Quake MDL and Source-engine MDL are not supported. Keep companion files next to
-the source during import, including external glTF buffers/textures and GoldSrc
-texture/sequence-group MDL files. The importer uses the BSD-licensed Assimp dependency.
+Use **Assets > Import > Files / Models** for **OBJ, GLB or glTF only**.
+OBJ imports geometry/materials; skeletal glTF/GLB also preserve supported bones
+and animation clips. Keep external glTF buffers/textures next to the source.
+The importer uses the BSD-licensed Assimp dependency. Other source model formats
+are not supported. Existing converted engine model assets remain usable.
 
 ## Directories and destination folders
 
@@ -47,8 +46,7 @@ roughness, opacity/blending, special shaders, layered/procedural textures and ot
 source-specific material features are not reproduced. Edit virtual `.mat` subassets
 in Inspector. Source cameras/lights are not instantiated. Imported clips use the
 Animation component and existing cross-fades. The controller-backed Animator can
-drive this player; AnimatorSheet and additive blending are not supported. GoldSrc game-specific sequence events, bodygroup switching,
-blend controllers, attachments and hitboxes are not converted to gameplay behavior.
+drive this player; AnimatorSheet and additive blending are not supported.
 
 Drop a bundle into Scene, double-click it, or use **Instantiate in level**. This
 creates an **empty root GameObject named after the model** with one child per mesh,
@@ -85,28 +83,6 @@ of import scale. Hover previews appear after 1.5 seconds.
 Assimp's bundled notice is in `data/license/assimp.txt`. Model files themselves
 remain subject to their creators' licenses.
 
-### GoldSrc sequence compatibility
-
-GoldSrc animation durations are derived from frame-key times and sequence FPS,
-working around the Assimp 5.4 HL1 duration convention. Pose/zero-FPS sequences use
-a bounded fallback frame interval. Up to 2048 MDL blend clips are accepted under
-the existing total-key and packed-size budgets. Missing companion-file/import
-errors identify the source model and explain the main-model/companion layout.
-Actual model-specific failures still require the import error and source files to
-diagnose; an MDL extension alone does not identify a compatible GoldSrc file.
-
-### GoldSrc companion-file imports
-
-Folder imports skip texture-only `*T.mdl` and `IDSQ` sequence files instead of
-reporting them as failed standalone models. Selecting a conventionally named
-companion directly redirects to its adjacent main `.mdl` when identifiable.
-Companion lookup tolerates filename capitalization differences (without choosing
-between ambiguous duplicate names), matching common Windows-authored model packs.
-Only render/skeleton/animation data is requested from Assimp; unused game-specific
-helper hierarchies are disabled. Keep the whole pack together while importing.
-If a particular file still fails, retain the exact error and model/companions for
-diagnosis; Source/Quake MDL formats remain unsupported.
-
 ### Animation names, previews and loading
 
 Imported animation labels retain their source names. Their virtual `.leanim`
@@ -139,3 +115,29 @@ selection bounds reuse asynchronously loaded renderer bounds instead of decoding
 the selected mesh again. These changes do
 not eliminate disk, decompression, JSON DOM conversion or GPU-upload costs, and
 no loading speedup has been benchmarked.
+
+## Zstandard asset storage
+
+Newly imported/resaved `.mesh`, `.lemesh`, `.leanim`, `.terrain`, `.mat`, `.prefab`
+and `.controller` documents use the existing `LEMZ0002` CBOR/Zstandard envelope.
+The shared writer applies this to embedded-model edits as well, preserving compressed
+storage on save. Old JSON and zlib-compressed engine assets remain readable; no
+bulk migration or source-file changes occur. Reimport/resave to convert old assets.
+
+Compression uses Zstd level 22 with an 8 MiB window, bounded hash/chain tables,
+a single compression worker and frame checksums. These limits intentionally differ
+from unrestricted ultra-level defaults to avoid excessive compression workspace.
+Compression may take longer and cannot guarantee the mathematically smallest file.
+Decompressed-size limits remain enforced by each asset reader.
+
+Exported game chunks use the same high-effort Zstd settings, covering all packaged
+file types. PNG retains its required DEFLATE encoding; WAV/OGG/MP3/FLAC, image files,
+OBJ/glTF/GLB and scripts are not replaced with incompatible Zstd-wrapped source files.
+Their bytes are covered by Zstd when packaged for game export. Config/project JSON
+remains editable, rather than being indiscriminately converted to binary.
+
+Disk compression does not reduce the size of decoded PCM, live mesh buffers or
+animation data. JSON parsing now releases its input/tape workspace after each parse,
+instead of retaining the largest allocation on every worker. This addresses retained
+CPU RAM independently of compression. Runtime RAM still depends on loaded assets,
+GPU-driver allocations and scene complexity; no fixed RSS reduction is promised.

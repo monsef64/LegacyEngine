@@ -47,7 +47,6 @@ class ProjectDialog {
         const Filter filters[]{{"3D Models", extensions.c_str()},
                                {"glTF / GLB", "gltf;glb"},
                                {"Wavefront OBJ", "obj"},
-                               {"Half-Life MDL", "mdl"},
                                {"LegacyEngine Mesh", "lemesh"},
                                {"Script", "luau;lua;ls"},
                                {"Images", "png;jpg;jpeg;bmp;tga;hdr"},

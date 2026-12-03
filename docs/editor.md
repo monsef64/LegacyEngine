@@ -475,22 +475,6 @@ scene the progress display should appear; after completion verify assignments,
 shadows, save/reopen persistence, and undo. This startup feedback change does not
 establish that every reported bake-start failure has the same cause.
 
-### Half-Life 1 MDL import
-
-Import the main GoldSrc studio `.mdl` file (IDST version 10). The importer uses
-the existing BSD-licensed Assimp dependency, not Half-Life Asset Manager code.
-Meshes, bones, animation clips, and embedded palette textures flow through the
-normal model pipeline. Keep external texture (`*T.mdl`) and numbered sequence-group
-files beside the source model during import. Import the main file, not its companions.
-Quake MDL and Source-engine MDL files are rejected explicitly.
-
-This is a model/animation conversion, not a Half-Life runtime: game-specific
-sequence events, blend controllers, bodygroup switching, attachments, and hitbox
-semantics are not exposed as engine gameplay behavior. Check model orientation,
-scale, default bodygroups, texture alpha, skeleton deformation, and all clips
-manually, including models with external companion files. Converted resources
-are stored in the same packed model container as other new model imports.
-
 ## Texture quality and packed model containers
 
 New model imports store meshes, animation clips, materials and encoded textures in

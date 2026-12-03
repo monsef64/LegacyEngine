@@ -10,16 +10,16 @@ cmake --build build --parallel 2
 ```
 
 No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
-or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v1` release archive.
+or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v2` release archive.
 SHA256 is checked before extraction. Checked-in digests take precedence; for the
 initial publication, checksums are retrieved from the same publisher's immutable
 HTTPS release asset. Missing/incomplete publications fail clearly; they never
 fall back to cloning/building dependencies. Use a new build directory when
 switching source/binary modes, or remove the old CMake cache.
 
-**Published:** [dependency SDK v1](https://github.com/monsef64/LegacyEngine/releases/tag/dependencies-v1).
+**Published:** [dependency SDK v2](https://github.com/monsef64/LegacyEngine/releases/tag/dependencies-v2).
 All three producer jobs and relocated editor/player link checks passed in
-[GitHub Actions](https://github.com/monsef64/LegacyEngine/actions/runs/46980443683).
+[GitHub Actions](https://github.com/monsef64/LegacyEngine/actions/runs/47152787839).
 Downloads are about 14 MB per platform. Release archive SHA256 digests are pinned
 in `cmake/dependency-packages.json`.
 
@@ -51,7 +51,7 @@ LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automa
 tests or test targets are used.
 
 After all platforms succeed, the workflow publishes archives and SHA256SUMS.txt
-to the immutable `dependencies-v1` GitHub release. It never overwrites a published
+to the immutable `dependencies-v2` GitHub release. It never overwrites a published
 version; dependency/ABI changes require bumping the release tag and rebuilding.
 
 ## SDK provider contract, format 1
@@ -96,7 +96,7 @@ Required imported target names:
 | Recast, Detour | RecastNavigation 1.6.0 |
 | SDL3::SDL3 | SDL 3.4.20, matching platform dependencies |
 | Jolt | 5.3.0, same flags/public compile definitions as CMakeLists.txt |
-| assimp::assimp | 5.4.3; OBJ/glTF/MDL plus MD2 support |
+| assimp::assimp | 5.4.3; OBJ/glTF only |
 | zlibstatic | Assimp's zlib, including generated zconf.h |
 | libzstd_static | 1.5.7 |
 | legacy_imgui_core | ImGui 1.92.5-docking core + imgui_impl_sdl3.cpp |
@@ -163,3 +163,11 @@ and `assimp-build/contrib/zlib` paths to the imported zlib target, validating th
 both zlib.h and generated zconf.h exist. No SDK redownload or system zlib-dev package
 is needed. The public download workflow additionally builds legacy_json to cover
 its direct consumption of those headers. Desktop launches remain unverified.
+
+
+## OBJ/GLB/glTF-only SDK v2
+
+The v2 packages disable both legacy MDL and MD2 Assimp importers. All three
+platform builds and relocated editor/player links passed in workflow run
+47152787839. CMake downloads v2 automatically with updated pinned SHA256 digests;
+old v1 assets are not overwritten. Existing converted engine models are unaffected.
