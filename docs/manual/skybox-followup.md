@@ -1,4 +1,4 @@
-# Skybox and MDL follow-up: manual verification
+# Skybox follow-up: manual verification
 
 No automated tests were added or run.
 
@@ -17,14 +17,8 @@ No automated tests were added or run.
   must wait for both textures, and Stop/project switches must discard stale work.
 - Check Classic Light / Classic Dark theme labels; stored numeric preferences
   should still select the same palettes.
-- Import the failing GoldSrc model pack. Test its main model, selecting its T.mdl
-  texture companion, a numbered sequence group, and directory import. Companion
-  files should not produce standalone conversion failures. Test mismatched case
-  in companion filenames and a genuinely missing companion. Verify meshes,
-  textures, bones and animations after conversion/save/reopen. The specific
-  user-reported file remains unverified without its error and source files.
 - Repeat on Windows MinGW-w64/OpenGL. Linux compilation does not validate driver
-  behavior, Windows filename handling or the user's particular model pack.
+  behavior, Windows filename handling.
 
 ## Current scripting scope
 
