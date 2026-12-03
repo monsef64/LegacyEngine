@@ -208,6 +208,7 @@ static void createWindow(int multisamples, SDL_Window*& window, SDL_GLContext& c
                               720,
                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_MAXIMIZED |
                                   SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (window) SDL_SetWindowBordered(window, true);
     context = window ? SDL_GL_CreateContext(window) : nullptr;
     if (!context && window) {
         SDL_DestroyWindow(window);
@@ -3409,6 +3410,12 @@ int engineMain(int argc, char** argv) {
     }
     SDL_Log("Run mode: %s", smokeTest ? "smoke test (120 frames)" : "interactive editor");
     SDL_Log("Initializing SDL video");
+#ifdef __linux__
+    // Prefer native WM decorations through X11/XWayland when SDL has no libdecor.
+    // SDL_VIDEO_DRIVER environment overrides still take precedence.
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");
+    SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR, "1");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not start SDL: %s", SDL_GetError());
         return 1;

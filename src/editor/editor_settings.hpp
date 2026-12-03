@@ -1,7 +1,6 @@
 #pragma once
 #include "editor/editor_palette.hpp"
 #include "editor/value_context.hpp"
-#include "platform/file_picker_settings.hpp"
 #include "scene/editor_grid.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -14,7 +13,7 @@
 struct EditorSettings {
     bool external = false, visible = false, alwaysShowColliders = false, gpuInstancing = true;
     int theme = 0;
-    int filePicker = 0;     // 0: Zenity/native (default), 1: ImGui
+    int filePicker = 0;     // Reserved legacy settings slot; SDL always chooses the dialog.
     int externalEditor = 0; // Legacy serialized slot; retained for compatibility.
     int codeEditor = 0;     // 0: Script Editor (default), 1: Code, 2: Zed
     float scrollZoomSpeed = 1.f;
@@ -111,7 +110,6 @@ struct EditorSettings {
                 gpuInstancing = enabled;
             }
         }
-        FilePickerSettings::backend = filePicker;
         if (ImGui::GetCurrentContext()) {
             applyEditorPalette(theme);
         }
@@ -128,7 +126,6 @@ struct EditorSettings {
         return out.str();
     }
     void save() {
-        FilePickerSettings::backend = filePicker;
         auto path = file();
         if (!path.empty()) {
             std::ofstream out(path);
@@ -161,9 +158,6 @@ struct EditorSettings {
                 save();
             }
             if (EditorValues::Combo("Code editor", &codeEditor, "Script Editor\0Code\0Zed\0")) {
-                save();
-            }
-            if (EditorValues::Combo("File picker", &filePicker, "Zenity\0ImGui\0")) {
                 save();
             }
             if (EditorValues::Checkbox("GPU instancing", &gpuInstancing)) {
