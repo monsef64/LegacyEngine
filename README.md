@@ -62,7 +62,7 @@ Create and switch project-owned levels through **Project > Levels**.
 Toggle VSync in **Project > Project Settings > Rendering**. Engine GLSL lives in
 `data/shaders/`; keep the packaged `data/` directory beside the executable.
 
-Model source imports support OBJ, glTF/GLB, and Half-Life 1 GoldSrc MDL (IDST v10), including skeletal animations.
+Model source imports support OBJ, GLB and glTF only, including supported glTF skeletal animations.
 See [Jolt migration and manual checks](docs/manual/jolt-and-model-imports.md) for physics details.
 
 ## License

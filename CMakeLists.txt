@@ -167,7 +167,7 @@ if(NOT PRECOMPILED_LIBS)
     endif()
   endif()
 
-  # --- Assimp: static OBJ, glTF and Half-Life MDL model import --------------------------
+  # --- Assimp: static OBJ and glTF/GLB model import --------------------------
   set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
   set(ASSIMP_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
@@ -177,17 +177,15 @@ if(NOT PRECOMPILED_LIBS)
   set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
   get_cmake_property(legacy_cache_variables CACHE_VARIABLES)
   foreach(variable IN LISTS legacy_cache_variables)
-    if(variable MATCHES "^ASSIMP_BUILD_.*_IMPORTER$" AND NOT variable MATCHES "^ASSIMP_BUILD_(OBJ|GLTF|MDL|MD2)_IMPORTER$")
+    if(variable MATCHES "^ASSIMP_BUILD_.*_IMPORTER$" AND NOT variable MATCHES "^ASSIMP_BUILD_(OBJ|GLTF)_IMPORTER$")
       set(${variable} OFF CACHE BOOL "" FORCE)
     endif()
   endforeach()
   set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
   set(ASSIMP_BUILD_OBJ_IMPORTER ON CACHE BOOL "" FORCE)
   set(ASSIMP_BUILD_GLTF_IMPORTER ON CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_MDL_IMPORTER ON CACHE BOOL "" FORCE)
-  # Assimp 5.4 MDL references the shared normal lookup implemented by MD2.
-  # MD2 remains excluded by the engine source-format allowlist.
-  set(ASSIMP_BUILD_MD2_IMPORTER ON CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_MDL_IMPORTER OFF CACHE BOOL "" FORCE)
+  set(ASSIMP_BUILD_MD2_IMPORTER OFF CACHE BOOL "" FORCE)
   set(ASSIMP_BUILD_BLEND_IMPORTER OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(assimp
     URL https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz)
