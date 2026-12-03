@@ -15,8 +15,6 @@ class AnimatorWindow {
     int state_ = -1, transition_ = -1;
     ImVec2 pan_{220, 80}, contextPosition_{};
     float zoom_ = 1.f;
-    std::string routeKey_;
-    std::vector<std::vector<ImVec2>> routes_;
     std::vector<AnimatorController> undo_, redo_;
     AnimatorController checkpoint_;
     bool checkpointValid_ = false, historyEnabled_ = false;
@@ -421,88 +419,73 @@ class AnimatorWindow {
                                     {tip.x - ux * 10 + uy * 5, tip.y - uy * 10 - ux * 5},
                                     color);
         };
-        std::string routeKey = graph_.entry;
-        for (const auto& node : graph_.states) {
-            routeKey += "|" + node.id + ":" + std::to_string(node.x) + "," + std::to_string(node.y);
-        }
-        for (const auto& edge : graph_.transitions) {
-            routeKey += ";" + edge.from + ">" + edge.to;
-        }
-        if (routeKey_ != routeKey) {
-            routeKey_ = routeKey;
-            routes_.clear();
-            std::vector<GraphRoutes::Box> boxes;
-            for (const auto& state : graph_.states) {
-                boxes.push_back({{state.x, state.y}, {state.x + 170, state.y + 60}});
-            }
-            boxes.push_back({{-180, 0}, {-40, 60}});
-            boxes.push_back({{-180, 110}, {-40, 170}});
-            GraphRoutes::Router router(boxes, 1.f);
-            auto port = [&](const std::string& id, bool output, int n, int total) {
-                const auto* state = Animators::findState(graph_, id);
-                const float y = 8 + 44.f * float(n + 1) / float(total + 1);
-                return state ? ImVec2{state->x + (output ? 170 : 0), state->y + y}
-                             : ImVec2{output ? -40.f : -180.f, (id == "*" ? 110.f : 0.f) + y};
-            };
-            for (std::size_t i = 0; i < graph_.transitions.size(); ++i) {
-                const auto& t = graph_.transitions[i];
-                int out = 0, in = 0, outTotal = 0, inTotal = 0;
-                for (std::size_t j = 0; j < graph_.transitions.size(); ++j) {
-                    const auto& other = graph_.transitions[j];
-                    if (other.from == t.from) {
-                        ++outTotal;
-                        if (j < i) {
-                            ++out;
-                        }
-                    }
-                    if (other.to == t.to) {
-                        ++inTotal;
-                        if (j < i) {
-                            ++in;
-                        }
-                    }
-                }
-                if (t.to == graph_.entry) {
-                    ++in;
-                    ++inTotal;
-                }
-                routes_.push_back(router.route(port(t.from, true, out, outTotal),
-                                               port(t.to, false, in, inTotal)));
-            }
-            if (!graph_.entry.empty()) {
-                int total = 1;
-                for (const auto& edge : graph_.transitions) {
-                    if (edge.to == graph_.entry) {
-                        ++total;
-                    }
-                }
-                routes_.push_back(
-                    router.route(port("", true, 0, 1), port(graph_.entry, false, 0, total)));
-            }
-        }
         int edgeHit = -1;
         const auto mouse = ImGui::GetIO().MousePos;
-        for (std::size_t i = 0; i < routes_.size(); ++i) {
-            const auto& route = routes_[i];
-            const bool entry = i >= graph_.transitions.size();
-            const auto color = entry                   ? IM_COL32(225, 180, 55, 255)
-                               : int(i) == transition_ ? IM_COL32(255, 195, 65, 255)
-                                                       : IM_COL32(195, 207, 225, 255);
-            for (std::size_t n = 1; n < route.size(); ++n) {
-                const auto a = point(route[n - 1].x, route[n - 1].y),
-                           b = point(route[n].x, route[n].y);
-                draw->AddLine(a, b, color, 2);
-                if (!entry && GraphRoutes::distance(mouse, a, b) < 6) {
-                    edgeHit = int(i);
-                }
-            }
-            if (route.size() > 1) {
-                const auto tip = point(route.back().x, route.back().y);
+        // Straight boundary-to-boundary connections. Opposing directions get
+        // separate lanes; no obstacle router or cached paths to become stale.
+        auto connection = [&](const std::string& from, const std::string& to, int index) {
+            auto a = centre(from), b = centre(to);
+            const auto color = index < 0              ? IM_COL32(225, 180, 55, 255)
+                               : index == transition_ ? IM_COL32(255, 195, 65, 255)
+                                                      : IM_COL32(195, 207, 225, 255);
+            if (from == to) {
+                const ImVec2 p{a.x + 55 * zoom_, a.y - 30 * zoom_};
+                const ImVec2 q{p.x, p.y - 28 * zoom_};
+                const ImVec2 r{a.x - 55 * zoom_, q.y};
+                const ImVec2 tip{r.x, a.y - 30 * zoom_};
+                draw->AddLine(p, q, color, 2);
+                draw->AddLine(q, r, color, 2);
+                draw->AddLine(r, tip, color, 2);
                 draw->AddTriangleFilled(tip,
-                                        {tip.x - 9 * zoom_, tip.y - 5 * zoom_},
-                                        {tip.x - 9 * zoom_, tip.y + 5 * zoom_},
+                                        {tip.x - 5 * zoom_, tip.y - 9 * zoom_},
+                                        {tip.x + 5 * zoom_, tip.y - 9 * zoom_},
                                         color);
+                if (index >= 0 && (GraphRoutes::distance(mouse, p, q) < 6 ||
+                                   GraphRoutes::distance(mouse, q, r) < 6 ||
+                                   GraphRoutes::distance(mouse, r, tip) < 6)) {
+                    edgeHit = index;
+                }
+                return;
             }
+            const float dx = b.x - a.x, dy = b.y - a.y;
+            const float length = std::sqrt(dx * dx + dy * dy);
+            if (length < 1) {
+                return;
+            }
+            const float ux = dx / length, uy = dy / length;
+            const float lane = 5 * zoom_;
+            a.x -= uy * lane;
+            a.y += ux * lane;
+            b.x -= uy * lane;
+            b.y += ux * lane;
+            auto inset = [&](bool special) {
+                return std::min((special ? 70.f : 85.f) * zoom_ / std::max(std::abs(ux), .001f),
+                                25.f * zoom_ / std::max(std::abs(uy), .001f));
+            };
+            const float start = inset(from.empty() || from == "*"), finish = inset(false);
+            if (length <= start + finish) {
+                return;
+            }
+            a.x += ux * start;
+            a.y += uy * start;
+            b.x -= ux * finish;
+            b.y -= uy * finish;
+            draw->AddLine(a, b, color, 2);
+            draw->AddTriangleFilled(
+                b,
+                {b.x - ux * 10 * zoom_ - uy * 5 * zoom_, b.y - uy * 10 * zoom_ + ux * 5 * zoom_},
+                {b.x - ux * 10 * zoom_ + uy * 5 * zoom_, b.y - uy * 10 * zoom_ - ux * 5 * zoom_},
+                color);
+            if (index >= 0 && GraphRoutes::distance(mouse, a, b) < 6) {
+                edgeHit = index;
+            }
+        };
+        for (std::size_t i = 0; i < graph_.transitions.size(); ++i) {
+            const auto& edge = graph_.transitions[i];
+            connection(edge.from, edge.to, int(i));
+        }
+        if (!graph_.entry.empty()) {
+            connection("", graph_.entry, -1);
         }
         for (const auto& special :
              {std::pair<const char*, float>{"Entry", 0}, {"Any State", 110}}) {

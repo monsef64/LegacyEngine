@@ -850,3 +850,19 @@ filtered by declared type, including when empty; component fields retain matchin
 hierarchy selection. Source metadata is loaded when opening a different script
 and can be refreshed with Inspect script fields after same-file edits. Metadata
 never changes saved overrides. See [empty typed slots](scripting.md#empty-typed-inspector-slots).
+
+### Native desktop controls and dialogs
+
+The editor explicitly requests window borders. On Linux it prefers X11/XWayland
+before Wayland so desktops without SDL/libdecor support still provide native
+minimize/maximize/close controls. An explicit SDL_VIDEO_DRIVER environment choice
+is respected; pure Wayland sessions still need compositor decorations or libdecor.
+
+File/folder selection now exclusively uses SDL's default platform dialog backend.
+There is no ImGui file browser, forced Zenity driver or backend setting. Native
+errors are returned to the calling tool rather than opening a custom fallback.
+Old saved file-picker settings are ignored while retaining their format slot.
+
+Animator transitions use direct straight arrows with arrowheads at their target.
+Opposite directions have offset lanes; self-transitions use a small loop. Arrows
+remain clickable to edit conditions/fades; Entry and Any State are preserved.
