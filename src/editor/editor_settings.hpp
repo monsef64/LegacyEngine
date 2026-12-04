@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/custom_themes.hpp"
 #include "editor/editor_palette.hpp"
 #include "editor/value_context.hpp"
 #include "scene/editor_grid.hpp"
@@ -6,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <imgui.h>
@@ -13,6 +15,38 @@
 struct EditorSettings {
     bool external = false, visible = false, alwaysShowColliders = false, gpuInstancing = true;
     int theme = 0;
+    std::string customTheme, themeErrors;
+    std::vector<EditorThemes::Custom> customThemes;
+    std::filesystem::path themeRoot;
+    bool themesVisible = false;
+    std::filesystem::path themePreference() const {
+        return file().parent_path() / "custom-theme.txt";
+    }
+    void refreshThemes(const std::filesystem::path& root) {
+        themeRoot = root;
+        std::error_code ec;
+        auto cwd = std::filesystem::current_path(ec);
+        std::vector<std::filesystem::path> folders;
+        if (!ec) {
+            folders.push_back(cwd / "Themes");
+        }
+        if (!root.empty()) {
+            folders.push_back(root / "Themes");
+        }
+        customThemes = EditorThemes::discover(folders, themeErrors);
+        if (!customTheme.empty()) {
+            auto found = std::find_if(customThemes.begin(), customThemes.end(), [&](const auto& t) {
+                return t.path.string() == customTheme;
+            });
+            if (found != customThemes.end()) {
+                ImGui::GetStyle() = found->style;
+            } else {
+                themeErrors +=
+                    "Selected theme unavailable; using Dark Theme: " + customTheme + "\n";
+                applyEditorPalette(0);
+            }
+        }
+    }
     int filePicker = 0;     // Reserved legacy settings slot; SDL always chooses the dialog.
     int externalEditor = 0; // Legacy serialized slot; retained for compatibility.
     int codeEditor = 0;     // 0: Script Editor (default), 1: Code, 2: Zed
@@ -34,7 +68,8 @@ struct EditorSettings {
             if (!(in >> theme)) {
                 theme = 0;
             }
-            theme = std::clamp(theme, 0, 4);
+            // Versioned IDs keep removed palettes from selecting an unrelated preset.
+            theme = theme >= 100 && theme < 100 + editorThemeCount ? theme - 100 : 0;
             if (!(in >> alwaysShowColliders)) {
                 alwaysShowColliders = false;
             }
@@ -110,8 +145,19 @@ struct EditorSettings {
                 gpuInstancing = enabled;
             }
         }
+        {
+            std::ifstream in(themePreference());
+            in >> std::quoted(customTheme);
+        }
         if (ImGui::GetCurrentContext()) {
             applyEditorPalette(theme);
+            if (!customTheme.empty()) {
+                try {
+                    ImGui::GetStyle() = EditorThemes::parse(customTheme);
+                } catch (const std::exception& e) {
+                    themeErrors = e.what();
+                }
+            }
         }
     }
     std::string signature() const {
@@ -119,17 +165,17 @@ struct EditorSettings {
         out.precision(9);
         out << scrollZoomSpeed << ':' << raycastThickness << ':' << maxFps << ':' << autosaveSeconds
             << ':' << codeEditor << ':' << filePicker << ':' << externalEditor << ':' << external
-            << theme << alwaysShowColliders << grid.visible << ':' << grid.cells << ':'
-            << grid.plane << ':' << grid.spacing << ':' << grid.position.x << ':' << grid.position.y
-            << ':' << grid.position.z << ':' << grid.color.x << ':' << grid.color.y << ':'
-            << grid.color.z << gpuInstancing;
+            << theme << customTheme << alwaysShowColliders << grid.visible << ':' << grid.cells
+            << ':' << grid.plane << ':' << grid.spacing << ':' << grid.position.x << ':'
+            << grid.position.y << ':' << grid.position.z << ':' << grid.color.x << ':'
+            << grid.color.y << ':' << grid.color.z << gpuInstancing;
         return out.str();
     }
     void save() {
         auto path = file();
         if (!path.empty()) {
             std::ofstream out(path);
-            out << external << ' ' << theme << ' ' << alwaysShowColliders << '\n'
+            out << external << ' ' << (100 + theme) << ' ' << alwaysShowColliders << '\n'
                 << grid.visible << ' ' << grid.cells << ' ' << grid.plane << ' ' << grid.spacing
                 << ' ' << grid.position.x << ' ' << grid.position.y << ' ' << grid.position.z << ' '
                 << grid.color.x << ' ' << grid.color.y << ' ' << grid.color.z << '\n'
@@ -138,13 +184,20 @@ struct EditorSettings {
                 << externalEditor << ' ' << filePicker << '\n'
                 << codeEditor << '\n'
                 << gpuInstancing;
+            std::ofstream selected(themePreference());
+            selected << std::quoted(customTheme);
         }
     }
 
-    void draw(const std::filesystem::path&) {
+    void draw(const std::filesystem::path& root) {
         if (!visible) {
+            themesVisible = false;
             return;
         }
+        if (!themesVisible || themeRoot != root) {
+            refreshThemes(root);
+        }
+        themesVisible = true;
         const auto area = ImGui::GetMainViewport()->WorkSize;
         ImGui::SetNextWindowSize(ImVec2(std::min(540.0f, area.x), std::min(560.0f, area.y)),
                                  ImGuiCond_FirstUseEver);
@@ -152,12 +205,49 @@ struct EditorSettings {
             ImVec2(std::min(360.0f, area.x), std::min(380.0f, area.y)), area);
         if (ImGui::Begin("Editor Settings", &visible, ImGuiWindowFlags_NoDocking)) {
             ImGui::SetNextItemWidth(-120);
-            if (EditorValues::Combo(
-                    "Theme",
-                    &theme,
-                    "Legacy Dark\0Grey\0Classic Light\0Classic Dark\0Atomic Theme\0")) {
-                applyEditorPalette(theme);
-                save();
+            const char* builtin = editorThemeNames;
+            for (int i = 0; i < theme; ++i) {
+                builtin += std::strlen(builtin) + 1;
+            }
+            std::string preview =
+                customTheme.empty() ? builtin : std::filesystem::path(customTheme).stem().string();
+            for (const auto& t : customThemes) {
+                if (t.path.string() == customTheme) {
+                    preview = t.label;
+                }
+            }
+            if (ImGui::BeginCombo("Theme", preview.c_str())) {
+                const char* name = editorThemeNames;
+                for (int i = 0; i < editorThemeCount; ++i) {
+                    if (ImGui::Selectable(name, customTheme.empty() && theme == i)) {
+                        customTheme.clear();
+                        theme = i;
+                        applyEditorPalette(theme);
+                        save();
+                    }
+                    name += std::strlen(name) + 1;
+                }
+                for (const auto& t : customThemes) {
+                    ImGui::PushID(t.path.string().c_str());
+                    if (ImGui::Selectable(t.label.c_str(), customTheme == t.path.string())) {
+                        customTheme = t.path.string();
+                        ImGui::GetStyle() = t.style;
+                        save();
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s", t.path.string().c_str());
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::Button("Refresh themes")) {
+                refreshThemes(root);
+            }
+            ImGui::TextWrapped(
+                "Custom themes: .toml files in Themes/ beside the working directory or inside the project. Reopen settings or refresh after editing.");
+            if (!themeErrors.empty()) {
+                ImGui::TextWrapped("%s", themeErrors.c_str());
             }
             if (EditorValues::Combo("Code editor", &codeEditor, "Script Editor\0Code\0Zed\0")) {
                 save();

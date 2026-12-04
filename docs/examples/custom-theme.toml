@@ -1,0 +1,18 @@
+# Copy to <project>/Themes/dark.toml.
+themeName = "Theme Name"
+alpha = 1.0
+disabledAlpha = 0.6
+windowPadding = [8.0, 8.0]
+windowRounding = 6.0
+framePadding = [5.0, 3.0]
+frameRounding = 4.0
+windowMenuButtonPosition = "Right"
+
+[colors]
+Text = "rgba(240, 240, 245, 1.0)"
+WindowBg = "rgba(25, 25, 30, 1.0)"
+PopupBg = "rgba(25, 25, 30, 1.0)"
+Button = "rgba(128, 77, 255, 0.55)"
+ButtonHovered = "rgba(150, 100, 255, 0.8)"
+ButtonActive = "rgba(128, 77, 255, 1.0)"
+CheckMark = "rgba(128, 77, 255, 1.0)"

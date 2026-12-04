@@ -2901,7 +2901,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         ProjectDialog::drawAll();
         ImGui::Render();
-        finishEditorTheme(ImGui::GetDrawData());
         profiler.checkpoint(ProfilePart::Editor);
 
         // Resolve gameplay focus using this frame's UI, not yesterday's tab state.
