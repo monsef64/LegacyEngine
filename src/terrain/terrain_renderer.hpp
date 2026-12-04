@@ -453,7 +453,7 @@ void main(){
                 has[i] = texture != 0;
                 glUniform1i(location(("uTexture" + std::to_string(i)).c_str()), units[i]);
                 glActiveTexture(GL_TEXTURE9 + i);
-                auto normal = textures_.get(assets, layer.normalMap, error);
+                auto normal = textures_.get(assets, layer.normalMap, error, false, true, false);
                 glBindTexture(GL_TEXTURE_2D, normal);
                 hasNormal[i] = normal != 0;
                 glUniform1i(location(("uNormal" + std::to_string(i)).c_str()), 9 + i);
@@ -546,7 +546,7 @@ void main(){
                         }
                     }
                     glBindVertexArray(b.vao);
-                    glStencilFunc(GL_ALWAYS,LayerSettings::effective(world,e),0xff);
+                    glStencilFunc(GL_ALWAYS, LayerSettings::effective(world, e), 0xff);
                     glDrawArrays(GL_TRIANGLES, 0, b.count);
                 }
             }

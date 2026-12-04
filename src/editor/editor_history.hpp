@@ -8,12 +8,15 @@
 #include "particles/particle_io.hpp"
 #include <deque>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
 
 // Value-only signature: never compare struct padding or pointers into pools.
-inline std::string sceneSignature(World& world) {
+inline std::string sceneSignature(World& world,
+                                  bool includeTransforms = true,
+                                  const std::vector<Entity>* subset = nullptr) {
     std::string result;
     auto scalar = [&](auto value) {
         result.append(reinterpret_cast<const char*>(&value), sizeof(value));
@@ -41,7 +44,9 @@ inline std::string sceneSignature(World& world) {
         }
     };
 
-    for (Entity e : world.entities()) {
+    for (Entity e : (subset ? *subset : world.entities())) {
+        scalar(e.index);
+        scalar(e.generation);
         component(e, ParticleSystem{}, [&](const ParticleSystem& p) {
             scalar(p.loop);
             scalar(p.playOnAwake);
@@ -291,7 +296,11 @@ inline std::string sceneSignature(World& world) {
             scalar(q.layerMask);
             scalar(q.includeTriggers);
         });
-        component(e, Transform{}, transform);
+        component(e, Transform{}, [&](const Transform& t) {
+            if (includeTransforms) {
+                transform(t);
+            }
+        });
         component(e, MeshRenderer{}, [&](const MeshRenderer& m) {
             if (m.model.empty()) {
                 scalar(m.mesh.id);
@@ -368,7 +377,12 @@ class EditorHistory {
         std::size_t bytes = 0;
         std::set<const World*> seen;
         auto count = [&](const auto& entry) {
-            bytes += entry.signature.capacity() + entry.selected.capacity() * sizeof(Entity);
+            bytes += entry.signature.capacity() + entry.selected.capacity() * sizeof(Entity) +
+                     entry.transforms.capacity() * sizeof(TransformChange) +
+                     entry.changedEntities.capacity() * sizeof(std::uint32_t);
+            if (entry.entityDelta && seen.insert(entry.entityDelta.get()).second) {
+                bytes += entry.entityDelta->storageBytes();
+            }
             if (entry.scene && seen.insert(entry.scene.get()).second) {
                 bytes += entry.scene->storageBytes();
             }
@@ -395,9 +409,11 @@ class EditorHistory {
             baseline_.selected = selectionSnapshot(world, selection);
             return;
         }
+        auto next = capture(world, selection, std::move(signature));
+        compact(baseline_, next);
         push(undo_, std::move(baseline_));
         redo_.clear();
-        baseline_ = capture(world, selection, std::move(signature));
+        baseline_ = std::move(next);
     }
     std::string error;
     bool perform(World& world, Entity selection, std::function<void(bool)> action) {
@@ -408,9 +424,11 @@ class EditorHistory {
             error = e.what();
             return false;
         }
+        auto next = capture(world, selection);
+        compact(baseline_, next);
         push(undo_, std::move(baseline_));
         redo_.clear();
-        baseline_ = capture(world, selection);
+        baseline_ = std::move(next);
         baseline_.action = std::move(action);
         error.clear();
         return true;
@@ -444,12 +462,19 @@ class EditorHistory {
     }
 
   private:
+    struct TransformChange {
+        Entity entity;
+        Transform value;
+    };
     struct Entry {
         std::shared_ptr<World> scene;
         Entity selection;
         std::string signature;
         std::function<void(bool)> action;
         std::vector<Entity> selected;
+        std::vector<TransformChange> transforms; // Target values; empty for snapshots.
+        std::shared_ptr<World> entityDelta;
+        std::vector<std::uint32_t> changedEntities;
     };
     Entry baseline_;
     std::deque<Entry> undo_, redo_;
@@ -466,6 +491,74 @@ class EditorHistory {
             return selected;
         }
         return world.alive(primary) ? std::vector<Entity>{primary} : std::vector<Entity>{};
+    }
+    static std::vector<TransformChange> transformChanges(const World& before, World& after) {
+        std::vector<TransformChange> changes;
+        auto values = [](const Transform& t) {
+            return std::array<float, 10>{t.position.x,
+                                         t.position.y,
+                                         t.position.z,
+                                         t.rotation.x,
+                                         t.rotation.y,
+                                         t.rotation.z,
+                                         t.rotation.w,
+                                         t.scale.x,
+                                         t.scale.y,
+                                         t.scale.z};
+        };
+        after.eachReadOnly<Transform>([&](Entity entity, const Transform& current) {
+            const auto* previous = before.tryGet<Transform>(entity);
+            if (previous &&
+                (values(*previous) != values(current) || previous->isStatic != current.isStatic)) {
+                changes.push_back({entity, *previous});
+            }
+        });
+        return changes;
+    }
+    static void compact(Entry& previous, const Entry& next) {
+        auto& before = *previous.scene;
+        auto& after = *next.scene;
+        if (before.entities() == after.entities() &&
+            sceneSignature(before, false) == sceneSignature(after, false)) {
+            auto changes = transformChanges(before, after);
+            if (!changes.empty()) {
+                previous.transforms = std::move(changes);
+                previous.scene.reset();
+                std::string{}.swap(previous.signature);
+                return;
+            }
+        }
+        std::map<std::uint32_t, std::pair<Entity, Entity>> entities;
+        for (auto e : before.entities()) {
+            entities[e.index].first = e;
+        }
+        for (auto e : after.entities()) {
+            entities[e.index].second = e;
+        }
+        std::vector<std::uint32_t> changed;
+        for (const auto& item : entities) {
+            const auto a = item.second.first, b = item.second.second;
+            bool different = a != b;
+            if (!different) {
+                const std::vector<Entity> one{a};
+                different = sceneSignature(before, true, &one) != sceneSignature(after, true, &one);
+            }
+            if (different) {
+                changed.push_back(item.first);
+            }
+        }
+        if (changed.empty()) {
+            return;
+        }
+        auto delta = before.snapshotEntities(changed);
+        // Dense edits can be smaller as a snapshot; retain that safe fallback.
+        if (delta->storageBytes() >= before.storageBytes()) {
+            return;
+        }
+        previous.entityDelta = std::move(delta);
+        previous.changedEntities = std::move(changed);
+        previous.scene.reset();
+        std::string{}.swap(previous.signature);
     }
     static Entry capture(World& world, Entity selection, std::string signature = {}) {
         if (signature.empty()) {
@@ -488,7 +581,12 @@ class EditorHistory {
             std::size_t total = 0;
             std::set<const World*> seen;
             for (const auto& item : stack) {
-                total += item.signature.capacity() + item.selected.capacity() * sizeof(Entity);
+                total += item.signature.capacity() + item.selected.capacity() * sizeof(Entity) +
+                         item.transforms.capacity() * sizeof(TransformChange) +
+                         item.changedEntities.capacity() * sizeof(std::uint32_t);
+                if (item.entityDelta && seen.insert(item.entityDelta.get()).second) {
+                    total += item.entityDelta->storageBytes();
+                }
                 if (item.scene && seen.insert(item.scene.get()).second) {
                     total += item.scene->storageBytes();
                 }
@@ -503,7 +601,30 @@ class EditorHistory {
         if (from.empty()) {
             return false;
         }
+        std::shared_ptr<World> restored;
+        std::string restoredSignature;
+        std::vector<TransformChange> inverse;
+        std::shared_ptr<World> inverseEntities;
         try {
+            if (from.back().entityDelta) {
+                inverseEntities = world.snapshotEntities(from.back().changedEntities);
+                restored = world.snapshot();
+                restored->applyEntityDelta(*from.back().entityDelta, from.back().changedEntities);
+                restoredSignature = sceneSignature(*restored);
+            }
+            if (!from.back().transforms.empty()) {
+                restored = world.snapshot();
+                inverse.reserve(from.back().transforms.size());
+                for (const auto& change : from.back().transforms) {
+                    auto* value = restored->tryGet<Transform>(change.entity);
+                    if (!value) {
+                        throw std::runtime_error("Undo transform target no longer exists");
+                    }
+                    inverse.push_back({change.entity, *value});
+                    *value = change.value;
+                }
+                restoredSignature = sceneSignature(*restored);
+            }
             if (&from == &undo_) {
                 if (baseline_.action) {
                     baseline_.action(false);
@@ -516,9 +637,24 @@ class EditorHistory {
             return false;
         }
         error.clear();
+        if (restored) {
+            baseline_.scene.reset();
+            std::string{}.swap(baseline_.signature);
+            baseline_.transforms = std::move(inverse);
+            baseline_.entityDelta = std::move(inverseEntities);
+            baseline_.changedEntities = from.back().changedEntities;
+        }
         push(to, std::move(baseline_));
         baseline_ = std::move(from.back());
         from.pop_back();
+        if (restored) {
+            baseline_.scene = std::move(restored);
+            baseline_.signature = std::move(restoredSignature);
+            baseline_.transforms.clear();
+            baseline_.transforms.shrink_to_fit();
+            baseline_.entityDelta.reset();
+            std::vector<std::uint32_t>{}.swap(baseline_.changedEntities);
+        }
         world.restore(*baseline_.scene);
         selection = baseline_.selection;
         if (!world.alive(selection)) {

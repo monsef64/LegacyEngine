@@ -65,7 +65,7 @@ inline MaterialProperties loadMaterial(const AssetManager& assets, const std::st
     if (!materialAsset(path)) {
         throw std::runtime_error("Expected a project .mat asset");
     }
-    return parseMaterial(readJsonFile(assets.resolve(path), 64 * 1024));
+    return parseMaterial(readJsonFile(assets.resolve(path), 64 * 1024, path));
 }
 inline void
 saveMaterial(const AssetManager& assets, const std::string& path, const MaterialProperties& p) {

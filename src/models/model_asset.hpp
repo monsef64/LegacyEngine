@@ -10,7 +10,8 @@
 
 inline bool modelAsset(const std::string& path) {
     return materialPathValid(path) &&
-           (AssetManager::extension(path) == ".mesh" || AssetManager::extension(path) == ".model" ||
+           ((!embeddedAsset(path) && sourceModelAsset(path)) ||
+            AssetManager::extension(path) == ".mesh" || AssetManager::extension(path) == ".model" ||
             AssetManager::extension(path) == ".lemesh");
 }
 constexpr std::size_t maxModelVertices = 1500000;
@@ -42,10 +43,10 @@ inline float modelImportScale(const Json& json) {
 }
 inline Json modelDocument(const AssetManager& assets, const std::string& path) {
     if (!modelAsset(path)) {
-        throw std::runtime_error("Expected a .mesh or .model asset");
+        throw std::runtime_error("Expected an OBJ, GLB, glTF, FBX or legacy engine model asset");
     }
-    auto json = embeddedAsset(path) ? readJsonFile(assets.resolve(path), 256 * 1024 * 1024)
-                                    : *readModelContainer(assets.resolve(path));
+    auto json = embeddedAsset(path) ? readJsonFile(assets.resolve(path), 256 * 1024 * 1024, path)
+                                    : *readModelContainer(assets.resolve(path), path);
     if (json.at("format") != "LegacyEngineMesh" ||
         (json.at("version") != 1 && json.at("version") != 2)) {
         throw std::runtime_error("Invalid model asset");
@@ -154,6 +155,13 @@ inline void saveModelImportScale(const AssetManager& assets, const std::string& 
             throw std::runtime_error("Import scale would exceed valid geometry bounds");
         }
     }
-    writeJsonFile(assets.resolve(path), json);
+    if (sourceModelAsset(path)) {
+        const auto owner = assetContainerPath(path).generic_string();
+        writeJsonFile(
+            assets.resolve(owner + ".import.json"),
+            Json{{"format", "LegacyModelImport"}, {"version", 1}, {"importScale", scale}});
+    } else {
+        writeJsonFile(assets.resolve(path), json);
+    }
     ++modelAssetRevision;
 }

@@ -1,10 +1,21 @@
 #pragma once
 #include "core/hierarchy.hpp"
 #include "models/model_asset.hpp"
+#include "models/skeleton_pose.hpp"
 
 namespace BoneAttachments {
-inline const Json& skeleton(const AssetManager& assets, const std::string& path) {
-    static std::map<std::string, Json> docs;
+struct AttachmentSkeleton {
+    SkeletonPose pose;
+    float importScale;
+    std::vector<std::string> names;
+    explicit AttachmentSkeleton(const Json& doc) : pose(doc), importScale(modelImportScale(doc)) {
+        for (const auto& node : doc.at("nodes")) {
+            names.push_back(node.value("name", std::string("Node")));
+        }
+    }
+};
+inline const AttachmentSkeleton& skeleton(const AssetManager& assets, const std::string& path) {
+    static std::map<std::string, std::shared_ptr<const AttachmentSkeleton>> docs;
     static std::filesystem::path root;
     static unsigned revision = ~0u;
     if (root != assets.root || revision != modelAssetRevision) {
@@ -15,9 +26,27 @@ inline const Json& skeleton(const AssetManager& assets, const std::string& path)
     if (docs.size() > 128) {
         docs.clear();
     }
-    const auto& part = cachedModelDocument(assets, path, &docs);
-    auto owner = part.value("settings", std::string{});
-    return owner.empty() ? part : cachedModelDocument(assets, owner, &docs);
+    const auto found = docs.find(path);
+    if (found != docs.end()) {
+        return *found->second;
+    }
+    auto document = modelDocument(assets, path);
+    const auto owner = document.value("settings", std::string{});
+    if (!owner.empty()) {
+        const auto shared = docs.find(owner);
+        if (shared != docs.end()) {
+            return *docs.emplace(path, shared->second).first->second;
+        }
+        document = modelDocument(assets, owner);
+    }
+    // Decode typed keys/matrices once; do not retain vertices, weights, image hex
+    // or a second JSON animation tree for attachments.
+    auto decoded = std::make_shared<const AttachmentSkeleton>(document);
+    releaseModelContainerCache();
+    if (!owner.empty()) {
+        docs.emplace(owner, decoded);
+    }
+    return *docs.emplace(path, std::move(decoded)).first->second;
 }
 inline std::string sourceModel(World& world, Entity source) {
     if (const auto* a = world.tryGet<Animation>(source); a && !a->model.empty()) {
@@ -77,20 +106,15 @@ inline void update(World& world, const AssetManager& assets) {
                 animationOwner = getParent(world, animationOwner);
             }
             const bool active = animation != nullptr;
-            auto pose = modelGlobalPose(doc,
-                                        active ? animation->modelAnimation : -1,
-                                        active ? animation->time : 0,
-                                        active ? animation->blendSourceAnimation : -1,
-                                        active ? animation->blendSourceTime : 0,
-                                        active ? animation->blendWeight : 1,
-                                        active ? &animation->blendFrozenPose : nullptr);
+            const Animation bindPose;
+            auto pose = doc.pose.evaluate(active ? *animation : bindPose);
             if (b.node < 0 || size_t(b.node) >= pose.size()) {
                 throw std::runtime_error("Select a valid skeleton node/bone");
             }
             const auto source = world.get<Transform>(b.source);
             Mat4 matrix{};
             // Skeleton translation uses model units, adjusted by import scale.
-            const float importScale = modelImportScale(doc);
+            const float importScale = doc.importScale;
             matrix = multiply(
                 transformMatrix(source.position, source.rotation, source.scale * importScale),
                 pose[b.node]);

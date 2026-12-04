@@ -96,6 +96,20 @@ class SkeletonPose {
     }
 
   public:
+    std::size_t storageBytes() const {
+        std::size_t bytes = sizeof(*this) + parents_.capacity() * sizeof(int) +
+                            bind_.capacity() * sizeof(ModelTRS) +
+                            (matrices_.capacity() + residual_.capacity()) * sizeof(Mat4) +
+                            clips_.capacity() * sizeof(std::vector<Channel>);
+        for (const auto& clip : clips_) {
+            bytes += clip.capacity() * sizeof(Channel);
+            for (const auto& channel : clip) {
+                bytes += (channel.p.capacity() + channel.r.capacity() + channel.s.capacity()) *
+                         sizeof(Key);
+            }
+        }
+        return bytes;
+    }
     explicit SkeletonPose(const Json& root) {
         bind_ = modelLocalTRS(root, -1, 0);
         const auto& nodes = root.at("nodes");

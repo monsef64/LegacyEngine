@@ -2,6 +2,7 @@
 #include "assets/assets.hpp"
 #include "audio/audio_clip.hpp"
 #include "audio/audio_output.hpp"
+#include "core/resource_budget.hpp"
 #include <map>
 #include <memory>
 
@@ -51,12 +52,28 @@ class AudioSystem {
         double cursor = 0;
         unsigned restart = 0;
         bool shot = false;
+        bool streamChecked = false;
+        std::shared_ptr<StreamedAudioClip> stream;
     };
     std::vector<Voice> voices;
     std::map<std::string, std::vector<float>> cache;
     AudioOutput output;
     std::filesystem::path root;
     std::size_t cachedBytes = 0;
+    ResourceBudget::Usage trimBudget() {
+        for (auto it = cache.begin(); it != cache.end(); ++it) {
+            if (std::any_of(voices.begin(), voices.end(), [&](const Voice& v) {
+                    return v.clip == it->first;
+                })) {
+                continue;
+            }
+            cachedBytes -= it->second.size() * sizeof(float);
+            cache.erase(it);
+            break;
+        }
+        return {memoryBytes(), 0};
+    }
+    ResourceBudget::Client budget_{"audio", [this] { return trimBudget(); }};
     const std::vector<float>& load(const AssetManager& assets, const std::string& path) {
         auto found = cache.find(path);
         if (found != cache.end()) {
@@ -64,22 +81,74 @@ class AudioSystem {
         }
         auto samples = decodeAudioClip(assets, path);
         const auto bytes = samples.size() * sizeof(float);
+        for (auto it = cache.begin();
+             cachedBytes + bytes > 256 * 1024 * 1024 && it != cache.end();) {
+            const bool active = std::any_of(
+                voices.begin(), voices.end(), [&](const Voice& v) { return v.clip == it->first; });
+            if (active) {
+                ++it;
+                continue;
+            }
+            cachedBytes -= it->second.size() * sizeof(float);
+            it = cache.erase(it);
+        }
         if (cachedBytes + bytes > 256 * 1024 * 1024) {
             throw std::runtime_error("Audio cache exceeds 256 MiB budget");
         }
+        for (;;) {
+            const auto before = memoryBytes();
+            budget_.report({before, 0});
+            try {
+                budget_.admit({before + samples.capacity() * sizeof(float), 0});
+                break;
+            } catch (const std::runtime_error&) {
+                if (trimBudget().cpu >= before) {
+                    throw;
+                }
+            }
+        }
         cachedBytes += bytes;
-        return cache.emplace(path, std::move(samples)).first->second;
+        auto inserted = cache.emplace(path, std::move(samples));
+        budget_.report({memoryBytes(), 0});
+        return inserted.first->second;
     }
 
   public:
     std::size_t memoryBytes() const {
         std::size_t bytes = voices.capacity() * sizeof(Voice);
-        for (const auto& clip : cache) bytes += clip.second.capacity() * sizeof(float);
+        for (const auto& clip : cache) {
+            bytes += clip.second.capacity() * sizeof(float);
+        }
+        for (const auto& voice : voices) {
+            if (voice.stream) {
+                bytes += voice.stream->memoryBytes();
+            }
+        }
         return bytes;
     }
-    std::size_t cachedClipCount() const { return cache.size(); }
-    void publishPreloaded(std::map<std::string,std::vector<float>> clips,const std::filesystem::path& assetRoot){
-        cache=std::move(clips);root=assetRoot;cachedBytes=0;for(const auto& clip:cache)cachedBytes+=clip.second.size()*sizeof(float);
+    std::size_t cachedClipCount() const {
+        return cache.size();
+    }
+    void publishPreloaded(std::map<std::string, std::vector<float>> clips,
+                          const std::filesystem::path& assetRoot) {
+        std::size_t incoming = voices.capacity() * sizeof(Voice);
+        for (const auto& voice : voices) {
+            if (voice.stream) {
+                incoming += voice.stream->memoryBytes();
+            }
+        }
+        for (const auto& clip : clips) {
+            incoming += clip.second.capacity() * sizeof(float);
+        }
+        budget_.report({memoryBytes(), 0});
+        budget_.admit({incoming, 0});
+        cache = std::move(clips);
+        root = assetRoot;
+        cachedBytes = 0;
+        for (const auto& clip : cache) {
+            cachedBytes += clip.second.size() * sizeof(float);
+        }
+        budget_.report({memoryBytes(), 0});
     }
     void suspend(bool paused) {
         output.suspend(paused);
@@ -91,6 +160,7 @@ class AudioSystem {
         cache.clear();
         cachedBytes = 0;
         output.clear();
+        budget_.report({memoryBytes(), 0});
     }
     void start(World& world) {
         clear();
@@ -141,6 +211,8 @@ class AudioSystem {
                     exists = true;
                     if (v.restart != a.restart || v.clip != a.clip) {
                         v.cursor = 0;
+                        v.stream.reset();
+                        v.streamChecked = false;
                         v.restart = a.restart;
                         v.clip = a.clip;
                     }
@@ -205,8 +277,24 @@ class AudioSystem {
             const auto gains = spatialAudioGains(*a, world.tryGet<Transform>(it->entity), listener);
             bool ended = false, failed = false;
             try {
-                const auto& samples = load(assets, it->clip);
-                const auto count = samples.size() / 2;
+                if (!it->streamChecked) {
+                    if (!cache.count(it->clip) && shouldStreamAudioClip(assets, it->clip)) {
+                        budget_.report({memoryBytes(), 0});
+                        budget_.admit({memoryBytes() + 64 * 1024, 0});
+                        it->stream = std::make_shared<StreamedAudioClip>(assets, it->clip);
+                        budget_.report({memoryBytes(), 0});
+                    }
+                    it->streamChecked = true;
+                }
+                const auto* samples = it->stream ? nullptr : &load(assets, it->clip);
+                const auto count = it->stream ? it->stream->frames() : samples->size() / 2;
+                if (!count) {
+                    throw std::runtime_error("Empty audio clip");
+                }
+                auto sample = [&](std::size_t index, int channel) {
+                    return it->stream ? it->stream->sample(index, channel)
+                                      : (*samples)[index * 2 + channel];
+                };
                 for (int frame = 0; frame < frames; ++frame) {
                     if (it->cursor >= count) {
                         if (!it->shot && a->looping) {
@@ -225,9 +313,9 @@ class AudioSystem {
                     float gain = a->volume * envelope.samples[frame];
                     for (int channel = 0; channel < 2; ++channel) {
                         float pan = channel == 0 ? gains.left : gains.right;
-                        mix[frame * 2 + channel] += (samples[index * 2 + channel] * (1 - blend) +
-                                                     samples[next * 2 + channel] * blend) *
-                                                    gain * pan;
+                        mix[frame * 2 + channel] +=
+                            (sample(index, channel) * (1 - blend) + sample(next, channel) * blend) *
+                            gain * pan;
                     }
                     it->cursor += a->pitch;
                 }
@@ -264,6 +352,7 @@ class AudioSystem {
                 source.stop();
             }
         });
+        budget_.report({memoryBytes(), 0});
         return mix;
     }
     void update(World& world, const AssetManager& assets, bool playing) {

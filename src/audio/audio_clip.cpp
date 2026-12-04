@@ -53,3 +53,64 @@ std::vector<float> decodeAudioClip(const AssetManager& assets, const std::string
     }
     return samples;
 }
+
+struct StreamedAudioClip::Impl {
+    ma_decoder decoder{};
+    std::array<float, 4096 * 2> window{};
+    ma_uint64 length = 0, start = 0, available = 0, position = 0;
+    explicit Impl(const AssetManager& assets, const std::string& path) {
+        const auto file = assets.resolve(path);
+        if (!audioAsset(file) || std::filesystem::file_size(file) > 32 * 1024 * 1024) {
+            throw std::runtime_error("Audio requires WAV or MP3 under 32 MiB");
+        }
+        auto config = ma_decoder_config_init(ma_format_f32, 2, 48000);
+#ifdef _WIN32
+        const auto result = ma_decoder_init_file_w(file.c_str(), &config, &decoder);
+#else
+        const auto result = ma_decoder_init_file(file.c_str(), &config, &decoder);
+#endif
+        if (result != MA_SUCCESS) {
+            throw std::runtime_error("Cannot open streamed audio");
+        }
+        if (ma_decoder_get_length_in_pcm_frames(&decoder, &length) != MA_SUCCESS || !length) {
+            ma_decoder_uninit(&decoder);
+            throw std::runtime_error("Cannot determine streamed audio duration");
+        }
+    }
+    ~Impl() {
+        ma_decoder_uninit(&decoder);
+    }
+};
+StreamedAudioClip::StreamedAudioClip(const AssetManager& assets, const std::string& path)
+    : impl_(std::make_unique<Impl>(assets, path)) {}
+StreamedAudioClip::~StreamedAudioClip() = default;
+std::size_t StreamedAudioClip::frames() const {
+    return impl_->length;
+}
+std::size_t StreamedAudioClip::memoryBytes() const {
+    return sizeof(Impl);
+}
+float StreamedAudioClip::sample(std::size_t frame, int channel) {
+    auto& s = *impl_;
+    if (frame >= s.length || channel < 0 || channel > 1) {
+        return 0;
+    }
+    if (!s.available || frame < s.start || frame >= s.start + s.available) {
+        const auto start = ma_uint64(frame / 4095 * 4095);
+        if (s.position != start && ma_decoder_seek_to_pcm_frame(&s.decoder, start) != MA_SUCCESS) {
+            throw std::runtime_error("Cannot seek streamed audio");
+        }
+        s.start = start;
+        const auto result =
+            ma_decoder_read_pcm_frames(&s.decoder, s.window.data(), 4096, &s.available);
+        s.position = start + s.available;
+        if ((result != MA_SUCCESS && result != MA_AT_END) || !s.available) {
+            throw std::runtime_error("Cannot decode streamed audio");
+        }
+    }
+    return s.window[(frame - s.start) * 2 + channel];
+}
+bool shouldStreamAudioClip(const AssetManager& assets, const std::string& path) {
+    StreamedAudioClip probe(assets, path);
+    return probe.frames() > 48000 * 10;
+}

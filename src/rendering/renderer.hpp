@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "animation/pose_throttle.hpp"
 #include "core/components.hpp"
 #include "core/ecs.hpp"
 #include "core/math.hpp"
+#include "core/resource_budget.hpp"
 #include "effects/camera_effects_renderer.hpp"
 #include "effects/decal_renderer.hpp"
 #include "effects/environment_renderer.hpp"
@@ -21,6 +23,7 @@
 #include "rendering/material_textures.hpp"
 #include "rendering/mesh.hpp"
 #include "rendering/occlusion_bake.hpp"
+#include "rendering/scene_bvh.hpp"
 #include "rendering/skybox_renderer.hpp"
 #include "scene/editor_grid.hpp"
 #include "terrain/foliage_renderer.hpp"
@@ -33,17 +36,21 @@
 class Renderer {
   public:
     struct MemoryUsage {
-        std::size_t meshGpu = 0, textureGpu = 0, shadowGpu = 0, colliderCpu = 0, modelJsonCpu = 0;
-        std::size_t meshCount = 0, modelDocumentCount = 0;
+        std::size_t meshGpu = 0, textureGpu = 0, shadowGpu = 0, colliderCpu = 0,
+                    modelRuntimeCpu = 0;
+        std::size_t meshCount = 0, modelRecordCount = 0;
     };
     MemoryUsage memoryUsage() const {
         MemoryUsage usage;
         for (const auto& mesh : meshes_) {
             if (mesh.vertexBuffer) {
-                usage.meshGpu += std::size_t(mesh.vertexCount) * sizeof(Vertex);
+                usage.meshGpu += std::size_t(mesh.vertexCount) * sizeof(Vertex) +
+                                 std::size_t(mesh.indexCount) * sizeof(std::uint32_t);
                 ++usage.meshCount;
             }
         }
+        usage.meshGpu += gpuSkinning_.gpuBytes();
+        usage.modelRuntimeCpu += gpuSkinning_.cpuBytes();
         usage.textureGpu = materialTextures_.gpuBytes();
         // Depth24 commonly occupies four bytes per texel on the driver.
         if (shadowTexture_) {
@@ -53,34 +60,16 @@ class Renderer {
         for (const auto& item : colliderTriangles_) {
             usage.colliderCpu += item.second.capacity() * sizeof(Vec3);
         }
-        // DOM estimate including vector capacity, string storage and typical
-        // std::map node links. No temporary serialization of large mesh arrays.
-        auto jsonBytes = [](const auto& self, const Json& value) -> std::size_t {
-            std::size_t bytes = sizeof(Json);
-            if (value.is_string()) {
-                return bytes + value.get_ref<const std::string&>().capacity();
-            }
-            if (value.is_array()) {
-                const auto& array = value.get_ref<const Json::array_t&>();
-                bytes += array.capacity() * sizeof(Json);
-                for (const auto& child : array) {
-                    bytes += self(self, child) - sizeof(Json);
-                }
-            } else if (value.is_object()) {
-                for (auto it = value.begin(); it != value.end(); ++it) {
-                    bytes += sizeof(std::string) + it.key().capacity() + 4 * sizeof(void*) +
-                             self(self, it.value());
-                }
-            }
-            return bytes;
-        };
-        for (const auto& item : modelDocuments_) {
-            usage.modelJsonCpu += jsonBytes(jsonBytes, item.second);
+        for (const auto& item : modelRecords_) {
+            usage.modelRuntimeCpu += item.second.storageBytes();
         }
-        usage.modelDocumentCount = modelDocuments_.size();
+        usage.modelRecordCount = modelRecords_.size();
         return usage;
     }
     std::string materialError, modelError;
+    unsigned poseUpdates = 0, poseReused = 0;
+    SceneBvh::Stats visibilityStats;
+    std::size_t visibilityTotal = 0;
     bool backfaceCulling =
         true; // Ordinary mesh/terrain faces; special two-sided passes retain their own policy.
     bool gpuInstancing = true; // Opaque compatible meshes batch automatically.
@@ -142,50 +131,12 @@ class Renderer {
             clearModelCache();
             modelRevision_ = modelAssetRevision;
         }
-        if (asynchronous) {
-            if (!requestModel(path, false)) {
-                return false;
-            }
-            return meshBounds(modelMeshes_.at(path), low, high);
+        if (!requestModel(path, !asynchronous)) {
+            return false;
         }
-        const auto& doc = cachedModelDocument(materialAssets_, path, &modelDocuments_);
-        if (doc.at("version") == 2) {
-            bool any = false;
-            const auto& parts = doc.at("parts");
-            if (!parts.is_array() || parts.empty() || parts.size() > 1024) {
-                throw std::runtime_error("Invalid model parts");
-            }
-            for (const auto& part : parts) {
-                Vec3 a{}, b{};
-                if (!modelBounds(assets,
-                                 part.at("mesh").get<std::string>(),
-                                 a,
-                                 b,
-                                 depth + 1,
-                                 asynchronous)) {
-                    continue;
-                }
-                if (!any) {
-                    low = a;
-                    high = b;
-                    any = true;
-                } else {
-                    low = {std::min(low.x, a.x), std::min(low.y, a.y), std::min(low.z, a.z)};
-                    high = {std::max(high.x, b.x), std::max(high.y, b.y), std::max(high.z, b.z)};
-                }
-            }
-            return any;
-        }
-        auto found = modelMeshes_.find(path);
-        if (found == modelMeshes_.end()) {
-            found = modelMeshes_
-                        .emplace(path,
-                                 createMesh(loadModelAsset(
-                                     materialAssets_, path, 0, -1, 0, &modelDocuments_)))
-                        .first;
-        }
-        return meshBounds(found->second, low, high);
+        return meshBounds(modelMeshes_.at(path), low, high);
     }
+
     // Call once, after the window's OpenGL context has been created. Returns
     // false, with the reason logged, if OpenGL cannot be set up.
     bool init();
@@ -197,7 +148,7 @@ class Renderer {
 
     // Copies a mesh to the graphics card. Put the returned handle in the
     // MeshRenderer of every entity that should be drawn with it.
-    MeshHandle createMesh(const MeshData& data);
+    MeshHandle createMesh(const MeshData& data, bool allowIndexing = true);
 
     // Clears the picture, which is `width` x `height` pixels, and draws every
     // entity that has a Transform and a MeshRenderer.
@@ -300,8 +251,11 @@ class Renderer {
     unsigned int colliderVertexArray_ = 0;
     unsigned int colliderVertexBuffer_ = 0;
     struct GpuMesh {
+        PoseThrottling::State poseThrottle;
         unsigned int vertexArray = 0;
         unsigned int vertexBuffer = 0;
+        unsigned int indexBuffer = 0;
+        int indexCount = 0;
         int vertexCount = 0;
         float radius = 0;
         Vec3 low{}, high{};
@@ -325,15 +279,18 @@ class Renderer {
     };
     // Reused across Scene/Game views. Entries are valid only during draw();
     // clear keeps capacity, so steady-state frames do not rebuild these arrays.
+    SceneBvh meshVisibility_;
+    std::vector<SceneBvh::Item> visibilityItems_;
+    std::unordered_set<std::uint64_t> visibilityCandidates_;
     std::vector<TransparentDraw> transparentDraws_;
     std::vector<ShadowCaster> shadowCasters_;
     std::vector<Lighting::Light> lights_;
 
     struct StreamedModel {
         MeshData mesh;
-        std::map<std::string, Json> documents;
+        std::map<std::string, RuntimeModel> records;
+        bool animated = false;
         std::map<std::string, GpuSkinning::PreparedSource> skinSources;
-        std::map<std::string, std::shared_ptr<const SkeletonPose>> skeletons;
     };
     std::map<std::string, std::future<StreamedModel>> pendingModels_;
     std::map<std::string, std::chrono::steady_clock::time_point> failedModels_;
@@ -344,9 +301,15 @@ class Renderer {
     void clearModelCache();
     unsigned modelRevision_ = 0;
     std::map<std::string, MeshHandle> modelMeshes_;
-    std::map<std::string, Json> modelDocuments_;
+    std::map<std::string, RuntimeModel> modelRecords_;
     GpuSkinning gpuSkinning_;
     std::vector<GpuMesh> meshes_; // MeshHandle::id is an index into this
+    std::set<std::string> protectedModels_;
+    ResourceBudget::Usage modelBudgetUsage() const;
+    ResourceBudget::Usage trimModelBudget();
+    void admitModelBudget(std::size_t cpu, std::size_t gpu);
+    void protectModel(const std::string& path);
+    ResourceBudget::Client modelBudget_{"models", [this] { return trimModelBudget(); }};
 
     // Flat colour, for lines.
     unsigned int unlitProgram_ = 0;

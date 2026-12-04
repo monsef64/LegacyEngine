@@ -676,6 +676,10 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
         }
         ImGui::TextWrapped("Model import settings: %s", settings.c_str());
         drawAssetPreview(assets, path, std::min(384.f, ImGui::GetContentRegionAvail().x), 1);
+        if (sourceModelAsset(path)) {
+            ImGui::TextWrapped(
+                "Scale is saved in a small .import.json sidecar. Original model bytes stay unchanged; no converted mesh is created.");
+        }
         EditorValues::InputFloat("Import scale", &scale, .001f, .1f, "%.6f");
         ImGui::TextWrapped(
             "Applied before Transform scale (0.000001 to 1000000). Shared instances and their Box collider bounds are updated.");
@@ -1641,16 +1645,14 @@ inline void drawInspector(World& world,
                             try {
                                 const auto& doc = BoneAttachments::skeleton(
                                     *assets, BoneAttachments::sourceModel(world, b->source));
-                                const auto& nodes = doc.at("nodes");
-                                std::string preview =
-                                    b->node >= 0 && size_t(b->node) < nodes.size()
-                                        ? nodes[b->node].value("name", std::string("Bone"))
-                                        : "Select bone/node";
+                                const auto& nodes = doc.names;
+                                std::string preview = b->node >= 0 && size_t(b->node) < nodes.size()
+                                                          ? nodes[b->node]
+                                                          : "Select bone/node";
                                 if (ImGui::BeginCombo("Bone", preview.c_str())) {
                                     for (size_t i = 0; i < nodes.size(); ++i) {
                                         ImGui::PushID(int(i));
-                                        auto text = nodes[i].value("name", std::string("Node")) +
-                                                    " [" + std::to_string(i) + "]";
+                                        auto text = nodes[i] + " [" + std::to_string(i) + "]";
                                         if (ImGui::Selectable(text.c_str(), b->node == int(i))) {
                                             b->node = int(i);
                                         }

@@ -1,10 +1,11 @@
 #pragma once
-#include "models/model_asset.hpp"
+#include "models/runtime_model.hpp"
 #include "models/skeleton_pose.hpp"
 #include "rendering/shader_data.hpp"
 #include <cstring>
 #include <glad/gl.h>
 #include <map>
+#include <set>
 
 // OpenGL 3.3 transform feedback skins once into the ordinary mesh VBO. All
 // subsequent passes (including cascaded shadows) consume the same GPU result.
@@ -87,9 +88,6 @@ class GpuSkinning {
             preparedSources_.insert_or_assign(path, std::move(source));
         }
     }
-    void publishSkeleton(const Json* root, std::shared_ptr<const SkeletonPose> pose) {
-        skeletons_.insert_or_assign(root, std::move(pose));
-    }
 
   private:
     std::map<std::string, PreparedSource> preparedSources_;
@@ -97,17 +95,11 @@ class GpuSkinning {
                   "Transform feedback requires tightly packed Vertex");
     struct Source {
         GLuint vao = 0, vertices = 0, ranges = 0, weights = 0, weightTexture = 0;
-        std::size_t count = 0;
+        std::size_t count = 0, bytes = 0;
         Vec3 low{}, high{};
     };
     std::map<std::string, Source> sources_;
-    std::map<const Json*, std::shared_ptr<const SkeletonPose>> skeletons_;
-    struct Binding {
-        int node;
-        std::vector<std::pair<int, Mat4>> bones;
-    };
-    std::map<const Json*, Binding> bindings_;
-    std::map<std::pair<const Json*, const Animation*>, std::vector<Mat4>> poses_;
+    std::map<std::pair<const RuntimeModel*, const Animation*>, std::vector<Mat4>> poses_;
     struct Output {
         std::vector<Mat4> palette;
         float scale = 0;
@@ -117,6 +109,7 @@ class GpuSkinning {
     std::map<std::pair<GLuint, GLintptr>, Output> outputs_;
     GLint weightsLocation_ = -1, paletteLocation_ = -1, scaleLocation_ = -1;
     GLuint program_ = 0, palette_ = 0, paletteTexture_ = 0;
+    std::size_t paletteBytes_ = 0;
     void init() {
         if (program_) {
             return;
@@ -156,6 +149,76 @@ class GpuSkinning {
     }
 
   public:
+    std::size_t cpuBytes() const {
+        std::size_t bytes = 0;
+        for (const auto& entry : preparedSources_) {
+            const auto& s = entry.second;
+            bytes += sizeof(s) + entry.first.capacity() + s.data.capacity() * sizeof(Vertex) +
+                     s.ranges.capacity() * sizeof(unsigned) +
+                     s.influences.capacity() * sizeof(float);
+        }
+        for (const auto& entry : poses_) {
+            bytes += entry.second.capacity() * sizeof(Mat4);
+        }
+        for (const auto& entry : outputs_) {
+            bytes += entry.second.palette.capacity() * sizeof(Mat4);
+        }
+        return bytes;
+    }
+    std::size_t gpuBytes() const {
+        std::size_t bytes = paletteBytes_;
+        for (const auto& entry : sources_) {
+            bytes += entry.second.bytes;
+        }
+        return bytes;
+    }
+    std::size_t pendingGpuBytes() const {
+        std::size_t bytes = 0;
+        for (const auto& entry : preparedSources_) {
+            const auto& s = entry.second;
+            bytes += s.data.size() * sizeof(Vertex) + s.ranges.size() * sizeof(unsigned) +
+                     s.influences.size() * sizeof(float);
+        }
+        return bytes;
+    }
+    void evict(const std::string& key, GLuint output) {
+        preparedSources_.erase(key);
+        const auto found = sources_.find(key);
+        if (found != sources_.end()) {
+            auto& s = found->second;
+            glDeleteVertexArrays(1, &s.vao);
+            GLuint buffers[]{s.vertices, s.ranges, s.weights};
+            glDeleteBuffers(3, buffers);
+            glDeleteTextures(1, &s.weightTexture);
+            sources_.erase(found);
+        }
+        for (auto it = outputs_.begin(); it != outputs_.end();) {
+            if (it->first.first == output) {
+                it = outputs_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    void evictUnprotected(const std::set<std::string>& pinned) {
+        for (auto it = preparedSources_.begin(); it != preparedSources_.end();) {
+            if (!pinned.count(it->first)) {
+                it = preparedSources_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        std::vector<std::string> unused;
+        for (const auto& entry : sources_) {
+            if (!pinned.count(entry.first)) {
+                unused.push_back(entry.first);
+            }
+        }
+        for (const auto& key : unused) {
+            evict(key, 0);
+        }
+        poses_.clear();
+    }
     void beginDraw() {
         poses_.clear();
     }
@@ -169,8 +232,6 @@ class GpuSkinning {
         }
         sources_.clear();
         preparedSources_.clear();
-        skeletons_.clear();
-        bindings_.clear();
         poses_.clear();
         outputs_.clear();
     }
@@ -180,10 +241,11 @@ class GpuSkinning {
         glDeleteBuffers(1, &palette_);
         glDeleteTextures(1, &paletteTexture_);
         program_ = palette_ = paletteTexture_ = 0;
+        paletteBytes_ = 0;
     }
     void skin(const std::string& key,
-              const Json& part,
-              const Json& root,
+              const RuntimeModel& part,
+              const RuntimeModel& root,
               const Animation& animation,
               GLuint output,
               Vec3& low,
@@ -194,47 +256,31 @@ class GpuSkinning {
         auto poseKey = std::make_pair(&root, &animation);
         auto pose = poses_.find(poseKey);
         if (pose == poses_.end()) {
-            auto skeleton = skeletons_.find(&root);
-            if (skeleton == skeletons_.end()) {
-                skeleton =
-                    skeletons_.emplace(&root, std::make_shared<const SkeletonPose>(root)).first;
+            if (!root.skeleton) {
+                throw std::runtime_error("Missing typed skeleton");
             }
-            pose = poses_.emplace(poseKey, skeleton->second->evaluate(animation)).first;
+            pose = poses_.emplace(poseKey, root.skeleton->evaluate(animation)).first;
         }
         const auto& global = pose->second;
-        const auto& bones = part.at("bones");
-        int node = part.at("node");
-        if (node < 0 || std::size_t(node) >= global.size() || !bones.is_array() ||
-            bones.size() > 4096) {
-            throw std::runtime_error("Invalid GPU skeleton");
-        }
-        auto binding = bindings_.find(&part);
-        if (binding == bindings_.end()) {
-            Binding decoded{node, {}};
-            decoded.bones.reserve(bones.size());
-            for (const auto& b : bones) {
-                int i = b.at("node");
-                if (i < 0 || std::size_t(i) >= global.size()) {
-                    throw std::runtime_error("Invalid bone node");
-                }
-                decoded.bones.push_back({i, modelMatrix(b.at("offset"))});
-            }
-            binding = bindings_.emplace(&part, std::move(decoded)).first;
+        if (part.node < 0 || std::size_t(part.node) >= global.size()) {
+            throw std::runtime_error("Invalid GPU skeleton node");
         }
         std::vector<Mat4> palette;
-        palette.reserve(binding->second.bones.size() + 1);
-        for (const auto& bone : binding->second.bones) {
+        palette.reserve(part.bones.size() + 1);
+        for (const auto& bone : part.bones) {
+            if (bone.first < 0 || std::size_t(bone.first) >= global.size()) {
+                throw std::runtime_error("Invalid GPU bone node");
+            }
             palette.push_back(multiply(global[bone.first], bone.second));
         }
-        palette.push_back(global[binding->second.node]);
+        palette.push_back(global[part.node]);
         auto found = sources_.find(key);
         if (found == sources_.end()) {
             auto prepared = preparedSources_.find(key);
-            PreparedSource fallback;
             if (prepared == preparedSources_.end()) {
-                fallback = prepareSource(part);
+                throw std::runtime_error("Missing prepared skin stream");
             }
-            auto& decoded = prepared == preparedSources_.end() ? fallback : prepared->second;
+            auto& decoded = prepared->second;
             const auto& data = decoded.data;
             const auto& ranges = decoded.ranges;
             const auto& influences = decoded.influences;
@@ -246,6 +292,8 @@ class GpuSkinning {
             }
             Source s;
             s.count = data.size();
+            s.bytes = data.size() * sizeof(Vertex) + ranges.size() * sizeof(unsigned) +
+                      influences.size() * sizeof(float);
             s.low = decoded.low;
             s.high = decoded.high;
             glGenVertexArrays(1, &s.vao);
@@ -290,7 +338,7 @@ class GpuSkinning {
             }
         }
         const auto& source = found->second;
-        float scale = modelImportScale(root) * modelImportScale(part);
+        float scale = root.scale * part.scale;
         auto& previous = outputs_[{output, outputOffset}];
         if (previous.scale == scale && previous.palette.size() == palette.size() &&
             !std::memcmp(previous.palette.data(), palette.data(), palette.size() * sizeof(Mat4))) {
@@ -324,6 +372,7 @@ class GpuSkinning {
             upload.push_back(normal);
         }
 
+        paletteBytes_ = upload.size() * sizeof(Mat4);
         glBindBuffer(GL_TEXTURE_BUFFER, palette_);
         glBufferData(GL_TEXTURE_BUFFER,
                      GLsizeiptr(upload.size() * sizeof(Mat4)),

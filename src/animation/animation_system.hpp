@@ -1,6 +1,7 @@
 #pragma once
 #include "animation/animation_clip.hpp"
 #include "animation/animator_system.hpp"
+#include "core/resource_budget.hpp"
 #include "core/worker_pool.hpp"
 #include <map>
 
@@ -25,6 +26,78 @@ class AnimationSystem {
     // CPU I/O/decompression and clip decoding never run in the frame callback.
     std::map<std::string, std::future<AnimationClip>> pendingClips_;
     std::map<std::string, AnimationClip> clips_;
+    std::size_t budgetBytes() const {
+        std::size_t bytes = 0;
+        std::set<const SkeletonPose*> skeletons;
+        auto count = [&](const AnimationClip& clip) {
+            bytes += sizeof(clip) + clip.model.capacity() +
+                     clip.tracks.capacity() * sizeof(AnimationTrack);
+            for (const auto& track : clip.tracks) {
+                bytes += track.target.capacity() + track.property.capacity() +
+                         track.keys.capacity() * sizeof(AnimationKey);
+            }
+            if (clip.skeleton && skeletons.insert(clip.skeleton.get()).second) {
+                bytes += clip.skeleton->storageBytes();
+            }
+        };
+        for (const auto& entry : clips_) {
+            bytes += entry.first.capacity();
+            count(entry.second);
+        }
+        for (const auto& entry : states_) {
+            count(entry.second.clip);
+            bytes += entry.second.asset.capacity() +
+                     (entry.second.originals.capacity() + entry.second.fadeValues.capacity()) *
+                         sizeof(Original);
+            for (const auto& value : entry.second.originals) {
+                bytes += value.property.capacity();
+            }
+            for (const auto& value : entry.second.fadeValues) {
+                bytes += value.property.capacity();
+            }
+        }
+        return bytes;
+    }
+    ResourceBudget::Usage trimBudget() {
+        for (auto it = clips_.begin(); it != clips_.end(); ++it) {
+            const bool active = std::any_of(states_.begin(), states_.end(), [&](const auto& entry) {
+                return entry.second.loaded && entry.second.asset == it->first;
+            });
+            if (!active) {
+                clips_.erase(it);
+                break;
+            }
+        }
+        return {budgetBytes(), 0};
+    }
+    ResourceBudget::Client budget_{"animation", [this] { return trimBudget(); }};
+    void storeClip(const std::string& path, AnimationClip clip) {
+        // State copies own any active property tracks; their typed skeleton
+        // payloads remain shared even when an idle cached clip is removed.
+        std::size_t incoming =
+            sizeof(clip) + clip.model.capacity() + clip.tracks.capacity() * sizeof(AnimationTrack);
+        for (const auto& track : clip.tracks) {
+            incoming += track.target.capacity() + track.property.capacity() +
+                        track.keys.capacity() * sizeof(AnimationKey);
+        }
+        if (clip.skeleton) {
+            incoming += clip.skeleton->storageBytes();
+        }
+        for (;;) {
+            const auto before = budgetBytes();
+            budget_.report({before, 0});
+            try {
+                budget_.admit({before + incoming, 0});
+                break;
+            } catch (const std::runtime_error&) {
+                if (trimBudget().cpu >= before) {
+                    throw;
+                }
+            }
+        }
+        clips_.insert_or_assign(path, std::move(clip));
+        budget_.report({budgetBytes(), 0});
+    }
     const AnimationClip* readyClip(const AssetManager& assets, const std::string& path) {
         // Cancelled/deleted owners need not request their completed jobs again.
         // Reap those futures so four abandoned loads cannot starve the queue.
@@ -36,7 +109,7 @@ class AnimationSystem {
                     if (clips_.size() >= 64) {
                         clips_.erase(clips_.begin());
                     }
-                    clips_.insert_or_assign(it->first, std::move(loaded));
+                    storeClip(it->first, std::move(loaded));
                 } catch (const std::exception&) {
                 }
                 it = pendingClips_.erase(it);
@@ -68,7 +141,8 @@ class AnimationSystem {
         }
         auto future = std::move(job->second);
         pendingClips_.erase(job);
-        return &clips_.emplace(path, future.get()).first->second;
+        storeClip(path, future.get());
+        return &clips_.at(path);
     }
 
     static void restore(World& world, State& state) {
@@ -149,7 +223,11 @@ class AnimationSystem {
     std::vector<Event> events;
     void publishPreloaded(std::map<std::string, AnimationClip> clips,
                           const std::filesystem::path& assetRoot) {
-        clips_ = std::move(clips);
+        clips_.clear();
+        budget_.report({budgetBytes(), 0});
+        for (auto& entry : clips) {
+            storeClip(entry.first, std::move(entry.second));
+        }
         root_ = assetRoot;
     }
     void clear() {
@@ -158,6 +236,7 @@ class AnimationSystem {
         clips_.clear();
         events.clear();
         root_.clear();
+        budget_.report({});
     }
     void update(World& world, const AssetManager& assets, float seconds) {
         events.clear();
@@ -167,6 +246,7 @@ class AnimationSystem {
             clips_.clear();
             root_ = assets.root;
         }
+        budget_.report({budgetBytes(), 0});
         seconds = std::isfinite(seconds) ? std::clamp(seconds, 0.f, .25f) : 0;
         Animators::update(world, assets, seconds);
         world.each<Animation>([&](Entity owner, Animation& animation) {
@@ -238,11 +318,10 @@ class AnimationSystem {
                         if (fading && !next.model.empty()) {
                             const auto& doc = *next.skeleton;
                             auto from = animation.blendFrozenPose.empty()
-                                            ? modelLocalTRS(doc,
-                                                            animation.blendSourceAnimation,
-                                                            animation.blendSourceTime)
+                                            ? doc.local(animation.blendSourceAnimation,
+                                                        animation.blendSourceTime)
                                             : animation.blendFrozenPose;
-                            auto to = modelLocalTRS(doc, animation.modelAnimation, animation.time);
+                            auto to = doc.local(animation.modelAnimation, animation.time);
                             for (std::size_t i = 0; i < to.size(); ++i) {
                                 const float t = animation.blendWeight;
                                 to[i] = {from[i].position + (to[i].position - from[i].position) * t,
@@ -268,7 +347,17 @@ class AnimationSystem {
                         state.fadeTime = 0;
                         state.fadeDuration = std::min(command.duration, next.duration);
                         animation.blendWeight = state.fadeDuration > 0 ? 0 : 1;
+                        // Admission includes active state track copies, not only
+                        // the shared clip cache. Skeleton bytes are conservative.
+                        budget_.report({budgetBytes(), 0});
+                        std::size_t nextBytes = next.tracks.capacity() * sizeof(AnimationTrack);
+                        for (const auto& track : next.tracks) {
+                            nextBytes += track.keys.capacity() * sizeof(AnimationKey) +
+                                         track.target.capacity() + track.property.capacity();
+                        }
+                        budget_.admit({budgetBytes() + nextBytes, 0});
                         state.clip = std::move(next);
+                        budget_.report({budgetBytes(), 0});
                         state.loaded = true;
                         state.recapture = false;
                         state.asset = animation.clip = command.clip;
@@ -286,7 +375,15 @@ class AnimationSystem {
                     if (!state.loaded && command.action == AnimationAction::Play) {
                         auto clip = *prepared;
                         auto originals = capture(world, owner, clip);
+                        budget_.report({budgetBytes(), 0});
+                        std::size_t clipBytes = clip.tracks.capacity() * sizeof(AnimationTrack);
+                        for (const auto& track : clip.tracks) {
+                            clipBytes += track.keys.capacity() * sizeof(AnimationKey) +
+                                         track.target.capacity() + track.property.capacity();
+                        }
+                        budget_.admit({budgetBytes() + clipBytes, 0});
                         state.clip = std::move(clip);
+                        budget_.report({budgetBytes(), 0});
                         state.originals = std::move(originals);
                         state.loaded = true;
                     }
@@ -393,5 +490,6 @@ class AnimationSystem {
                 ++it;
             }
         }
+        budget_.report({budgetBytes(), 0});
     }
 };

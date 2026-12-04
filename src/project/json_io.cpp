@@ -1,4 +1,5 @@
 #include "project/json_io.hpp"
+#include <cmath>
 #include <simdjson.h>
 namespace {
 Json convert(simdjson::dom::element element, int depth) {
@@ -134,28 +135,110 @@ Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard)
 #include <mutex>
 namespace {
 std::atomic<std::uint64_t> containerGeneration{0};
+std::mutex containerCacheMutex;
+std::shared_ptr<const Json> retainedContainer;
+} // namespace
+void releaseModelContainerCache() {
+    std::lock_guard<std::mutex> lock(containerCacheMutex);
+    retainedContainer.reset();
 }
 void invalidateModelContainer() {
     ++containerGeneration;
+    releaseModelContainerCache();
 }
-std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path) {
-    static std::mutex mutex;
+std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path,
+                                               const std::string& reference) {
+    auto& mutex = containerCacheMutex;
     static std::filesystem::path key;
+    static std::string referenceKey;
+    static bool cachedSettingsExist = false;
     static std::filesystem::file_time_type modified;
     static std::uintmax_t bytes = 0;
     static std::uint64_t generation = 0;
-    static std::shared_ptr<const Json> cached;
+    auto& cached = retainedContainer;
+    struct DependencyStamp {
+        std::filesystem::path path;
+        std::filesystem::file_time_type stamp;
+        std::uintmax_t size;
+    };
+    static std::vector<DependencyStamp> dependencies;
     const auto file = std::filesystem::absolute(path).lexically_normal();
     const auto stamp = std::filesystem::last_write_time(file);
     const auto size = std::filesystem::file_size(file);
     const auto version = containerGeneration.load();
+    const auto settingsFile = std::filesystem::path(file.string() + ".import.json");
+    const bool settingsExist =
+        sourceModelAsset(file.generic_string()) && std::filesystem::is_regular_file(settingsFile);
     {
         std::lock_guard<std::mutex> lock(mutex);
-        if (cached && key == file && modified == stamp && bytes == size && generation == version) {
-            return cached;
+        if (cached && key == file && referenceKey == reference && modified == stamp &&
+            bytes == size && generation == version && cachedSettingsExist == settingsExist) {
+            bool unchanged = true;
+            for (const auto& dependency : dependencies) {
+                std::error_code ec;
+                const auto changed = std::filesystem::last_write_time(dependency.path, ec);
+                if (ec || changed != dependency.stamp ||
+                    std::filesystem::file_size(dependency.path, ec) != dependency.size || ec) {
+                    unchanged = false;
+                    break;
+                }
+            }
+            if (unchanged) {
+                return cached;
+            }
         }
     }
-    auto document = std::make_shared<const Json>(readJsonFile(file, 256 * 1024 * 1024));
+    std::vector<DependencyStamp> sourceDependencies;
+    if (sourceModelAsset(file.generic_string())) {
+        for (const auto& dependency : modelSourceDependencies(file)) {
+            sourceDependencies.push_back({dependency,
+                                          std::filesystem::last_write_time(dependency),
+                                          std::filesystem::file_size(dependency)});
+        }
+    }
+    Json decoded = sourceModelAsset(file.generic_string()) ? decodeSourceModel(file)
+                                                           : readJsonFile(file, 256 * 1024 * 1024);
+    if (settingsExist) {
+        const auto settings = readJsonFile(settingsFile, 4096);
+        if (settings.value("format", "") != "LegacyModelImport" ||
+            settings.value("version", 0) != 1) {
+            throw std::runtime_error("Invalid source model import settings");
+        }
+        const auto scale = settings.at("importScale").get<float>();
+        if (!std::isfinite(scale) || scale < .000001f || scale > 1000000.f) {
+            throw std::runtime_error("Import scale must be between 0.000001 and 1000000");
+        }
+        decoded["importScale"] = scale;
+    }
+    if (sourceModelAsset(file.generic_string()) && !reference.empty()) {
+        const auto old = file.filename().generic_string();
+        auto remap = [&](auto&& self, Json& value) -> void {
+            if (value.is_string()) {
+                auto text = value.get<std::string>();
+                if (text == old || text.compare(0, old.size() + 1, old + "#") == 0) {
+                    value = reference + text.substr(old.size());
+                }
+            } else if (value.is_object() || value.is_array()) {
+                for (auto& child : value) {
+                    self(self, child);
+                }
+            }
+        };
+        remap(remap, decoded);
+        if (decoded.contains("subAssetNames")) {
+            Json labels = Json::object();
+            for (auto it = decoded["subAssetNames"].begin(); it != decoded["subAssetNames"].end();
+                 ++it) {
+                auto name = it.key();
+                if (name.compare(0, old.size() + 1, old + "#") == 0) {
+                    name = reference + name.substr(old.size());
+                }
+                labels[name] = it.value();
+            }
+            decoded["subAssetNames"] = std::move(labels);
+        }
+    }
+    auto document = std::make_shared<const Json>(std::move(decoded));
     // Large containers are still readable, but don't retain an unbounded DOM.
     // The import format's decoded byte limit remains enforced by readJsonFile.
     std::uint64_t decodedBytes = size;
@@ -179,7 +262,10 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
             std::filesystem::last_write_time(file) == stamp &&
             std::filesystem::file_size(file) == size) {
             cached = document;
+            dependencies = std::move(sourceDependencies);
             key = file;
+            referenceKey = reference;
+            cachedSettingsExist = settingsExist;
             modified = stamp;
             bytes = size;
             generation = version;

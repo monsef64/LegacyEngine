@@ -416,11 +416,10 @@ symmetrically, including terrain colliders and stationary trigger overlaps.
 Assets folder, preserving nested paths and empty directories. Dropping a folder
 from the OS file manager uses the same background import queue. Existing folder
 names get numbered copies rather than merging or overwriting. Supported model
-sources inside the copied tree are converted in their own subfolders; the original
-files and relative resource layout remain in place. Import still rejects symlinks,
+sources inside the copied tree remain unchanged and load directly through Assimp;
+relative buffer/material/texture layouts remain in place. Import still rejects symlinks,
 unsupported Blender sources and oversized batches (10,000 files, 1 GiB total,
-256 MiB per file); model conversion failures are reported without deleting the
-copied source tree.
+256 MiB per file). Model decoding errors are reported when opening the source.
 
 **Alt+left-drag** starts Scene orbit even after editing an Inspector/script text
 field. It transfers focus to Scene, commits the active transform gesture, and
@@ -442,7 +441,7 @@ Manual verification (no automated tests):
 
 - Import a folder containing two nested subfolders with identically named files,
   an empty directory, and a glTF with relative textures/bin files. Verify paths,
-  converted model placement and materials. Repeat import and check numbered
+  original model placement, unchanged source files and decoded materials. Repeat import and check numbered
   copies, then select multiple folders and try OS folder drag/drop.
 - Select a model, edit an Inspector text field, then Alt+left-drag in Scene.
   Confirm continuous orbit on Windows, including over a gizmo. Check plain
@@ -477,15 +476,14 @@ establish that every reported bake-start failure has the same cause.
 
 ## Texture quality and packed model containers
 
-New model imports store meshes, animation clips, materials and encoded textures in
-one `.mesh` container, not a generated asset folder. Expand its arrow in either
-Asset Browser layout to select or drag individual subassets. References such as
-`Character.mesh#Animation_0.leanim` identify virtual members, not filesystem files.
-Materials remain editable through the Inspector; saving updates the container.
-Move/copy/rename the owning model to keep its members together. Older separate-file
-models remain supported. Packed models are bounded to 256 MiB of decoded JSON;
-each encoded texture is bounded to 32 MiB. Texture rendering retains its existing
-image dimension limits, so packing does not bypass renderer resource budgets.
+Original OBJ/GLB/glTF/FBX files are not converted on disk. Expand the source model's
+arrow in either Asset Browser layout to select virtual mesh/material/animation
+members such as `Character.fbx#Walk.leanim`. Source subassets are read-only; use
+standalone overrides to edit materials/clips. Model Import scale writes only a
+small `.import.json` sidecar, not converted geometry; Transform scale is independent.
+Legacy packed engine containers still load and retain their editing behavior.
+Decoded model data remains bounded to 256 MiB, with a 32 MiB encoded texture budget.
+See [source models](models.md) for companion import/export and compatibility limits.
 
 The multiple-object Inspector exposes fields on components shared by the whole
 selection. Mixed fields are marked; editing a vector axis preserves other axes on
@@ -870,3 +868,116 @@ Undo/redo retain at most 64 entries and prune older entries above 32 MiB of trac
 pool/signature storage per stack. The latest entry is always kept, even if oversized.
 The baseline and untracked component-owned payloads are additional; this is not a
 hard total-process memory cap. Large scenes may therefore have fewer undo steps.
+
+### Atomic Theme
+
+Editor Settings > Theme > Atomic Theme adds a classic charcoal editor palette,
+rounded bordered grey controls with top-lit gradients, and cyan selection accents.
+Existing numeric theme preferences retain their meaning. Theme changes do not
+rebuild fonts or change project assets. Editor syntax and whitespace checks passed;
+visual comparison with the reference screenshot remains pending.
+
+### Optional GPU texture compression
+
+**Project > Rendering Settings > GPU texture compression (BC3)** opts into lossy
+GPU block compression for supported color textures. It defaults off. Unsupported
+GPUs retain RGBA8; normal maps, baked lightmaps and full-resolution previews remain
+uncompressed. Source images stay unchanged. Changing this setting invalidates the
+material texture cache; initial uploads can take longer. This reduces resident
+GPU storage where supported, not source decoding RAM or archive size.
+
+### Transform Undo memory
+
+Transform-only edits retain changed Transform values rather than another full
+World snapshot per history entry. Multi-object values and selection are retained.
+Structural edits, component edits and parent bookkeeping changes use the existing
+snapshot fallback. One complete baseline remains in memory, and committing or
+restoring can still temporarily copy the World. The history limit remains 64
+entries with the existing per-stack memory ceiling.
+
+### Shared resource cache budgets
+
+**Project > Rendering Settings > Cache budgets CPU/GPU (MiB)** configures shared
+resident-cache admission limits, default **512 MiB CPU / 512 MiB GPU**. Each value
+must be 64–8192 MiB; press Enter to apply. The setting is disabled during Play,
+supports Undo/Redo and is saved in Rendering.json for exported players. Older
+settings versions default to 512/512. Lower limits apply at subsequent admissions;
+changing them does not synchronously evict a scene while the setting is edited.
+The Profiler shows combined managed usage against both limits.
+
+Models, all MaterialTextureCache instances (including terrain/foliage), AudioSystem
+and AnimationSystem participate in the same main-thread pressure coordinator.
+Clients with the least recent activity are asked to reclaim unused resources.
+Textures evict old-frame entries; audio evicts clips without active/paused voices;
+animation evicts cached clips not referenced by loaded states; model eviction
+retires unreferenced model groups, skin streams and typed metadata. Current World
+model references, source/part dependencies and preload model/texture working sets
+are protected. Over-budget active sets cause descriptive load errors, not silent
+eviction of resources in use. Existing local texture/audio/count safety caps also
+remain in effect.
+
+These are managed-cache budgets, **not hard process RAM or total driver VRAM
+limits**. Pending worker decode results, transient parsing/mixing/pose allocations,
+miniaudio internal decoder memory, physics, Undo, UI, framebuffers/shadows and
+unrelated subsystem allocations are not globally reserved. Reporting is estimated
+and may lag dynamic active-state growth until the next update. Compression uploads
+use conservative admission estimates. Actual RSS/VRAM still needs profiling.
+
+### Distance-based animation pose throttling
+
+Enable **Project > Rendering Settings > Distance-based animation pose throttling**
+to reduce distant skeletal pose/skinning work. Default is off, including for older
+projects. It is saved for exported players, supports Undo/Redo and cannot be changed
+from this panel during Play. Rates are full rendering rate below 30 world units,
+approximately 30 Hz from 30–80, and 15 Hz beyond 80. Distance is measured to the
+current conservative scaled mesh sphere rather than only its origin.
+
+Only visual skeletal poses are held between samples; there is no interpolation.
+Animation clocks, transitions, gameplay/property tracks and events still run at the
+normal update rate. Active crossfades and their completion, animation commands,
+clip/event-instance changes and clock rewinds force a refresh. Enabled Bone
+Attachment source ancestry, Scene/editor views and prefab previews bypass the
+throttle. Returning to a closer view/rate forces an immediate refresh. Shared
+Scene/Game views can therefore eliminate the saving while Scene is also rendering
+full-rate. Shadow passes reuse the same held visual mesh, not a different pose.
+Profiler shows updated/reused visual pose counts for the last rendered view.
+
+This is distance-based throttling, not offscreen culling: near offscreen objects
+remain full-rate. Held distant poses can look less smooth. Desktop checks of
+multiple cameras, attachments, crossfades and shadows are still needed; no measured
+FPS improvement is claimed from the display-free scheduling checks alone.
+
+### Mesh visibility hierarchy
+
+Ordinary mesh draw collection now queries a CPU bounding-volume hierarchy (BVH)
+before material resolution. It rejects whole out-of-frustum groups, then applies
+the original sphere test to surviving leaves. The hierarchy refits moving/animated
+bounds every view, rebuilds on membership changes, and periodically rebuilds after
+movement to keep partitions useful. Scaled conservative sphere bounds preserve
+rotation, mirrors and non-uniform scale handling. Draw iteration/transparent sort
+order is unchanged. Profiler last-view BVH counters show leaf sphere checks and
+rejected groups.
+
+This is mesh visibility broad-phase acceleration, not a whole-scene streaming or
+GPU-driven rendering rewrite. Gathering/refitting bounds and draw-packet traversal
+still scan mesh entities. Terrain/particles/effect-specific culling, shadow passes,
+occlusion and the selected-camera visibility-preview path keep their existing
+logic. It does not skip gameplay, animation clocks or physics. Desktop inspection
+and large-scene profiling are pending; fewer plane tests alone do not prove a
+net FPS improvement for every scene.
+
+### Component and structural Undo deltas
+
+Beyond Transform-only values, history can now retain sparse **changed-entity**
+component bundles for property edits, component add/remove and structural edits.
+All registered components on changed entity slots are copied as values, with
+allocator metadata so restoring deleted/reused slots preserves IDs/generations.
+Entity identities are part of history signatures. Dense edits fall back to full
+snapshots when the sparse representation would be larger. One complete baseline
+and temporary World staging remain; this is not a zero-copy Undo system.
+
+These are entity-granularity deltas, not per-field commands. Sparse-set index arrays
+and entity allocator metadata still consume space; shared payload behavior follows
+existing World snapshot semantics. Selection and filesystem callbacks retain their
+prior Undo/Redo ordering. Desktop terrain/prefab/hierarchy/Play rollback workflows
+still require interactive verification.

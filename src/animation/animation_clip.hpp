@@ -3,6 +3,7 @@
 #include "assets/assets.hpp"
 #include "core/hierarchy.hpp"
 #include "models/model_asset.hpp"
+#include "models/skeleton_pose.hpp"
 #include "project/json_io.hpp"
 #include <mutex>
 #include <set>
@@ -21,7 +22,7 @@ struct AnimationClip {
     int modelAnimation = -1;
     float duration = 1;
     std::vector<AnimationTrack> tracks;
-    std::shared_ptr<const Json> skeleton; // Runtime-only, geometry-free fade metadata.
+    std::shared_ptr<const SkeletonPose> skeleton; // Runtime-only, geometry-free fade metadata.
 };
 inline bool animationAsset(const std::string& path) {
     return materialPathValid(path) && AssetManager::extension(path) == ".leanim";
@@ -143,14 +144,14 @@ inline Json encodeAnimationClip(const AnimationClip& clip) {
     decodeAnimationClip(result);
     return result;
 }
-// Share only skeleton/key data across clips for the same packed model. Never
-// retain/copy its high-poly geometry just to interrupt a crossfade.
-inline std::shared_ptr<const Json> animationSkeletonMetadata(const std::filesystem::path& file,
-                                                             const Json& doc) {
+// Share typed skeleton/key data across clips for the same source or legacy model.
+// Never retain JSON or geometry just to interrupt a crossfade.
+inline std::shared_ptr<const SkeletonPose>
+animationSkeletonMetadata(const std::filesystem::path& file, const Json& doc) {
     struct Entry {
         std::filesystem::file_time_type stamp;
         std::uintmax_t size;
-        std::weak_ptr<const Json> data;
+        std::weak_ptr<const SkeletonPose> data;
     };
     static std::mutex mutex;
     static std::map<std::filesystem::path, Entry> cache;
@@ -165,8 +166,7 @@ inline std::shared_ptr<const Json> animationSkeletonMetadata(const std::filesyst
             }
         }
     }
-    auto result = std::make_shared<const Json>(
-        Json{{"nodes", doc.at("nodes")}, {"animations", doc.at("animations")}});
+    auto result = std::make_shared<const SkeletonPose>(doc);
     std::lock_guard<std::mutex> guard(mutex);
     auto found = cache.find(file);
     if (found != cache.end() && found->second.stamp == stamp && found->second.size == size) {
@@ -188,7 +188,8 @@ inline AnimationClip loadAnimationClip(const AssetManager& assets, const std::st
     std::shared_ptr<const Json> container;
     AnimationClip clip;
     if (embeddedAsset(path)) {
-        container = readModelContainer(assetContainerPath(file));
+        container =
+            readModelContainer(assetContainerPath(file), assetContainerPath(path).generic_string());
         clip = decodeAnimationClip(container->at("embeddedAssets").at(embeddedAssetName(path)));
     } else {
         clip = decodeAnimationClip(readJsonFile(file, 4 * 1024 * 1024));
@@ -196,7 +197,7 @@ inline AnimationClip loadAnimationClip(const AssetManager& assets, const std::st
     if (!clip.model.empty()) {
         const auto modelFile = assetContainerPath(assets.resolve(clip.model));
         if (!container || modelFile != assetContainerPath(file)) {
-            container = readModelContainer(modelFile);
+            container = readModelContainer(modelFile, clip.model);
         }
         const auto& doc = *container;
         clip.skeleton = animationSkeletonMetadata(modelFile, doc);
@@ -209,6 +210,7 @@ inline AnimationClip loadAnimationClip(const AssetManager& assets, const std::st
             throw std::runtime_error("Invalid model animation duration");
         }
     }
+    releaseModelContainerCache();
     return clip;
 }
 inline void

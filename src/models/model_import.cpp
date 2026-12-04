@@ -1,6 +1,7 @@
 #include "models/model_import.hpp"
 #include "materials/material_io.hpp"
 #include <algorithm>
+#include <assimp/DefaultIOSystem.h>
 #include <assimp/Importer.hpp>
 #include <assimp/config.h>
 #include <assimp/material.h>
@@ -9,21 +10,20 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <sstream>
 
 std::string modelImportExtensions() {
-    return "obj;gltf;glb";
+    return "obj;gltf;glb;fbx";
 }
 
 bool importableModel(const std::filesystem::path& path) {
     const auto extension = AssetManager::extension(path);
-    return extension == ".obj" || extension == ".gltf" || extension == ".glb";
+    return extension == ".obj" || extension == ".gltf" || extension == ".glb" ||
+           extension == ".fbx";
 }
-std::string importModel(AssetManager& assets,
-                        const std::filesystem::path& source,
-                        const std::string& folder,
-                        bool publishRevision) {
+Json decodeSourceModel(const std::filesystem::path& source) {
     if (!importableModel(source.string())) {
-        throw std::runtime_error("Supported model formats: OBJ, GLB and glTF only");
+        throw std::runtime_error("Supported model formats: OBJ, GLB, glTF and FBX only");
     }
     if (!std::filesystem::is_regular_file(source) ||
         std::filesystem::file_size(source) > 256 * 1024 * 1024) {
@@ -126,25 +126,11 @@ std::string importModel(AssetManager& assets,
                               {"duration", duration},
                               {"channels", channels}});
     }
-    const auto prefix = std::filesystem::path(folder);
-    const auto stem = source.stem().string();
-    bool richModel = scene->mNumAnimations || scene->mNumTextures || meshNodes.size() > 1;
-    for (unsigned i = 0; i < scene->mNumMeshes; ++i) {
-        richModel |= scene->mMeshes[i]->HasBones();
-    }
-    for (unsigned i = 0; i < scene->mNumMaterials; ++i) {
-        for (int type = aiTextureType_DIFFUSE; type <= aiTextureType_UNKNOWN; ++type) {
-            richModel |= scene->mMaterials[i]->GetTextureCount(aiTextureType(type)) != 0;
-        }
-    }
-    const std::string extension = richModel ? ".model" : ".mesh";
-    auto path = (prefix / (stem + extension)).generic_string();
-    for (unsigned i = 2; std::filesystem::exists(assets.resolve(path)); ++i) {
-        path = (prefix / (stem + " (" + std::to_string(i) + ")" + extension)).generic_string();
-    }
-    // Keep generated files alongside the model, grouped by its manifest in the
-    // browser rather than exposing a generated directory as a separate asset.
+    const auto path = source.filename().generic_string();
+    const auto prefix = std::filesystem::path{};
     std::vector<std::string> generated;
+    std::map<std::string, Json> generatedDocuments;
+    std::map<std::string, std::vector<unsigned char>> generatedImages;
     Json subAssetNames = Json::object(), embeddedAssets = Json::object();
     std::vector<std::string> embeddedReferences;
     auto allocateEmbedded = [&](const std::string& leaf) {
@@ -157,10 +143,6 @@ std::string importModel(AssetManager& assets,
         const auto name = std::filesystem::path(leaf).filename();
         const auto base = std::filesystem::path(path).stem().string() + "__" + name.stem().string();
         auto candidate = (prefix / (base + name.extension().string())).generic_string();
-        for (unsigned i = 2; std::filesystem::exists(assets.resolve(candidate)); ++i) {
-            candidate = (prefix / (base + "_" + std::to_string(i) + name.extension().string()))
-                            .generic_string();
-        }
         generated.push_back(candidate);
         subAssetNames[candidate] = name.stem().string();
         return candidate;
@@ -186,7 +168,7 @@ std::string importModel(AssetManager& assets,
                     if (!materialTexturePath(file)) {
                         throw std::runtime_error("Unsupported embedded texture format");
                     }
-                    std::ofstream out(assets.resolve(file), std::ios::binary);
+                    std::ostringstream out(std::ios::binary);
                     if (!embedded->mHeight) {
                         if (embedded->mWidth > 256 * 1024 * 1024) {
                             throw std::runtime_error("Embedded texture too large");
@@ -212,7 +194,8 @@ std::string importModel(AssetManager& assets,
                             out.write(reinterpret_cast<const char*>(bgra), 4);
                         }
                     }
-                    out.close();
+                    const auto encoded = out.str();
+                    generatedImages[file] = {encoded.begin(), encoded.end()};
                     if (!out) {
                         throw std::runtime_error("Cannot copy embedded texture");
                     }
@@ -231,12 +214,16 @@ std::string importModel(AssetManager& assets,
                     throw std::runtime_error("Invalid or oversized model texture");
                 }
                 const auto copied = allocateChild(label + file.extension().string());
-                std::filesystem::copy_file(file, assets.resolve(copied));
+                std::ifstream input(file, std::ios::binary);
+                if (!input) {
+                    throw std::runtime_error("Cannot read model texture");
+                }
+                generatedImages[copied] = {std::istreambuf_iterator<char>(input),
+                                           std::istreambuf_iterator<char>()};
                 return copied;
             } catch (const std::exception& error) {
                 while (generated.size() > before) {
-                    std::error_code ignored;
-                    std::filesystem::remove(assets.resolve(generated.back()), ignored);
+                    generatedImages.erase(generated.back());
                     subAssetNames.erase(generated.back());
                     generated.pop_back();
                 }
@@ -334,7 +321,7 @@ std::string importModel(AssetManager& assets,
                     materialName.length) {
                     subAssetNames[materialPath] = materialName.C_Str();
                 }
-                saveMaterial(assets, materialPath, material);
+                generatedDocuments[materialPath] = materialJson(material);
                 found = materials.emplace(mesh->mMaterialIndex, materialPath).first;
             }
             parts.push_back(
@@ -384,24 +371,22 @@ std::string importModel(AssetManager& assets,
                 allocateEmbedded(std::filesystem::path(file).filename().string());
             packedPaths[file] = reference;
             if (AssetManager::extension(file) == ".mat") {
-                embeddedAssets[embeddedAssetName(reference)] =
-                    readJsonFile(assets.resolve(file), 64 * 1024);
+                embeddedAssets[embeddedAssetName(reference)] = generatedDocuments.at(file);
             } else {
-                std::ifstream input(assets.resolve(file), std::ios::binary);
-                const auto size = std::filesystem::file_size(assets.resolve(file));
+                const auto& image = generatedImages.at(file);
+                const auto size = image.size();
                 if (size > 32 * 1024 * 1024) {
                     throw std::runtime_error("Packed texture exceeds 32 MiB");
                 }
                 std::string hex;
                 hex.reserve(size * 2);
                 constexpr char digits[] = "0123456789abcdef";
-                char byte;
-                while (input.get(byte)) {
+                for (auto byte : image) {
                     const auto value = static_cast<unsigned char>(byte);
                     hex += digits[value >> 4];
                     hex += digits[value & 15];
                 }
-                if (!input.eof() || hex.size() != size * 2) {
+                if (hex.size() != size * 2) {
                     throw std::runtime_error("Cannot pack model texture");
                 }
                 embeddedAssets[embeddedAssetName(reference)] =
@@ -441,19 +426,122 @@ std::string importModel(AssetManager& assets,
         if (packed.dump().size() > 256 * 1024 * 1024) {
             throw std::runtime_error("Packed model exceeds 256 MiB");
         }
-        writeJsonFile(assets.resolve(path), packed);
-        for (const auto& file : generated) {
-            std::error_code ignored;
-            std::filesystem::remove(assets.resolve(file), ignored);
+        return packed;
+    } catch (...) {
+        throw;
+    }
+}
+
+std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::path& source) {
+    if (!importableModel(source) || !std::filesystem::is_regular_file(source) ||
+        std::filesystem::file_size(source) > 256ull * 1024 * 1024) {
+        throw std::runtime_error("Expected a source model smaller than 256 MiB");
+    }
+    struct Dependencies : Assimp::DefaultIOSystem {
+        mutable std::set<std::filesystem::path> files;
+        Assimp::IOStream* Open(const char* path, const char* mode = "rb") override {
+            auto* stream = Assimp::DefaultIOSystem::Open(path, mode);
+            if (stream) {
+                files.insert(std::filesystem::weakly_canonical(std::filesystem::u8path(path)));
+            }
+            return stream;
+        }
+    };
+    const auto original = std::filesystem::weakly_canonical(source);
+    auto* io = new Dependencies;
+    Assimp::Importer reader;
+    reader.SetIOHandler(io);
+    const auto* scene = reader.ReadFile(original.string(), aiProcess_Triangulate);
+    if (!scene) {
+        throw std::runtime_error(std::string("Cannot load source model: ") +
+                                 reader.GetErrorString());
+    }
+    auto dependencies = io->files;
+    for (unsigned i = 0; i < scene->mNumMaterials; ++i) {
+        for (int type = aiTextureType_DIFFUSE; type <= aiTextureType_UNKNOWN; ++type) {
+            for (unsigned n = 0; n < scene->mMaterials[i]->GetTextureCount(aiTextureType(type));
+                 ++n) {
+                aiString name;
+                if (scene->mMaterials[i]->GetTexture(aiTextureType(type), n, &name) != AI_SUCCESS ||
+                    scene->GetEmbeddedTexture(name.C_Str())) {
+                    continue;
+                }
+                std::string text = name.C_Str();
+                std::replace(text.begin(), text.end(), '\\', '/');
+                dependencies.insert(
+                    std::filesystem::weakly_canonical(original.parent_path() / text));
+            }
+        }
+    }
+    const auto settings = std::filesystem::path(original.string() + ".import.json");
+    if (std::filesystem::is_regular_file(settings)) {
+        dependencies.insert(settings);
+    }
+    return dependencies;
+}
+std::string importModel(AssetManager& assets,
+                        const std::filesystem::path& source,
+                        const std::string& folder,
+                        bool publishRevision) {
+    if (!importableModel(source)) {
+        throw std::runtime_error("Expected OBJ, GLB, glTF or FBX");
+    }
+    if (std::filesystem::is_symlink(source)) {
+        throw std::runtime_error("Cannot import symbolic links");
+    }
+    const auto original = std::filesystem::weakly_canonical(source);
+    const auto dependencies = modelSourceDependencies(original);
+    // Preflight the complete companion set before copying. Never silently replace
+    // an existing texture/buffer belonging to another model.
+    for (const auto& file : dependencies) {
+        if (file == original) {
+            continue;
+        }
+        const auto relative = file.lexically_relative(original.parent_path());
+        if (relative.empty() || *relative.begin() == ".." || std::filesystem::is_symlink(file) ||
+            !std::filesystem::is_regular_file(file)) {
+            throw std::runtime_error(
+                "Keep model dependencies inside its source directory; use directory import to preserve the layout");
+        }
+        const auto target =
+            assets.resolve((std::filesystem::path(folder) / relative).generic_string());
+        if (std::filesystem::exists(target) && !std::filesystem::equivalent(file, target)) {
+            throw std::runtime_error(
+                "A model companion already exists at the destination; import the containing directory instead");
+        }
+    }
+    std::vector<std::filesystem::path> created;
+    try {
+        const auto path = assets.import(original, folder);
+        const auto target = assets.resolve(path);
+        if (!std::filesystem::equivalent(original, target)) {
+            created.push_back(target);
+        }
+        for (const auto& file : dependencies) {
+            if (file == original) {
+                continue;
+            }
+            const auto relative = file.lexically_relative(original.parent_path());
+            const auto destination =
+                assets.resolve((std::filesystem::path(folder) / relative).generic_string());
+            if (std::filesystem::exists(destination)) {
+                continue;
+            }
+            if (std::filesystem::file_size(file) > 256ull * 1024 * 1024) {
+                throw std::runtime_error("Model companion exceeds 256 MiB");
+            }
+            std::filesystem::create_directories(destination.parent_path());
+            std::filesystem::copy_file(file, destination);
+            created.push_back(destination);
         }
         if (publishRevision) {
             ++modelAssetRevision;
         }
         return path;
     } catch (...) {
-        std::error_code error;
-        for (const auto& file : generated) {
-            std::filesystem::remove(assets.resolve(file), error);
+        for (const auto& file : created) {
+            std::error_code ignored;
+            std::filesystem::remove(file, ignored);
         }
         throw;
     }

@@ -51,6 +51,21 @@ inline void drawProfiler(FrameProfiler& profiler,
             ImGui::TextDisabled("GPU memory usage: driver does not expose GL_NVX_gpu_memory_info");
         }
         if (ImGui::CollapsingHeader("Memory breakdown", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Text("Visual poses (last view): %u updated, %u reused",
+                        renderer.poseUpdates,
+                        renderer.poseReused);
+            ImGui::Text("Mesh BVH (last view): %zu sphere checks / %zu meshes; %zu groups rejected",
+                        renderer.visibilityStats.leaves,
+                        renderer.visibilityTotal,
+                        renderer.visibilityStats.rejected);
+            const auto cacheUsage = ResourceBudget::shared().total();
+            const auto cacheLimit = ResourceBudget::shared().limit;
+            ImGui::Text("Shared caches CPU %.1f / %.1f MiB; GPU %.1f / %.1f MiB",
+                        cacheUsage.cpu / (1024.f * 1024),
+                        cacheLimit.cpu / (1024.f * 1024),
+                        cacheUsage.gpu / (1024.f * 1024),
+                        cacheLimit.gpu / (1024.f * 1024));
+
             static Renderer::MemoryUsage memory;
             static std::size_t sceneBytes = 0, undoBytes = 0, audioBytes = 0, clips = 0;
             static auto sampled = std::chrono::steady_clock::time_point{};
@@ -77,9 +92,9 @@ inline void drawProfiler(FrameProfiler& profiler,
                         memory.meshCount);
             ImGui::Text("Material textures (GPU estimate): %.2f MiB", memory.textureGpu / mib);
             ImGui::Text("Shadow atlas (GPU estimate): %.2f MiB", memory.shadowGpu / mib);
-            ImGui::Text("Model JSON DOM (CPU estimate): %.2f MiB (%zu documents)",
-                        memory.modelJsonCpu / mib,
-                        memory.modelDocumentCount);
+            ImGui::Text("Model runtime data (CPU estimate): %.2f MiB (%zu records)",
+                        memory.modelRuntimeCpu / mib,
+                        memory.modelRecordCount);
             ImGui::TextWrapped(
                 "Partial accounting, not a sum of process RAM. Pool estimates exclude component-owned strings/vectors, shared terrain, animation data, scripts, audio device buffers and physics bodies. GPU resources may also use driver/system RAM. Render targets, previews, fonts, allocator overhead and driver caches are not attributed here.");
         }
