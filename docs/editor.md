@@ -61,9 +61,11 @@ under **Rendering**. **Settings > Editor Settings > Always Show Colliders** show
 unselected Scene colliders in translucent green; the selected collider stays
 bright green. **Debug > Show Game Colliders** controls the separate Game overlay.
 
-**Classic Light** uses light-grey panels, blue selections, bordered controls and
-top-lit glossy buttons inspired by the older editor. Select it under
-**Settings > Editor Settings > Theme**; the choice persists between launches.
+Choose a theme under **Settings > Editor Settings > Theme**. Available themes:
+**Dark Theme**, **Light Theme**, **Purple Comfy**, **Rounded Visual Studio**,
+**Classic Steam**, **Comfortable Dark Cyan**, and **Dark Red**. The choice persists
+between launches. Dark/Light use the Dear ImGui built-in styles; the five named
+ImThemes presets use their supplied colors and metrics without added gloss.
 
 ## Reference layout and orientation gizmo
 
@@ -73,10 +75,6 @@ and Assets/Console tabs across the bottom left and center. Assets
 is initially selected. **Windows > Reset layout** restores this arrangement.
 The updated default uses a new dockspace identifier so older saved layouts do
 not hide the change; subsequent custom arrangements are still saved normally.
-
-Choose **Settings > Editor Settings > Theme > Classic Dark** for the
-reference-inspired charcoal panels, grey glossy buttons and muted blue selections.
-The earlier light **Classic Light** theme remains available.
 
 The Scene viewport's upper-right orientation gizmo shows colored X/Y/Z axes.
 Click a colored axis endpoint to snap to the positive direction, or a pale
@@ -869,13 +867,19 @@ pool/signature storage per stack. The latest entry is always kept, even if overs
 The baseline and untracked component-owned payloads are additional; this is not a
 hard total-process memory cap. Large scenes may therefore have fewer undo steps.
 
-### Atomic Theme
+### Editor theme presets
 
-Editor Settings > Theme > Atomic Theme adds a classic charcoal editor palette,
-rounded bordered grey controls with top-lit gradients, and cyan selection accents.
-Existing numeric theme preferences retain their meaning. Theme changes do not
-rebuild fonts or change project assets. Editor syntax and whitespace checks passed;
-visual comparison with the reference screenshot remains pending.
+The previous Legacy Dark, Grey, Classic Light, Classic Dark and Atomic themes
+have been removed. Old numeric preferences fall back to Dark Theme; newly saved
+preferences retain the selected replacement theme. Switching resets all style
+metrics and colors without rebuilding fonts or changing project assets.
+
+ImThemes credits: Purple Comfy by RegularLunar; Rounded Visual Studio by
+RedNicStone; Classic Steam by metasprite; Comfortable Dark Cyan by SouthCraftX;
+Dark Red (original title “DUCK RED nope! is DARK RED”) by for40255. Exported legacy
+TabActive/TabUnfocused/NavHighlight names map to current ImGui equivalents; the
+old close-button width maps to TabCloseButtonMinWidthUnselected. Newer tab
+overlines use the corresponding selected-tab color.
 
 ### Optional GPU texture compression
 
@@ -1047,3 +1051,31 @@ LOD/morph math, compatibility limitations and pending GPU validation. The new pa
 uses height-based Lambert color; legacy texture layers remain stored and can be
 viewed with the Profiler's CDLOD comparison toggle. Existing terrain shadow and
 collision generation are retained, not replaced by the CDLOD visible mesh.
+
+### Custom TOML themes
+
+Create a `Themes` directory inside your project, or inside the editor's current
+working directory. Add files such as `Themes/dark.toml`. Open **Editor Settings**
+and choose its `themeName` in **Theme** (filename fallback when omitted). **Refresh themes** rescans files and reloads
+the selected theme; reopening settings also rescans. Hover a custom entry to see its full file path; duplicate names have separate UI identities. Selection persists by absolute
+file path, not list index. Missing/invalid selected files fall back to Dark Theme;
+errors appear in settings without rewriting the file or removing its preference.
+
+Start with [the example](examples/custom-theme.toml). The supported ImThemes TOML
+subset is root camelCase style assignments (the same metrics used by the bundled
+presets), followed by `[colors]` with quoted `rgba(R, G, B, A)` values. RGB uses
+0–255, alpha uses 0–1. Vectors use two-number arrays. Direction values are quoted
+`"Left"`, `"Right"` or `"None"` (None only for the window menu button). Comments
+begin with `#`. Legacy `TabActive`, `TabUnfocused`, `TabUnfocusedActive`,
+`NavHighlight` and `tabMinWidthForCloseButton` are accepted. Omitted fields inherit
+Dear ImGui Dark defaults, not the previously selected theme. No fonts are loaded.
+
+This is not a general TOML document loader: nested style tables, arbitrary
+metadata other than `themeName`, multiline arrays/strings, hexadecimal colors and alternate color array
+formats are not supported. Unknown fields, duplicate keys, malformed/nonfinite
+numbers and out-of-range colors are rejected with a line number. Files are limited
+to 256 KiB. Themes are local editor preferences, not gameplay rendering settings.
+
+Manual visual verification: copy the example, select it, change a color and refresh;
+restart to check persistence; try an invalid color to check error/fallback behavior.
+C++ syntax checks passed; desktop dropdown/restart verification remains pending.

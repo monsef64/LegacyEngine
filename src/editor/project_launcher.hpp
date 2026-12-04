@@ -137,7 +137,6 @@ launchProject(SDL_Window* window,
         ImGui::PopStyleVar();
         ProjectDialog::drawAll();
         ImGui::Render();
-        finishEditorTheme(ImGui::GetDrawData());
         int width = 1, height = 1;
         SDL_GetWindowSizeInPixels(window, &width, &height);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
