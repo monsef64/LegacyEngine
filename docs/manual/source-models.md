@@ -36,3 +36,7 @@ than a preconverted binary asset. This change does not promise lower RAM usage.
 FBX-enabled SDK v3 producer builds and relocated editor/player links passed on
 Linux, UCRT64 and MINGW64: https://github.com/monsef64/LegacyEngine/actions/runs/47351368838 .
 Published package digests are pinned in cmake/dependency-packages.json.
+
+One-flag v3 public downloads, SHA256 verification, configuration and legacy_json
+compilation subsequently passed on Linux, UCRT64 and MINGW64:
+https://github.com/monsef64/LegacyEngine/actions/runs/47353469880 .
