@@ -416,11 +416,10 @@ symmetrically, including terrain colliders and stationary trigger overlaps.
 Assets folder, preserving nested paths and empty directories. Dropping a folder
 from the OS file manager uses the same background import queue. Existing folder
 names get numbered copies rather than merging or overwriting. Supported model
-sources inside the copied tree are converted in their own subfolders; the original
-files and relative resource layout remain in place. Import still rejects symlinks,
+sources inside the copied tree remain unchanged and load directly through Assimp;
+relative buffer/material/texture layouts remain in place. Import still rejects symlinks,
 unsupported Blender sources and oversized batches (10,000 files, 1 GiB total,
-256 MiB per file); model conversion failures are reported without deleting the
-copied source tree.
+256 MiB per file). Model decoding errors are reported when opening the source.
 
 **Alt+left-drag** starts Scene orbit even after editing an Inspector/script text
 field. It transfers focus to Scene, commits the active transform gesture, and
@@ -442,7 +441,7 @@ Manual verification (no automated tests):
 
 - Import a folder containing two nested subfolders with identically named files,
   an empty directory, and a glTF with relative textures/bin files. Verify paths,
-  converted model placement and materials. Repeat import and check numbered
+  original model placement, unchanged source files and decoded materials. Repeat import and check numbered
   copies, then select multiple folders and try OS folder drag/drop.
 - Select a model, edit an Inspector text field, then Alt+left-drag in Scene.
   Confirm continuous orbit on Windows, including over a gizmo. Check plain
@@ -477,15 +476,13 @@ establish that every reported bake-start failure has the same cause.
 
 ## Texture quality and packed model containers
 
-New model imports store meshes, animation clips, materials and encoded textures in
-one `.mesh` container, not a generated asset folder. Expand its arrow in either
-Asset Browser layout to select or drag individual subassets. References such as
-`Character.mesh#Animation_0.leanim` identify virtual members, not filesystem files.
-Materials remain editable through the Inspector; saving updates the container.
-Move/copy/rename the owning model to keep its members together. Older separate-file
-models remain supported. Packed models are bounded to 256 MiB of decoded JSON;
-each encoded texture is bounded to 32 MiB. Texture rendering retains its existing
-image dimension limits, so packing does not bypass renderer resource budgets.
+Original OBJ/GLB/glTF/FBX files are not converted on disk. Expand the source model's
+arrow in either Asset Browser layout to select virtual mesh/material/animation
+members such as `Character.fbx#Walk.leanim`. Source subassets are read-only; use
+standalone overrides to edit materials/clips, and Transform scale for sizing.
+Legacy packed engine containers still load and retain their editing behavior.
+Decoded model data remains bounded to 256 MiB, with a 32 MiB encoded texture budget.
+See [source models](models.md) for companion import/export and compatibility limits.
 
 The multiple-object Inspector exposes fields on components shared by the whole
 selection. Mixed fields are marked; editing a vector axis preserves other axes on

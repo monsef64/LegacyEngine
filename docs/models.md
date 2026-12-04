@@ -1,10 +1,10 @@
 # Importing static and animated 3D models
 
-Use **Assets > Import > Files / Models** for **OBJ, GLB or glTF only**.
-OBJ imports geometry/materials; skeletal glTF/GLB also preserve supported bones
-and animation clips. Keep external glTF buffers/textures next to the source.
-The importer uses the BSD-licensed Assimp dependency. Other source model formats
-are not supported. Existing converted engine model assets remain usable.
+Use **Assets > Import > Files / Models** for **OBJ, GLB, glTF and FBX**.
+Original model files remain in their source formats, byte-for-byte. No `.mesh`,
+`.model`, `.lemesh` or hidden converted cache is generated on disk. Assimp decodes
+geometry, materials, skeletons and supported animation data in memory as needed.
+Existing converted engine model assets remain readable for backward compatibility.
 
 ## Directories and destination folders
 
@@ -16,35 +16,37 @@ Symbolic links and recursive imports into the source are rejected. Limits are
 10,000 files, 1 GiB total, and 256 MiB per file. Copy failures remove the incomplete
 new destination. Source files/directories are never modified.
 
-Directory imports also convert recognized model sources after copying. Original
-models, textures and dependencies remain in the copied structure. Failed model
-conversions are reported while retaining copied files and successful conversions.
-A single model import bakes geometry and copies supported referenced textures;
-external files (such as a glTF .bin) must exist beside the source during import.
+Directory imports copy the tree unchanged and preserve dependency layouts. Single
+model import copies the original plus companions opened by Assimp (OBJ MTL, glTF
+buffers, external textures). Keep dependencies under the source model's directory;
+paths escaping it or colliding with existing destination files are rejected. Use
+**Import Directory** for complete multi-model packs. Existing files are never
+silently overwritten. Source edits can change virtual subasset names/references.
 
 ## Meshes and materials
 
-New imports use `.mesh` for a single geometry-only mesh (no textures, bones or
-animations), and `.model` for textured, skeletal, animated or multi-part models.
-Both remain a single container with virtual mesh, material, texture and animation
-subassets. Expand the model's arrow in the Asset Browser to access them;
-no generated folder or sibling material/texture files remain after a successful
-single-model conversion. Older `.lemesh`/`.mesh` separate-file layouts still load.
-Container references use `Model.model#Member.ext` (or legacy `.mesh` owners);
-move/copy/rename the owner rather than trying to move a virtual member separately.
+Expand the original source file in the Asset Browser to inspect virtual mesh,
+material, texture and animation subassets. For example,
+`Models/Character.fbx#Walk.leanim` or `Models/Character.glb#Mesh_0.mesh`.
+These are in-memory views, not converted files. Virtual `.mesh` names identify
+geometry inside the original source; there is no physical engine mesh file.
+Move/copy/rename the source owner rather than an individual virtual member.
+
+Original-model subassets are read-only. Adjust instance Transform scale instead
+of applying engine import scale. Use standalone material/animation assets for
+editable overrides; the engine refuses to write JSON/compressed bytes into a
+source model. Legacy engine containers keep their existing editable behavior.
 
 Mesh parts and material assignments are preserved. Normals and the first UV
 channel are imported; absent normals are generated. Point/line-only models are
 rejected. Limits include 500,000 triangles total, 1024 mesh parts, 256 MiB per source
-and 256 MiB of packed JSON, with a 32 MiB encoded-image budget per texture.
+and 256 MiB of decoded model data, with a 32 MiB encoded-image budget per texture.
 
-Basic diffuse colors, diffuse textures and normal maps are converted. Compressed
-PNG/JPEG-compatible embedded textures are copied; uncompressed embedded textures
-are written as TGA. Unsupported or missing textures are listed as import warnings
+Basic diffuse colors, diffuse textures and normal maps are decoded. Embedded
+textures are exposed in memory without writing extracted image files. Unsupported or missing textures are listed as import warnings
 and fall back to material color. This is **not full PBR conversion**: metallic,
 roughness, opacity/blending, special shaders, layered/procedural textures and other
-source-specific material features are not reproduced. Edit virtual `.mat` subassets
-in Inspector. Source cameras/lights are not instantiated. Imported clips use the
+source-specific material features are not reproduced. Use standalone `.mat` overrides for editable source-model materials. Source cameras/lights are not instantiated. Imported clips use the
 Animation component and existing cross-fades. The controller-backed Animator can
 drive this player; AnimatorSheet and additive blending are not supported.
 
@@ -118,7 +120,7 @@ no loading speedup has been benchmarked.
 
 ## Zstandard asset storage
 
-Newly imported/resaved `.mesh`, `.lemesh`, `.leanim`, `.terrain`, `.mat`, `.prefab`
+Newly saved standalone or legacy `.mesh`, `.lemesh`, `.leanim`, `.terrain`, `.mat`, `.prefab`
 and `.controller` documents use the existing `LEMZ0002` CBOR/Zstandard envelope.
 The shared writer applies this to embedded-model edits as well, preserving compressed
 storage on save. Old JSON and zlib-compressed engine assets remain readable; no
@@ -141,3 +143,18 @@ animation data. JSON parsing now releases its input/tape workspace after each pa
 instead of retaining the largest allocation on every worker. This addresses retained
 CPU RAM independently of compression. Runtime RAM still depends on loaded assets,
 GPU-driver allocations and scene complexity; no fixed RSS reduction is promised.
+
+
+## Source formats and runtime cost
+
+Original sources and their external companions are packaged unchanged in exports
+(with outer Zstd chunk compression). Export dependency discovery asks Assimp for
+buffer/material/texture files, including binary GLB/FBX inputs; the standalone
+player uses the same loader. Update the player template when rebuilding.
+
+Source loading avoids disk conversion, not in-memory decoding. It can take longer
+and use more transient RAM than preconverted assets. Shared decoded containers
+are cached in memory, with source/companion size and timestamp invalidation. Large
+sources still have decoding and geometry limits. Source format support is not a
+promise of all FBX features: source cameras/lights, morph animation and full PBR
+remain unsupported. Inspect geometry, materials, skeletons and animation on desktop.

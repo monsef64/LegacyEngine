@@ -237,6 +237,10 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                 if (relative.empty() || *relative.begin() == "..") {
                     throw std::runtime_error("Source model dependency escapes Assets");
                 }
+                if (!inventory.count(relative.generic_string())) {
+                    throw std::runtime_error("Missing source model companion in export: " +
+                                             relative.generic_string());
+                }
                 include(relative.generic_string());
             }
             continue; // Assimp reads original GLB/FBX/OBJ/glTF; never parse as engine JSON.

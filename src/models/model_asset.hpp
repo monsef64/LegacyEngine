@@ -10,8 +10,8 @@
 
 inline bool modelAsset(const std::string& path) {
     return materialPathValid(path) &&
-           (sourceModelAsset(path) || AssetManager::extension(path) == ".mesh" ||
-            AssetManager::extension(path) == ".model" ||
+           ((!embeddedAsset(path) && sourceModelAsset(path)) ||
+            AssetManager::extension(path) == ".mesh" || AssetManager::extension(path) == ".model" ||
             AssetManager::extension(path) == ".lemesh");
 }
 constexpr std::size_t maxModelVertices = 1500000;
@@ -43,7 +43,7 @@ inline float modelImportScale(const Json& json) {
 }
 inline Json modelDocument(const AssetManager& assets, const std::string& path) {
     if (!modelAsset(path)) {
-        throw std::runtime_error("Expected a .mesh or .model asset");
+        throw std::runtime_error("Expected an OBJ, GLB, glTF, FBX or legacy engine model asset");
     }
     auto json = embeddedAsset(path) ? readJsonFile(assets.resolve(path), 256 * 1024 * 1024, path)
                                     : *readModelContainer(assets.resolve(path), path);

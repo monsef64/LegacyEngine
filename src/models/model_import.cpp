@@ -433,6 +433,10 @@ Json decodeSourceModel(const std::filesystem::path& source) {
 }
 
 std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::path& source) {
+    if (!importableModel(source) || !std::filesystem::is_regular_file(source) ||
+        std::filesystem::file_size(source) > 256ull * 1024 * 1024) {
+        throw std::runtime_error("Expected a source model smaller than 256 MiB");
+    }
     struct Dependencies : Assimp::DefaultIOSystem {
         mutable std::set<std::filesystem::path> files;
         Assimp::IOStream* Open(const char* path, const char* mode = "rb") override {
@@ -477,6 +481,9 @@ std::string importModel(AssetManager& assets,
                         bool publishRevision) {
     if (!importableModel(source)) {
         throw std::runtime_error("Expected OBJ, GLB, glTF or FBX");
+    }
+    if (std::filesystem::is_symlink(source)) {
+        throw std::runtime_error("Cannot import symbolic links");
     }
     const auto original = std::filesystem::weakly_canonical(source);
     const auto dependencies = modelSourceDependencies(original);
