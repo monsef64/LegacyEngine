@@ -1,5 +1,6 @@
 #pragma once
 #include "animation/animator_controller.hpp"
+#include "core/diagnostic_log.hpp"
 #include "core/hierarchy.hpp"
 #include "editor/selection.hpp"
 #include "effects/camera_effects_io.hpp"
@@ -411,6 +412,13 @@ class EditorHistory {
         }
         auto next = capture(world, selection, std::move(signature));
         compact(baseline_, next);
+        Diagnostics::record("undo.commit", [&] {
+            return std::string(baseline_.entityDelta           ? "entity delta"
+                               : !baseline_.transforms.empty() ? "transform delta"
+                                                               : "snapshot") +
+                   " changed_entities=" + std::to_string(baseline_.changedEntities.size()) +
+                   " transforms=" + std::to_string(baseline_.transforms.size());
+        });
         push(undo_, std::move(baseline_));
         redo_.clear();
         baseline_ = std::move(next);
@@ -662,6 +670,7 @@ class EditorHistory {
         }
         hierarchySelection = baseline_.selected;
         hierarchyPrimary = selection;
+        Diagnostics::record("undo.restore", [&] { return &from == &undo_ ? "undo" : "redo"; });
         return true;
     }
 };

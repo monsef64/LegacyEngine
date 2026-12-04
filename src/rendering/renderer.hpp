@@ -66,6 +66,9 @@ class Renderer {
         usage.modelRecordCount = modelRecords_.size();
         return usage;
     }
+    const Cdlod::Counters& terrainCounters() const {
+        return terrainRenderer_.cdlodStats();
+    }
     std::string materialError, modelError;
     unsigned poseUpdates = 0, poseReused = 0;
     SceneBvh::Stats visibilityStats;

@@ -981,3 +981,69 @@ and entity allocator metadata still consume space; shared payload behavior follo
 existing World snapshot semantics. Selection and filesystem callbacks retain their
 prior Undo/Redo ordering. Desktop terrain/prefab/hierarchy/Play rollback workflows
 still require interactive verification.
+
+### Resident memory attribution and diagnostic logs
+
+Open **Profiler > Resident RAM details (OS pages)** and click **Capture resident
+pages**. Linux reads `/proc/self/smaps`, groups all mappings by pathname/anonymous
+label, and displays RSS, private/shared resident pages, proportional RSS (PSS), and
+swap. The rows reconcile to that capture's total. Virtual mapping sizes are in
+hover details and exports; they are not physical RAM. Windows scans committed
+regions with VirtualQuery/QueryWorkingSetEx and groups resident pages as images,
+mapped files, or private allocations; PSS is unavailable there. Windows runtime
+validation remains pending. Captures are non-atomic and allocate report buffers,
+so they can differ from the process RSS counter sampled at another instant.
+
+Use the filter to locate libraries/mappings; zero-resident mappings remain listed.
+**Save resident report + log snapshot** writes `resident-memory.txt` in the displayed
+log directory, including separate managed-cache allocation estimates. The previous
+report is overwritten. Optional five-second capturing runs only while this panel
+is expanded and sampling is not paused; capture manually if scan overhead matters.
+
+An OS mapping is not an engine subsystem. Anonymous heap pages contain allocations
+from multiple systems plus allocator-retained free pages. GPU/system driver pages,
+shared pages and special mappings follow OS accounting semantics. There is no
+honest way to distribute every byte of a 500 MiB process among engine subsystems
+from the existing counters. Engine allocation/capacity estimates remain separate,
+are partial, and **must not be added to RSS or subtracted to claim an exact unknown
+remainder**. Full allocation call-stack attribution requires an external profiler
+or a future tagged allocator covering third-party libraries as well.
+
+**Profiler > Detailed diagnostic logging** displays the persistent log directory
+and lifecycle event toggle. Editor and exported player SDL logs go to `engine.log`;
+resource events include model queue/ready/failure, texture dimensions/GPU bytes,
+audio decoding/streaming, budget reclamation/rejection, Undo commits/restores and
+requested memory snapshots. Entries carry epoch-millisecond timestamps, thread
+IDs and categories. Existing errors remain logged even if lifecycle detail is off.
+Set `LEGACYENGINE_VERBOSE_LOG=1` before launching for SDL debug verbosity.
+
+Logs rotate at 8 MiB each, with three backups (about 32 MiB total per log directory).
+No unbounded in-memory history or per-frame logging queue is added. Crash signal
+handlers still use their minimal raw stderr path, not allocating/locking file I/O.
+This is diagnostic lifecycle coverage, **not literally every allocation, script
+instruction, property edit or GPU call**. Multiple simultaneous engine processes
+sharing the same preference directory do not have cross-process log locking.
+Paths and script log messages can contain private data: review reports/logs before
+sharing. Disk errors are visible in the panel; do not assume logging is available
+on read-only/full storage.
+
+### Named project creation
+
+New Project's selected filename supplies the project name and its parent supplies
+the destination directory. Selecting `Games/My Game.legacy` now creates
+`Games/My Game/My Game.legacy`, with Assets and Settings inside that folder.
+Invalid cross-platform filename characters/control bytes are removed; trailing
+spaces/dots are stripped, empty names default to New Project, Windows reserved
+names are prefixed, and long names are shortened without splitting UTF-8 sequences.
+An existing project directory is never overwritten. If the initial save fails,
+only the new directory created by this operation is removed. Error messages remain
+visible in the launcher. Open Project and Save As retain their existing paths.
+
+### CDLOD terrain
+
+The visible terrain pass now defaults to instanced, heightmap-sampled CDLOD. See
+[CDLOD design and manual verification](manual/cdlod.md) for the full implementation,
+LOD/morph math, compatibility limitations and pending GPU validation. The new pass
+uses height-based Lambert color; legacy texture layers remain stored and can be
+viewed with the Profiler's CDLOD comparison toggle. Existing terrain shadow and
+collision generation are retained, not replaced by the CDLOD visible mesh.

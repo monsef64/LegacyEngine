@@ -528,9 +528,14 @@ void Renderer::pumpModels() {
                 gpuSkinning_.publishSource(source.first, std::move(source.second));
             }
             modelBudget_.report(modelBudgetUsage());
+            Diagnostics::record("model.ready", [&] {
+                return path + " vertices=" + std::to_string(result.mesh.vertices.size()) +
+                       " records=" + std::to_string(result.records.size());
+            });
             failedModels_.erase(path);
         } catch (const std::exception& error) {
             modelError = path + ": " + error.what();
+            Diagnostics::record("model.failed", [&] { return modelError; });
             if (failedModels_.size() >= 256 && !failedModels_.count(path)) {
                 failedModels_.erase(failedModels_.begin());
             }
@@ -610,6 +615,7 @@ bool Renderer::queueModel(const std::string& path) {
         return result;
     });
     if (request) {
+        Diagnostics::record("model.queue", [&] { return path; });
         pendingModels_.emplace(path, std::move(*request));
     }
     return false;

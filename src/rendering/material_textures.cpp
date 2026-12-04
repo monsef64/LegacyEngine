@@ -190,6 +190,11 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             bytes_ += entry.bytes;
             budget_.report({0, bytes_});
             entries_[cacheKey] = entry;
+            Diagnostics::record("texture.ready", [&] {
+                return path + " size=" + std::to_string(image.width) + "x" +
+                       std::to_string(image.height) + " gpu_bytes=" + std::to_string(entry.bytes) +
+                       " bc3_requested=" + std::to_string(supported);
+            });
             ++uploads_;
             failures_.erase(cacheKey);
             return entry.texture;

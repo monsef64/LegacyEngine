@@ -18,6 +18,7 @@
 #include "physics/physics.hpp"
 #include "physics/vehicle_visuals.hpp"
 #include "platform/application_lifecycle.hpp"
+#include "platform/engine_log.hpp"
 #include "platform/player_debug_console.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/game_export.hpp"
@@ -329,7 +330,8 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         updateHierarchy(world);
         audio.update(world, assets, true);
         world.each<AudioSource>([](Entity, AudioSource& source) { source.pendingEvents.clear(); });
-        physics.update(world, 0); // Match editor collider synchronization after parent/camera motion.
+        physics.update(world,
+                       0); // Match editor collider synchronization after parent/camera motion.
         Lasers::update(world, physics);
         Particles::update(world,
                           dt,
@@ -386,6 +388,8 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
 }
 } // namespace
 int main(int, char**) {
+    EngineLog::initialize();
+    SDL_Log("Starting exported LegacyPlayer");
     SDL_Window* window = nullptr;
     SDL_GLContext context = nullptr;
     int result = 1;
@@ -413,7 +417,9 @@ int main(int, char**) {
                                   720,
                                   SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
                                       SDL_WINDOW_HIGH_PIXEL_DENSITY);
-        if (window) SDL_SetWindowBordered(window, true);
+        if (window) {
+            SDL_SetWindowBordered(window, true);
+        }
         if (!window || (context = SDL_GL_CreateContext(window)) == nullptr) {
             throw std::runtime_error(SDL_GetError());
         }

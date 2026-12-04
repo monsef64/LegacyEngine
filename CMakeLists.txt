@@ -299,6 +299,7 @@ add_executable(LegacyEngine
   src/rendering/mesh.cpp
   src/physics/physics.cpp
   src/rendering/renderer.cpp
+  src/terrain/cdlod.cpp
   src/editor/transform_editor.cpp
 )
 # GUI subsystem prevents a console flashing at startup. SDL_main supplies WinMain;
@@ -337,7 +338,7 @@ target_link_libraries(LegacyEngine PRIVATE legacy_scripting SDL3::SDL3 Jolt glad
 target_link_libraries(LegacyEngine PRIVATE legacy_game_export)
 
 # Native standalone player template, configured and renamed by File > Export.
-add_executable(LegacyPlayer src/app/player.cpp src/rendering/mesh.cpp src/physics/physics.cpp src/rendering/renderer.cpp)
+add_executable(LegacyPlayer src/app/player.cpp src/rendering/mesh.cpp src/physics/physics.cpp src/rendering/renderer.cpp src/terrain/cdlod.cpp)
 target_include_directories(LegacyPlayer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(LegacyPlayer PRIVATE legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation legacy_game_export)
 add_custom_command(TARGET LegacyPlayer POST_BUILD

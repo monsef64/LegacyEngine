@@ -1,4 +1,5 @@
 #pragma once
+#include "core/diagnostic_log.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <functional>
@@ -6,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 // Main-thread resident-cache coordinator, not a process/driver allocation limit.
 // Callbacks run synchronously on the owning thread (including OpenGL eviction).
@@ -27,6 +29,17 @@ class Coordinator {
 
   public:
     Usage limit{512ull * 1024 * 1024, 512ull * 1024 * 1024};
+    struct Breakdown {
+        std::string name;
+        Usage usage;
+    };
+    std::vector<Breakdown> breakdown() const {
+        std::vector<Breakdown> rows;
+        for (const auto& entry : participants_) {
+            rows.push_back({entry.second.name, entry.second.usage});
+        }
+        return rows;
+    }
     Usage total() const {
         Usage usage;
         for (const auto& p : participants_) {
@@ -51,6 +64,10 @@ class Coordinator {
     // held by the requester cannot be invalidated by a reentrant trim.
     void admit(const void* id, Usage target) {
         if (target.cpu > limit.cpu || target.gpu > limit.gpu) {
+            Diagnostics::record("budget.reject", [&] {
+                return participants_.at(id).name + " request cpu=" + std::to_string(target.cpu) +
+                       " gpu=" + std::to_string(target.gpu);
+            });
             throw std::runtime_error("Resource request exceeds shared cache limit: " +
                                      participants_.at(id).name);
         }
@@ -73,12 +90,22 @@ class Coordinator {
                 }
             }
             if (oldest == participants_.end()) {
+                Diagnostics::record("budget.pinned", [&] {
+                    return participants_.at(id).name +
+                           " active set prevents admission cpu=" + std::to_string(target.cpu) +
+                           " gpu=" + std::to_string(target.gpu);
+                });
                 throw std::runtime_error("Shared resource budget exhausted loading " +
                                          participants_.at(id).name +
                                          "; active resources are protected");
             }
             const auto before = oldest->second.usage;
             const auto after = oldest->second.trim();
+            Diagnostics::record("budget.reclaim", [&] {
+                return oldest->second.name + " cpu=" + std::to_string(before.cpu) + "->" +
+                       std::to_string(after.cpu) + " gpu=" + std::to_string(before.gpu) + "->" +
+                       std::to_string(after.gpu);
+            });
             oldest->second.usage = after;
             oldest->second.touched = ++clock_;
             if (after.cpu >= before.cpu && after.gpu >= before.gpu) {

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/diagnostic_log.hpp"
 #include <SDL3/SDL.h>
 #include <chrono>
 #include <csignal>
@@ -42,6 +43,10 @@ inline const char* severity(SDL_LogPriority priority) {
     }
 }
 inline void SDLCALL terminal(void*, int category, SDL_LogPriority priority, const char* message) {
+    Diagnostics::record(
+        severity(priority),
+        [&] { return "category=" + std::to_string(category) + " " + (message ? message : ""); },
+        true);
     std::lock_guard<std::mutex> lock(outputMutex);
     const auto now = std::chrono::system_clock::now();
     const auto seconds = std::chrono::system_clock::to_time_t(now);
@@ -123,8 +128,17 @@ inline LONG WINAPI fatalException(EXCEPTION_POINTERS* info) {
 }
 #endif
 inline void initialize() {
+    if (auto* path = SDL_GetPrefPath("LegacyEngine", "LegacyEngine")) {
+        Diagnostics::configure(std::filesystem::path(path) / "Logs");
+        SDL_free(path);
+    }
     SDL_SetLogOutputFunction(terminal, nullptr);
-    SDL_SetLogPriorities(SDL_LOG_PRIORITY_INFO);
+    SDL_SetLogPriorities((SDL_getenv("LEGACYENGINE_VERBOSE_LOG") &&
+                          SDL_strcmp(SDL_getenv("LEGACYENGINE_VERBOSE_LOG"), "1") == 0)
+                             ? SDL_LOG_PRIORITY_DEBUG
+                             : SDL_LOG_PRIORITY_INFO);
+    SDL_Log("Diagnostic log directory: %s", Diagnostics::directory().string().c_str());
+    Diagnostics::record("session.start", [&] { return "Engine diagnostics initialized"; }, true);
     std::set_terminate([]() {
         try {
             if (auto error = std::current_exception()) {
