@@ -7,13 +7,198 @@
 #include "rendering/material_textures.hpp"
 #include "rendering/occlusion_bake.hpp"
 #include "rendering/shader_data.hpp"
+#include "terrain/cdlod.hpp"
 #include "terrain/terrain_mesh.hpp"
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 #include <map>
+#include <memory>
 #include <tuple>
 namespace Terrains {
+inline bool cdlodEnabled = true;
+inline bool cdlodTimers = false;
 class Renderer {
+    struct CdlodEntry {
+        std::unique_ptr<Cdlod::Renderer> renderer;
+        unsigned revision = ~0u;
+        std::uint64_t used = 0;
+    };
+    std::map<std::tuple<unsigned, unsigned, unsigned>, CdlodEntry> cdlod_;
+    Cdlod::Counters cdlodStats_;
+
+    void drawCdlod(World& world,
+                   const AssetManager& assets,
+                   const Mat4& vp,
+                   Vec3 eye,
+                   const std::vector<Lighting::Light>& lights) {
+        if (root_ != assets.root) {
+            shutdown();
+            root_ = assets.root;
+        }
+        // Retire old color meshes when switching to CDLOD; shadow meshes have
+        // their own compatibility cache and remain independent.
+        for (auto& entry : chunks_) {
+            release(entry.second);
+        }
+        chunks_.clear();
+        ++frame_;
+        cdlodStats_ = {};
+        struct State {
+            GLint program, vao, array, active, texture, ubo, indexed, cullMode, front;
+            GLboolean depth, cull, blend, mask;
+            State() {
+                glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+                glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+                glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array);
+                glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+                glActiveTexture(GL_TEXTURE0);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+                glGetIntegerv(GL_UNIFORM_BUFFER_BINDING, &ubo);
+                glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, 0, &indexed);
+                glGetIntegerv(GL_CULL_FACE_MODE, &cullMode);
+                glGetIntegerv(GL_FRONT_FACE, &front);
+                depth = glIsEnabled(GL_DEPTH_TEST);
+                cull = glIsEnabled(GL_CULL_FACE);
+                blend = glIsEnabled(GL_BLEND);
+                glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
+            }
+            ~State() {
+                glUseProgram(program);
+                glBindVertexArray(vao);
+                glBindBuffer(GL_ARRAY_BUFFER, array);
+                glBindBufferBase(GL_UNIFORM_BUFFER, 0, indexed);
+                glBindBuffer(GL_UNIFORM_BUFFER, ubo);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glActiveTexture(active);
+                glCullFace(cullMode);
+                glFrontFace(front);
+                glDepthMask(mask);
+                if (depth) {
+                    glEnable(GL_DEPTH_TEST);
+                } else {
+                    glDisable(GL_DEPTH_TEST);
+                }
+                if (cull) {
+                    glEnable(GL_CULL_FACE);
+                } else {
+                    glDisable(GL_CULL_FACE);
+                }
+                if (blend) {
+                    glEnable(GL_BLEND);
+                } else {
+                    glDisable(GL_BLEND);
+                }
+            }
+        } state;
+        world.eachReadOnly<Transform, Terrain>([&](Entity entity,
+                                                   const Transform& transform,
+                                                   const Terrain& terrain) {
+            if (!terrain.data || !isActive(world, entity)) {
+                return;
+            }
+            const auto& data = *terrain.data;
+            const auto key = std::make_tuple(entity.index, entity.generation, data.identity);
+            auto found = cdlod_.find(key);
+            if (found == cdlod_.end()) {
+                found = cdlod_.emplace(key, CdlodEntry{}).first;
+            }
+            auto& entry = found->second;
+            entry.used = frame_;
+            try {
+                if (!entry.renderer || entry.revision != data.shapeRevision) {
+                    if (data.heights.size() != std::size_t(data.resolution) * data.resolution ||
+                        data.heights.empty()) {
+                        throw std::runtime_error("Invalid CDLOD terrain height data");
+                    }
+                    const auto range =
+                        std::minmax_element(data.heights.begin(), data.heights.end());
+                    const float low = *range.first, high = *range.second;
+                    if (!std::isfinite(low) || !std::isfinite(high)) {
+                        throw std::runtime_error("Nonfinite terrain height");
+                    }
+                    std::vector<std::uint16_t> height(data.heights.size());
+                    for (std::size_t i = 0; i < height.size(); ++i) {
+                        if (!std::isfinite(data.heights[i])) {
+                            throw std::runtime_error("Nonfinite terrain height");
+                        }
+                        height[i] = std::uint16_t(
+                            std::clamp(high > low ? (data.heights[i] - low) / (high - low) : 0.f,
+                                       0.f,
+                                       1.f) *
+                                65535.f +
+                            .5f);
+                    }
+                    auto replacement = std::make_unique<Cdlod::Renderer>();
+                    Cdlod::Config config;
+                    config.resolution = unsigned(data.resolution);
+                    config.gridCells = std::min(16u, config.resolution - 1);
+                    config.sizeX = config.sizeZ = data.size;
+                    config.minHeight = low;
+                    config.maxHeight = high;
+                    replacement->load(config, height.data());
+                    if (entry.renderer) {
+                        entry.renderer->shutdown();
+                    }
+                    entry.renderer = std::move(replacement);
+                    entry.revision = data.shapeRevision;
+                    error.clear();
+                }
+                if (std::abs(transform.scale.x) < 1e-8f || std::abs(transform.scale.y) < 1e-8f ||
+                    std::abs(transform.scale.z) < 1e-8f) {
+                    return;
+                }
+                const auto rotation = rotationMatrix(normalize(transform.rotation));
+                const auto delta = eye - transform.position;
+                Cdlod::Frame frame;
+                frame.cameraLocal = {dot(delta, Vec3{rotation.m[0], rotation.m[1], rotation.m[2]}) /
+                                         transform.scale.x,
+                                     dot(delta, Vec3{rotation.m[3], rotation.m[4], rotation.m[5]}) /
+                                         transform.scale.y,
+                                     dot(delta, Vec3{rotation.m[6], rotation.m[7], rotation.m[8]}) /
+                                         transform.scale.z};
+                frame.terrainRelative =
+                    transformMatrix(transform.position - eye, transform.rotation, transform.scale);
+                frame.viewProjectionRelative =
+                    multiply(vp, transformMatrix(eye, Quat{}, Vec3{1, 1, 1}));
+                for (const auto& light : lights) {
+                    if (light.type == 0) {
+                        frame.lightDirection = light.direction * -1.f;
+                        break;
+                    }
+                }
+                glStencilFunc(GL_ALWAYS, LayerSettings::effective(world, entity), 0xff);
+                entry.renderer->timerQueries(cdlodTimers);
+                entry.renderer->draw(frame);
+                const auto& stats = entry.renderer->counters();
+                cdlodStats_.tested += stats.tested;
+                cdlodStats_.culled += stats.culled;
+                cdlodStats_.visibleNodes += stats.visibleNodes;
+                cdlodStats_.instances += stats.instances;
+                cdlodStats_.drawCalls += stats.drawCalls;
+                if (stats.gpuTimeAvailable) {
+                    cdlodStats_.gpuTimeAvailable = true;
+                    cdlodStats_.gpuMs += stats.gpuMs;
+                }
+
+            } catch (const std::exception& e) {
+                if (error != e.what()) {
+                    SDL_LogError(SDL_LOG_CATEGORY_RENDER, "CDLOD: %s", e.what());
+                }
+                error = e.what();
+            }
+        });
+        for (auto it = cdlod_.begin(); it != cdlod_.end();) {
+            if (frame_ - it->second.used > 120) {
+                if (it->second.renderer) {
+                    it->second.renderer->shutdown();
+                }
+                it = cdlod_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     struct Buffer {
         GLuint vao = 0, vbo = 0;
         int count = 0;
@@ -235,6 +420,9 @@ void main(){
     }
 
   public:
+    const Cdlod::Counters& cdlodStats() const {
+        return cdlodStats_;
+    }
     std::string error;
     // Exact surface only: no LOD skirts in shadow maps. Dynamic-only passes
     // omit static terrain so its baked soft self-shadow is not applied twice.
@@ -306,6 +494,12 @@ void main(){
             });
     }
     void shutdown() {
+        for (auto& entry : cdlod_) {
+            if (entry.second.renderer) {
+                entry.second.renderer->shutdown();
+            }
+        }
+        cdlod_.clear();
         for (auto& pair : depth_) {
             releaseDepth(pair.second);
         }
@@ -332,6 +526,18 @@ void main(){
               GLuint lightingProgram,
               const std::vector<Lighting::Light>& lights,
               Occlusion::Bake* occlusion = nullptr) {
+        if (cdlodEnabled) {
+            drawCdlod(world, assets, vp, eye, lights);
+            return;
+        }
+        if (!cdlod_.empty()) {
+            for (auto& entry : cdlod_) {
+                if (entry.second.renderer) {
+                    entry.second.renderer->shutdown();
+                }
+            }
+            cdlod_.clear();
+        }
         bool any = false;
         world.eachReadOnly<Terrain>(
             [&](Entity e, const Terrain& t) { any |= bool(t.data) && isActive(world, e); });

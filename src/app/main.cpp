@@ -6,6 +6,7 @@
 #include "engine_version.hpp"
 #include "platform/application_lifecycle.hpp"
 #include "project/discord_settings.hpp"
+#include "project/project_creation.hpp"
 #include "scripting/gameplay_host.hpp"
 #include "scripting/luau_platform.hpp"
 #include "scripting/luau_runtime.hpp"
@@ -525,27 +526,19 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             window, recentProjects, [&](const ProjectDialog::Result& result, std::string& error) {
                 auto path = std::filesystem::path(result.path);
                 if (result.saving) {
-                    if (!path.has_extension()) {
-                        path += ".legacy";
-                    }
                     try {
-                        if (std::filesystem::exists(path)) {
-                            throw std::runtime_error(
-                                "New Project requires a new file. Use Open Project for existing projects.");
-                        }
-                        const auto assetsPath = projectAssetsPath(path);
-                        if ((std::filesystem::exists(assetsPath) &&
-                             !std::filesystem::is_empty(assetsPath)) ||
-                            std::filesystem::exists(std::filesystem::absolute(path).parent_path() /
-                                                    "Settings")) {
-                            throw std::runtime_error(
-                                "Choose a new project folder, without existing Assets or Settings.");
-                        }
-                        std::filesystem::create_directories(assetsPath);
-                        if (!ProjectIO::save(
-                                path.string(), world, "", camera, projectMeshes, error)) {
-                            return false;
-                        }
+                        path = ProjectCreation::create(
+                            path, [&](const std::filesystem::path& project) {
+                                if (!ProjectIO::save(project.string(),
+                                                     world,
+                                                     "",
+                                                     camera,
+                                                     projectMeshes,
+                                                     error)) {
+                                    throw std::runtime_error(
+                                        error.empty() ? "Could not save new project" : error);
+                                }
+                            });
                     } catch (const std::exception& e) {
                         error = e.what();
                         return false;

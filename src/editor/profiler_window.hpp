@@ -2,6 +2,7 @@
 #include "audio/audio_system.hpp"
 #include "core/profiler.hpp"
 #include "editor/editor_history.hpp"
+#include "editor/memory_details.hpp"
 #include "platform/process_usage.hpp"
 #include "rendering/renderer.hpp"
 #include <glad/gl.h>
@@ -43,6 +44,8 @@ inline void drawProfiler(FrameProfiler& profiler,
         } else {
             ImGui::TextDisabled("Process RAM: unavailable on this platform");
         }
+        drawResidentMemoryDetails(profiler.paused);
+        drawDiagnosticLogging();
         if (vramTotal > 0) {
             ImGui::Text("GPU memory used: %.1f / %.1f MiB (device-wide)",
                         double(vramTotal - vramFree) / 1024,
@@ -66,6 +69,15 @@ inline void drawProfiler(FrameProfiler& profiler,
                         cacheUsage.gpu / (1024.f * 1024),
                         cacheLimit.gpu / (1024.f * 1024));
 
+            if (ImGui::TreeNode("Managed cache allocations by owner (not RSS)")) {
+                for (const auto& row : ResourceBudget::shared().breakdown()) {
+                    ImGui::Text("%s: CPU %.3f MiB; GPU %.3f MiB",
+                                row.name.c_str(),
+                                row.usage.cpu / (1024. * 1024.),
+                                row.usage.gpu / (1024. * 1024.));
+                }
+                ImGui::TreePop();
+            }
             static Renderer::MemoryUsage memory;
             static std::size_t sceneBytes = 0, undoBytes = 0, audioBytes = 0, clips = 0;
             static auto sampled = std::chrono::steady_clock::time_point{};
@@ -97,6 +109,19 @@ inline void drawProfiler(FrameProfiler& profiler,
                         memory.modelRecordCount);
             ImGui::TextWrapped(
                 "Partial accounting, not a sum of process RAM. Pool estimates exclude component-owned strings/vectors, shared terrain, animation data, scripts, audio device buffers and physics bodies. GPU resources may also use driver/system RAM. Render targets, previews, fonts, allocator overhead and driver caches are not attributed here.");
+        }
+        if (ImGui::CollapsingHeader("CDLOD terrain")) {
+            ImGui::Checkbox("CDLOD enabled", &Terrains::cdlodEnabled);
+            ImGui::Checkbox("CDLOD GPU timer queries", &Terrains::cdlodTimers);
+            const auto& stats = renderer.terrainCounters();
+            ImGui::Text("Nodes tested %u; subtree rejects %u; visible nodes %u",
+                        stats.tested,
+                        stats.culled,
+                        stats.visibleNodes);
+            ImGui::Text("Instances %u; draws %u", stats.instances, stats.drawCalls);
+            if (stats.gpuTimeAvailable) {
+                ImGui::Text("GPU %.3f ms (asynchronous last results)", stats.gpuMs);
+            }
         }
         const auto frame = profiler.stats();
         ImGui::SameLine();

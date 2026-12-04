@@ -109,6 +109,8 @@ class AudioSystem {
         }
         cachedBytes += bytes;
         auto inserted = cache.emplace(path, std::move(samples));
+        Diagnostics::record("audio.decoded",
+                            [&] { return path + " pcm_bytes=" + std::to_string(bytes); });
         budget_.report({memoryBytes(), 0});
         return inserted.first->second;
     }
@@ -282,6 +284,9 @@ class AudioSystem {
                         budget_.report({memoryBytes(), 0});
                         budget_.admit({memoryBytes() + 64 * 1024, 0});
                         it->stream = std::make_shared<StreamedAudioClip>(assets, it->clip);
+                        Diagnostics::record("audio.stream", [&] {
+                            return it->clip + " frames=" + std::to_string(it->stream->frames());
+                        });
                         budget_.report({memoryBytes(), 0});
                     }
                     it->streamChecked = true;
