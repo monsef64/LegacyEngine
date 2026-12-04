@@ -3,6 +3,7 @@
 namespace TextureQuality {
 inline int project = 0, runtime = -1;
 inline bool playing = false;
+inline bool compression = false;
 inline int current() {
     return playing && runtime >= 0 ? runtime : project;
 }

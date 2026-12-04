@@ -1,4 +1,5 @@
 #include "project/json_io.hpp"
+#include <cmath>
 #include <simdjson.h>
 namespace {
 Json convert(simdjson::dom::element element, int depth) {
@@ -134,19 +135,27 @@ Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard)
 #include <mutex>
 namespace {
 std::atomic<std::uint64_t> containerGeneration{0};
+std::mutex containerCacheMutex;
+std::shared_ptr<const Json> retainedContainer;
+} // namespace
+void releaseModelContainerCache() {
+    std::lock_guard<std::mutex> lock(containerCacheMutex);
+    retainedContainer.reset();
 }
 void invalidateModelContainer() {
     ++containerGeneration;
+    releaseModelContainerCache();
 }
 std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path,
                                                const std::string& reference) {
-    static std::mutex mutex;
+    auto& mutex = containerCacheMutex;
     static std::filesystem::path key;
     static std::string referenceKey;
+    static bool cachedSettingsExist = false;
     static std::filesystem::file_time_type modified;
     static std::uintmax_t bytes = 0;
     static std::uint64_t generation = 0;
-    static std::shared_ptr<const Json> cached;
+    auto& cached = retainedContainer;
     struct DependencyStamp {
         std::filesystem::path path;
         std::filesystem::file_time_type stamp;
@@ -157,10 +166,13 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
     const auto stamp = std::filesystem::last_write_time(file);
     const auto size = std::filesystem::file_size(file);
     const auto version = containerGeneration.load();
+    const auto settingsFile = std::filesystem::path(file.string() + ".import.json");
+    const bool settingsExist =
+        sourceModelAsset(file.generic_string()) && std::filesystem::is_regular_file(settingsFile);
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (cached && key == file && referenceKey == reference && modified == stamp &&
-            bytes == size && generation == version) {
+            bytes == size && generation == version && cachedSettingsExist == settingsExist) {
             bool unchanged = true;
             for (const auto& dependency : dependencies) {
                 std::error_code ec;
@@ -186,6 +198,18 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
     }
     Json decoded = sourceModelAsset(file.generic_string()) ? decodeSourceModel(file)
                                                            : readJsonFile(file, 256 * 1024 * 1024);
+    if (settingsExist) {
+        const auto settings = readJsonFile(settingsFile, 4096);
+        if (settings.value("format", "") != "LegacyModelImport" ||
+            settings.value("version", 0) != 1) {
+            throw std::runtime_error("Invalid source model import settings");
+        }
+        const auto scale = settings.at("importScale").get<float>();
+        if (!std::isfinite(scale) || scale < .000001f || scale > 1000000.f) {
+            throw std::runtime_error("Import scale must be between 0.000001 and 1000000");
+        }
+        decoded["importScale"] = scale;
+    }
     if (sourceModelAsset(file.generic_string()) && !reference.empty()) {
         const auto old = file.filename().generic_string();
         auto remap = [&](auto&& self, Json& value) -> void {
@@ -241,6 +265,7 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
             dependencies = std::move(sourceDependencies);
             key = file;
             referenceKey = reference;
+            cachedSettingsExist = settingsExist;
             modified = stamp;
             bytes = size;
             generation = version;

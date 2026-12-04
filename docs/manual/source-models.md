@@ -29,8 +29,8 @@ reference-image comparison for Atomic Theme under Editor Settings. File companio
 must remain within the imported layout; cross-directory external references and
 collisions should report errors instead of silently replacing unrelated files.
 
-Original model subassets are read-only; direct import-scale editing is replaced by
-instance Transform scale. Source loading can be slower and use more transient RAM
+Original model subassets are read-only. Model-level scale uses a settings-only
+.import.json sidecar; instance Transform scale remains independent. Source loading can be slower and use more transient RAM
 than a preconverted binary asset. This change does not promise lower RAM usage.
 
 FBX-enabled SDK v3 producer builds and relocated editor/player links passed on
@@ -40,3 +40,13 @@ Published package digests are pinned in cmake/dependency-packages.json.
 One-flag v3 public downloads, SHA256 verification, configuration and legacy_json
 compilation subsequently passed on Linux, UCRT64 and MINGW64:
 https://github.com/monsef64/LegacyEngine/actions/runs/47353469880 .
+
+
+## Settings-only model scale
+
+Manual source-scale check passed: apply scale=2 to the original OBJ, decode the
+same virtual geometry at twice its coordinates, verify original bytes unchanged,
+verify export closure includes the .import.json sidecar, remove it and decode at
+scale=1 again. No converted model files were created. Editor/player syntax and
+whitespace checks passed. Desktop checks remain pending for Inspector updates,
+animated scaling, collider fitting, move/duplicate and undo/Play rollback.

@@ -1,5 +1,6 @@
 #pragma once
 #include "assets/assets.hpp"
+#include "core/resource_budget.hpp"
 #include <future>
 #include <map>
 #include <set>
@@ -23,7 +24,10 @@ class MaterialTextureCache {
         bool unchanged = false;
     };
     std::map<std::string, std::future<Decoded>> pending_;
+    ResourceBudget::Usage trimBudget();
+    ResourceBudget::Client budget_{"textures", [this] { return trimBudget(); }};
     int quality_ = -1;
+    bool compression_ = false;
     unsigned uploads_ = 0;
     bool waiting_ = false;
     std::size_t bytes_ = 0;
@@ -51,7 +55,8 @@ class MaterialTextureCache {
     void discardUnrequested(const std::set<std::string>& paths) {
         for (auto it = pending_.begin(); it != pending_.end();) {
             const auto separator = it->first.rfind('|');
-            if (it->first.substr(separator) != "|scaled" ||
+            if ((it->first.substr(separator) != "|scaled" &&
+                 it->first.substr(separator) != "|raw") ||
                 !paths.count(it->first.substr(0, separator))) {
                 it = pending_.erase(it);
             } else {
@@ -62,9 +67,11 @@ class MaterialTextureCache {
     // Protect an entire preload working set before admitting new uploads. Without
     // this, path-order eviction can endlessly cycle through a set over budget.
     void retainForFrame(const std::string& path) {
-        const auto it = entries_.find(path + "|scaled");
-        if (it != entries_.end()) {
-            it->second.used = frame_;
+        for (const auto* suffix : {"|scaled", "|raw"}) {
+            const auto it = entries_.find(path + suffix);
+            if (it != entries_.end()) {
+                it->second.used = frame_;
+            }
         }
     }
     std::uint64_t generation(const std::string& path, bool fullResolution = false) const {
@@ -75,5 +82,6 @@ class MaterialTextureCache {
                  const std::string& path,
                  std::string& error,
                  bool fullResolution = false,
-                 bool waitForReady = true);
+                 bool waitForReady = true,
+                 bool allowCompression = true);
 };

@@ -5,8 +5,8 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <vector>
 #include <set>
+#include <vector>
 using Json = nlohmann::json;
 // SIMD-accelerated parsing; serialization and the editable DOM retain Json.
 Json parseJson(const std::string& text, std::size_t limit = 16 * 1024 * 1024);
@@ -18,6 +18,8 @@ std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::p
 std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path,
                                                const std::string& reference = {});
 void invalidateModelContainer();
+// Drop only the optional retained DOM; outstanding immutable readers remain valid.
+void releaseModelContainerCache();
 // Level 22 with bounded match tables/window and no worker multiplication.
 std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size);
 void writeAssetDocument(std::ostream& out, const Json& document);
@@ -81,6 +83,7 @@ inline std::vector<unsigned char> readAssetBytes(const std::filesystem::path& pa
         for (std::size_t i = 0; i < bytes.size(); ++i) {
             bytes[i] = (digit(hex[i * 2]) << 4) | digit(hex[i * 2 + 1]);
         }
+        releaseModelContainerCache();
         return bytes;
     }
     const auto size = std::filesystem::file_size(path);

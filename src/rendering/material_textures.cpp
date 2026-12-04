@@ -7,6 +7,23 @@
 #include <glad/gl.h>
 #include <memory>
 #include <stb_image.h>
+ResourceBudget::Usage MaterialTextureCache::trimBudget() {
+    // A texture used in the current cache frame (including preload working sets)
+    // cannot disappear underneath a draw packet.
+    auto oldest = entries_.end();
+    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+        if (it->second.used != frame_ &&
+            (oldest == entries_.end() || it->second.used < oldest->second.used)) {
+            oldest = it;
+        }
+    }
+    if (oldest != entries_.end() && SDL_GL_GetCurrentContext()) {
+        glDeleteTextures(1, &oldest->second.texture);
+        bytes_ -= oldest->second.bytes;
+        entries_.erase(oldest);
+    }
+    return {0, bytes_};
+}
 void MaterialTextureCache::clear() {
     // packaged-task futures do not wait on abandoned CPU jobs. Jobs capture only
     // path/root/value snapshots, so a project switch cannot publish stale data.
@@ -22,20 +39,25 @@ void MaterialTextureCache::clear() {
     entries_.clear();
     failures_.clear();
     bytes_ = 0;
+    budget_.report({});
 }
 unsigned MaterialTextureCache::get(const AssetManager& assets,
                                    const std::string& path,
                                    std::string& error,
                                    bool fullResolution,
-                                   bool waitForReady) {
-    if (quality_ != TextureQuality::current()) {
+                                   bool waitForReady,
+                                   bool allowCompression) {
+    if (quality_ != TextureQuality::current() || compression_ != TextureQuality::compression) {
         clear();
         quality_ = TextureQuality::current();
+        compression_ = TextureQuality::compression;
     }
     if (path.empty()) {
         return 0;
     }
-    const std::string cacheKey = path + (fullResolution ? "|full" : "|scaled");
+    const std::string cacheKey = path + (fullResolution     ? "|full"
+                                         : allowCompression ? "|scaled"
+                                                            : "|raw");
     auto found = entries_.find(cacheKey);
     auto resident = [&] { return found == entries_.end() ? 0u : found->second.texture; };
     const auto now = std::chrono::steady_clock::now();
@@ -69,7 +91,14 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             if (image.pixels.empty()) {
                 return resident();
             }
-            const auto cost = std::size_t(image.width) * image.height * 4 * 4 / 3 + 16;
+            std::size_t cost = 0;
+            for (int w = image.width, h = image.height;;
+                 w = std::max(1, w / 2), h = std::max(1, h / 2)) {
+                cost += std::size_t(w) * h * 4;
+                if (w == 1 && h == 1) {
+                    break;
+                }
+            }
             if (found != entries_.end()) {
                 if (found->second.texture) {
                     glDeleteTextures(1, &found->second.texture);
@@ -93,6 +122,18 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                 bytes_ -= oldest->second.bytes;
                 entries_.erase(oldest);
             }
+            for (;;) {
+                const auto before = bytes_;
+                budget_.report({0, before});
+                try {
+                    budget_.admit({0, before + cost});
+                    break;
+                } catch (const std::runtime_error&) {
+                    if (trimBudget().gpu >= before) {
+                        throw;
+                    }
+                }
+            }
             Entry entry;
             entry.generation = ++generation_;
             entry.bytes = cost;
@@ -102,9 +143,23 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             entry.size = image.size;
             glGenTextures(1, &entry.texture);
             glBindTexture(GL_TEXTURE_2D, entry.texture);
+            // Only use an explicitly advertised block format; unsupported drivers
+            // retain RGBA8. Never apply lossy BC3 to normal/data maps.
+            constexpr GLint bc3 = 0x83F3; // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+            bool supported = false;
+            if (compression_ && allowCompression && !fullResolution && image.width >= 4 &&
+                image.height >= 4) {
+                GLint count = 0;
+                glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &count);
+                if (count > 0 && count < 4096) {
+                    std::vector<GLint> formats(count);
+                    glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS, formats.data());
+                    supported = std::find(formats.begin(), formats.end(), bc3) != formats.end();
+                }
+            }
             glTexImage2D(GL_TEXTURE_2D,
                          0,
-                         GL_RGBA8,
+                         supported ? bc3 : GL_RGBA8,
                          image.width,
                          image.height,
                          0,
@@ -116,7 +171,24 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-            bytes_ += cost;
+            // Query each mip: compressed GPU storage is not RGBA byte count.
+            entry.bytes = 0;
+            for (int level = 0, w = image.width, h = image.height;;
+                 ++level, w = std::max(1, w / 2), h = std::max(1, h / 2)) {
+                GLint compressed = GL_FALSE, bytes = 0;
+                glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_COMPRESSED, &compressed);
+                if (compressed) {
+                    glGetTexLevelParameteriv(
+                        GL_TEXTURE_2D, level, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &bytes);
+                }
+                entry.bytes +=
+                    compressed && bytes > 0 ? std::size_t(bytes) : std::size_t(w) * h * 4;
+                if (w == 1 && h == 1) {
+                    break;
+                }
+            }
+            bytes_ += entry.bytes;
+            budget_.report({0, bytes_});
             entries_[cacheKey] = entry;
             ++uploads_;
             failures_.erase(cacheKey);
@@ -240,6 +312,7 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             bytes_ -= found->second.bytes;
             entries_.erase(found);
         }
+        budget_.report({0, bytes_});
         error = path + ": " + e.what();
         if (failures_.size() > 256) {
             failures_.clear();

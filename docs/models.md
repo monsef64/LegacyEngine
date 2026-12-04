@@ -32,8 +32,9 @@ These are in-memory views, not converted files. Virtual `.mesh` names identify
 geometry inside the original source; there is no physical engine mesh file.
 Move/copy/rename the source owner rather than an individual virtual member.
 
-Original-model subassets are read-only. Adjust instance Transform scale instead
-of applying engine import scale. Use standalone material/animation assets for
+Original-model subassets are read-only. Model import scale is stored separately
+in a small `<source filename>.import.json` sidecar; original model bytes stay unchanged.
+Instance Transform scale remains independent. Use standalone material/animation assets for
 editable overrides; the engine refuses to write JSON/compressed bytes into a
 source model. Legacy engine containers keep their existing editable behavior.
 
@@ -158,3 +159,41 @@ are cached in memory, with source/companion size and timestamp invalidation. Lar
 sources still have decoding and geometry limits. Source format support is not a
 promise of all FBX features: source cameras/lights, morph animation and full PBR
 remain unsupported. Inspect geometry, materials, skeletons and animation on desktop.
+
+
+### Source model scale without conversion
+
+Select the original model in Assets, change **Import scale**, then click
+**Apply import scale**. This writes only a versioned `LegacyModelImport` JSON
+sidecar, for example `Character.fbx.import.json`, containing `importScale`.
+It never writes converted vertices or animation data. Scale applies to decoded
+geometry and animations through the same existing import-scale path; shared model
+instances and fitted Box collider bounds update together. Valid range is
+0.000001–1000000; nonfinite/out-of-bounds scaled coordinates are rejected.
+
+The sidecar travels with normal single-file import, editor rename/move/duplicate
+and export dependency discovery. Keep it beside the original when copying files
+outside the editor. Removing it restores the default scale of 1 on reload.
+Source material/texture/animation members remain read-only.
+
+Bone Attachments use a shared typed skeleton cache with node names, matrices and
+animation keys. That cache no longer retains copies of model vertices, skin
+weights or embedded image JSON. General rendering and animation now use compact
+runtime records as described below; document-based tools still decode JSON on demand.
+
+### Compact runtime models
+
+The renderer retains typed runtime records, not loading JSON: part/LOD references,
+scales, vertex counts, bone bindings and typed skeleton keyframes. Vertex/weight
+streams are prepared on a worker and uploaded to OpenGL; upload staging arrays
+are released after use. Instances reuse the same runtime records and skin sources.
+Animation clips and interrupted crossfades also use typed skeleton/key data rather
+than JSON trees. The profiler reports runtime records, pending skin arrays and
+skin GPU buffers instead of labeling those data as model JSON.
+
+Assimp and the legacy document reader still use transient JSON during loading.
+The optional shared container DOM cache is released after runtime staging,
+animation loading and embedded image byte extraction. Editor/import/physics APIs
+can still request documents as needed; this is not a claim that the entire engine
+is JSON-free or that load-time peak memory has been eliminated. Original-format
+files and the scale-only settings sidecar remain unchanged.

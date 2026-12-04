@@ -8,6 +8,7 @@
 #include "models/model_asset.hpp"
 #include "physics/collider_debug.hpp"
 #include "project/layers.hpp"
+#include "rendering/indexed_geometry.hpp"
 #include "rendering/shader_data.hpp"
 #include "scene/camera_gizmo.hpp"
 #include "scene/skybox_transition.hpp"
@@ -199,6 +200,86 @@ bool Renderer::init() {
     return true;
 }
 
+ResourceBudget::Usage Renderer::modelBudgetUsage() const {
+    ResourceBudget::Usage usage{gpuSkinning_.cpuBytes(), gpuSkinning_.gpuBytes()};
+    for (const auto& entry : modelRecords_) {
+        usage.cpu += entry.second.storageBytes();
+    }
+    for (const auto& entry : modelMeshes_) {
+        const auto& mesh = meshes_.at(entry.second.id);
+        usage.gpu += std::size_t(mesh.vertexCount) * sizeof(Vertex) +
+                     std::size_t(mesh.indexCount) * sizeof(std::uint32_t);
+    }
+    return usage;
+}
+void Renderer::admitModelBudget(std::size_t cpu, std::size_t gpu) {
+    for (;;) {
+        const auto usage = modelBudgetUsage();
+        modelBudget_.report(usage);
+        try {
+            modelBudget_.admit({usage.cpu + cpu, usage.gpu + gpu});
+            return;
+        } catch (const std::runtime_error&) {
+            const auto after = trimModelBudget();
+            modelBudget_.report(after);
+            if (after.cpu >= usage.cpu && after.gpu >= usage.gpu) {
+                throw;
+            }
+        }
+    }
+}
+void Renderer::protectModel(const std::string& path) {
+    if (!protectedModels_.insert(path).second) {
+        return;
+    }
+    const auto found = modelRecords_.find(path);
+    if (found == modelRecords_.end()) {
+        return;
+    }
+    if (!found->second.settings.empty()) {
+        protectModel(found->second.settings);
+    }
+    for (const auto& part : found->second.parts) {
+        protectModel(part);
+    }
+}
+ResourceBudget::Usage Renderer::trimModelBudget() {
+    if (!SDL_GL_GetCurrentContext()) {
+        return modelBudgetUsage();
+    }
+    for (auto it = modelMeshes_.begin(); it != modelMeshes_.end();) {
+        const bool pinned = protectedModels_.count(it->first) ||
+                            std::any_of(protectedModels_.begin(),
+                                        protectedModels_.end(),
+                                        [&](const std::string& path) {
+                                            return it->first.rfind(path + "@", 0) == 0;
+                                        });
+        if (pinned) {
+            ++it;
+            continue;
+        }
+        auto& mesh = meshes_.at(it->second.id);
+        gpuSkinning_.evict(it->first, mesh.vertexBuffer);
+        glDeleteBuffers(1, &mesh.vertexBuffer);
+        glDeleteBuffers(1, &mesh.indexBuffer);
+        glDeleteVertexArrays(1, &mesh.vertexArray);
+        mesh = {};
+        it = modelMeshes_.erase(it);
+    }
+    gpuSkinning_.evictUnprotected(protectedModels_);
+    for (auto it = modelRecords_.begin(); it != modelRecords_.end();) {
+        if (!protectedModels_.count(it->first)) {
+            it = modelRecords_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (modelMeshes_.empty() && pendingModels_.empty()) {
+        modelRecords_.clear();
+        gpuSkinning_.clear();
+    }
+    return modelBudgetUsage();
+}
 void Renderer::clearModelCache() {
     pendingModels_.clear();
     failedModels_.clear();
@@ -207,14 +288,20 @@ void Renderer::clearModelCache() {
         if (entry.second.id < meshes_.size()) {
             auto& mesh = meshes_[entry.second.id];
             glDeleteBuffers(1, &mesh.vertexBuffer);
+            glDeleteBuffers(1, &mesh.indexBuffer);
             glDeleteVertexArrays(1, &mesh.vertexArray);
             mesh = {};
         }
     }
     modelMeshes_.clear();
-    modelDocuments_.clear();
+    modelRecords_.clear();
     colliderTriangles_.clear();
     modelError.clear();
+    protectedModels_.clear();
+    meshVisibility_ = {};
+    visibilityItems_.clear();
+    visibilityCandidates_.clear();
+    modelBudget_.report(modelBudgetUsage());
 }
 void Renderer::shutdown() {
     glDeleteBuffers(1, &instanceBuffer_);
@@ -244,11 +331,14 @@ void Renderer::shutdown() {
     materialCache_.clear();
     for (GpuMesh& mesh : meshes_) {
         glDeleteBuffers(1, &mesh.vertexBuffer);
+        glDeleteBuffers(1, &mesh.indexBuffer);
         glDeleteVertexArrays(1, &mesh.vertexArray);
     }
     meshes_.clear();
     modelMeshes_.clear();
-    modelDocuments_.clear();
+    modelRecords_.clear();
+    protectedModels_.clear();
+    modelBudget_.report({});
     glDeleteTextures(1, &shadowTexture_);
     glDeleteFramebuffers(1, &shadowFramebuffer_);
     shadowTexture_ = shadowFramebuffer_ = 0;
@@ -264,9 +354,20 @@ void Renderer::shutdown() {
     unlitProgram_ = 0;
 }
 
-MeshHandle Renderer::createMesh(const MeshData& data) {
+MeshHandle Renderer::createMesh(const MeshData& data, bool allowIndexing) {
+    IndexedGeometry indexed;
+    if (allowIndexing && data.topology == MeshData::Topology::Triangles &&
+        data.vertices.size() >= 6) {
+        indexed = indexGeometry(data);
+        if (indexed.vertices.size() * sizeof(Vertex) +
+                indexed.indices.size() * sizeof(std::uint32_t) >=
+            data.vertices.size() * sizeof(Vertex)) {
+            indexed = {};
+        }
+    }
+    const auto& vertices = indexed.indices.empty() ? data.vertices : indexed.vertices;
     GpuMesh mesh;
-    mesh.vertexCount = static_cast<int>(data.vertices.size());
+    mesh.vertexCount = static_cast<int>(vertices.size());
     if (!data.vertices.empty()) {
         mesh.low = mesh.high = data.vertices.front().position;
     }
@@ -286,9 +387,19 @@ MeshHandle Renderer::createMesh(const MeshData& data) {
     glGenBuffers(1, &mesh.vertexBuffer);
     glBindBuffer(GL_ARRAY_BUFFER, mesh.vertexBuffer);
     glBufferData(GL_ARRAY_BUFFER,
-                 static_cast<GLsizeiptr>(data.vertices.size() * sizeof(Vertex)),
-                 data.vertices.data(),
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+                 vertices.data(),
                  GL_STATIC_DRAW);
+
+    if (!indexed.indices.empty()) {
+        mesh.indexCount = int(indexed.indices.size());
+        glGenBuffers(1, &mesh.indexBuffer);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                     GLsizeiptr(indexed.indices.size() * sizeof(std::uint32_t)),
+                     indexed.indices.data(),
+                     GL_STATIC_DRAW);
+    }
 
     // Attribute 0 is the position and attribute 1 the normal, as the shaders
     // expect.
@@ -326,6 +437,12 @@ bool Renderer::preloadAssets(const std::set<std::string>& paths) {
     if (modelRevision_ != modelAssetRevision) {
         clearModelCache();
         modelRevision_ = modelAssetRevision;
+    }
+    protectedModels_.clear();
+    for (const auto& path : paths) {
+        if (modelAsset(path)) {
+            protectModel(path);
+        }
     }
     pumpModels();
     materialTextures_.discardUnrequested(paths);
@@ -374,22 +491,43 @@ void Renderer::pumpModels() {
         pendingModels_.erase(it);
         try {
             auto result = future.get();
+            std::size_t cpu = 0, gpu = 0;
+            for (const auto& record : result.records) {
+                cpu += record.second.storageBytes();
+            }
+            for (const auto& entry : result.skinSources) {
+                const auto& source = entry.second;
+                cpu += source.data.capacity() * sizeof(Vertex) +
+                       source.ranges.capacity() * sizeof(unsigned) +
+                       source.influences.capacity() * sizeof(float);
+            }
+            if (!modelMeshes_.count(path)) {
+                gpu += result.mesh.vertices.size() * sizeof(Vertex);
+            }
+            admitModelBudget(cpu, gpu);
             // Explicit editor bounds requests may have loaded it in the meantime.
             if (!modelMeshes_.count(path)) {
-                modelMeshes_.emplace(path, createMesh(result.mesh));
+                modelMeshes_.emplace(path, createMesh(result.mesh, !result.animated));
             }
-            for (auto& document : result.documents) {
-                modelDocuments_.emplace(document.first, std::move(document.second));
+            for (auto& document : result.records) {
+                modelRecords_.emplace(document.first, std::move(document.second));
+            }
+            // Expand newly decoded roots even if queueModel pinned the path
+            // before its metadata was available.
+            for (const auto& entry : modelRecords_) {
+                if (protectedModels_.count(entry.first)) {
+                    if (!entry.second.settings.empty()) {
+                        protectModel(entry.second.settings);
+                    }
+                    for (const auto& part : entry.second.parts) {
+                        protectModel(part);
+                    }
+                }
             }
             for (auto& source : result.skinSources) {
                 gpuSkinning_.publishSource(source.first, std::move(source.second));
             }
-            for (auto& skeleton : result.skeletons) {
-                auto found = modelDocuments_.find(skeleton.first);
-                if (found != modelDocuments_.end()) {
-                    gpuSkinning_.publishSkeleton(&found->second, std::move(skeleton.second));
-                }
-            }
+            modelBudget_.report(modelBudgetUsage());
             failedModels_.erase(path);
         } catch (const std::exception& error) {
             modelError = path + ": " + error.what();
@@ -429,6 +567,7 @@ bool Renderer::requestModel(const std::string& path, bool waitForReady) {
     return false;
 }
 bool Renderer::queueModel(const std::string& path) {
+    protectModel(path);
     if (modelMeshes_.count(path)) {
         return true;
     }
@@ -442,29 +581,32 @@ bool Renderer::queueModel(const std::string& path) {
     }
     auto request = WorkerPool::shared().submit([assets = materialAssets_, path] {
         StreamedModel result;
-        result.mesh = loadModelAsset(assets, path, 0, -1, 0, &result.documents);
-        // Prepare large vertex/weight streams and typed animation keys on the CPU
-        // worker while the model is loading, not on first Play/crossFade.
-        for (const auto& entry : result.documents) {
-            const auto& doc = entry.second;
-            if (doc.contains("nodes") && doc.contains("animations") && !doc.at("nodes").empty()) {
-                result.skeletons.emplace(entry.first, std::make_shared<const SkeletonPose>(doc));
+        std::map<std::string, Json> documents;
+        result.mesh = loadModelAsset(assets, path, 0, -1, 0, &documents);
+        result.records = runtimeModelRecords(documents);
+        auto decode = [&](const std::string& key, const Json& doc) {
+            if (doc.value("format", std::string{}) != "LegacyEngineMesh") {
+                return;
             }
+            result.animated |= doc.contains("animations") && !doc.at("animations").empty();
             if (doc.contains("bones") && doc.contains("weights") && doc.contains("vertices")) {
-                result.skinSources.emplace(entry.first, GpuSkinning::prepareSource(doc));
+                result.skinSources.emplace(key, GpuSkinning::prepareSource(doc));
+                result.animated = true;
             }
-            if (doc.contains("embeddedAssets")) {
-                for (auto child = doc.at("embeddedAssets").begin();
-                     child != doc.at("embeddedAssets").end();
+        };
+        for (const auto& entry : documents) {
+            decode(entry.first, entry.second);
+            if (entry.second.contains("embeddedAssets")) {
+                for (auto child = entry.second.at("embeddedAssets").begin();
+                     child != entry.second.at("embeddedAssets").end();
                      ++child) {
-                    if (child.value().contains("bones") && child.value().contains("weights") &&
-                        child.value().contains("vertices")) {
-                        result.skinSources.emplace(entry.first + "#" + child.key(),
-                                                   GpuSkinning::prepareSource(child.value()));
-                    }
+                    decode(entry.first + "#" + child.key(), child.value());
                 }
             }
         }
+        releaseModelContainerCache();
+        // The worker's JSON and decoded images die here; only typed records and
+        // upload staging streams are handed to the render thread.
         return result;
     });
     if (request) {
@@ -474,6 +616,10 @@ bool Renderer::queueModel(const std::string& path) {
 }
 MeshHandle Renderer::cloneModelMesh(MeshHandle source) {
     GpuMesh mesh = meshes_.at(source.id);
+    mesh.poseThrottle = {};
+    if (mesh.indexBuffer) {
+        throw std::runtime_error("Animated mesh requires expanded vertex layout");
+    }
     const auto original = mesh.vertexBuffer;
     glGenVertexArrays(1, &mesh.vertexArray);
     glGenBuffers(1, &mesh.vertexBuffer);
@@ -582,8 +728,33 @@ void Renderer::draw(World& world,
         clearModelCache();
         modelRevision_ = modelAssetRevision;
     }
+    protectedModels_.clear();
+    world.eachReadOnly<MeshRenderer>([&](Entity, const MeshRenderer& mesh) {
+        if (!mesh.model.empty()) {
+            protectModel(mesh.model);
+        }
+    });
     pumpModels();
     gpuSkinning_.beginDraw();
+    std::set<std::pair<unsigned, unsigned>> attachmentSources;
+    if (PoseThrottling::enabled) {
+        world.eachReadOnly<BoneAttachment>([&](Entity, const BoneAttachment& attachment) {
+            if (!attachment.enabled) {
+                return;
+            }
+            Entity ancestor = attachment.source;
+            for (unsigned depth = 0; depth < 4096 && world.alive(ancestor); ++depth) {
+                attachmentSources.emplace(ancestor.index, ancestor.generation);
+                const auto* parent = world.tryGet<Parent>(ancestor);
+                if (!parent) {
+                    break;
+                }
+                ancestor = parent->entity;
+            }
+        });
+    }
+    const auto poseNow = SDL_GetTicks();
+    poseUpdates = poseReused = 0;
     // Resolve persistent asset references before shadow and visible-mesh gathering.
     world.each<MeshRenderer>([&](Entity entity, MeshRenderer& mesh) {
         if (mesh.model.empty() || !isActive(world, entity)) {
@@ -610,31 +781,56 @@ void Renderer::draw(World& world,
         bool animated = false;
         try {
             if (animation) {
-                const auto& doc =
-                    cachedModelDocument(materialAssets_, mesh.model, &modelDocuments_);
-                animated = mesh.model == animation->model ||
-                           doc.value("settings", std::string{}) == animation->model;
+                const auto& doc = modelRecords_.at(mesh.model);
+                animated = mesh.model == animation->model || doc.settings == animation->model;
             }
             const auto key = animated ? mesh.model + "@" + std::to_string(entity.index) + ":" +
                                             std::to_string(entity.generation)
                                       : mesh.model;
             auto found = modelMeshes_.find(key);
             if (animated) {
-                const auto& part =
-                    cachedModelDocument(materialAssets_, mesh.model, &modelDocuments_);
+                const auto& part = modelRecords_.at(mesh.model);
+                const auto* poseTransform = world.tryGet<Transform>(entity);
+                const auto delta =
+                    poseTransform ? poseTransform->position - cameraPosition : Vec3{};
+                const float boundScale = poseTransform
+                                             ? std::max({std::abs(poseTransform->scale.x),
+                                                         std::abs(poseTransform->scale.y),
+                                                         std::abs(poseTransform->scale.z)})
+                                             : 1.f;
+                const auto& boundMesh = meshes_.at(
+                    (found != modelMeshes_.end() ? found->second : modelMeshes_.at(mesh.model)).id);
+                const float distance =
+                    std::max(0.f, std::sqrt(dot(delta, delta)) - boundMesh.radius * boundScale);
+                const auto rate = PoseThrottling::intervalMs(
+                    distance,
+                    !poseTransform || editorView || prefabPreview ||
+                        attachmentSources.count({current.index, current.generation}));
+                if (found != modelMeshes_.end() &&
+                    !meshes_[found->second.id].poseThrottle.due(*animation, poseNow, rate)) {
+                    mesh.mesh = found->second;
+                    ++poseReused;
+                    return;
+                }
+                std::size_t extraGpu = gpuSkinning_.pendingGpuBytes() + 4096 * 128;
+                if (found == modelMeshes_.end()) {
+                    extraGpu +=
+                        std::size_t(meshes_.at(modelMeshes_.at(mesh.model).id).vertexCount) *
+                        sizeof(Vertex);
+                }
+                admitModelBudget(0, extraGpu);
                 if (found == modelMeshes_.end()) {
                     found = modelMeshes_.emplace(key, cloneModelMesh(modelMeshes_.at(mesh.model)))
                                 .first;
                 }
                 auto& gpu = meshes_[found->second.id];
-                if (part.at("version") == 2) {
+                if (part.version == 2) {
                     std::size_t offset = 0;
                     bool first = true;
                     gpu.radius = 0;
-                    for (const auto& entry : part.at("parts")) {
-                        const auto path = entry.at("mesh").get<std::string>();
-                        const auto& child =
-                            cachedModelDocument(materialAssets_, path, &modelDocuments_);
+                    for (const auto& entry : part.parts) {
+                        const auto path = entry;
+                        const auto& child = modelRecords_.at(path);
                         Vec3 low{}, high{};
                         float radius = 0;
                         gpuSkinning_.skin(path,
@@ -646,7 +842,7 @@ void Renderer::draw(World& world,
                                           high,
                                           radius,
                                           GLintptr(offset));
-                        offset += child.at("vertices").size() * sizeof(Vertex);
+                        offset += child.vertexCount * sizeof(Vertex);
                         if (first) {
                             gpu.low = low;
                             gpu.high = high;
@@ -662,8 +858,7 @@ void Renderer::draw(World& world,
                         gpu.radius = std::max(gpu.radius, radius);
                     }
                 } else {
-                    const auto& root = cachedModelDocument(
-                        materialAssets_, part.at("settings").get<std::string>(), &modelDocuments_);
+                    const auto& root = modelRecords_.at(part.settings);
                     gpuSkinning_.skin(mesh.model,
                                       part,
                                       root,
@@ -673,8 +868,11 @@ void Renderer::draw(World& world,
                                       gpu.high,
                                       gpu.radius);
                 }
+                gpu.poseThrottle.mark(*animation, poseNow, rate);
+                ++poseUpdates;
             }
             mesh.mesh = found->second;
+            modelBudget_.report(modelBudgetUsage());
         } catch (const std::exception& e) {
             modelError = mesh.model + ": " + e.what();
             mesh.mesh = {};
@@ -876,6 +1074,30 @@ void Renderer::draw(World& world,
                                                     std::abs(transform.scale.z)});
         return frustum.visible(transform.position, bound);
     };
+    visibilityItems_.clear();
+    visibilityCandidates_.clear();
+    world.eachReadOnly<Transform, MeshRenderer>(
+        [&](Entity entity, const Transform& transform, const MeshRenderer& renderer) {
+            if (renderer.mesh.id >= meshes_.size()) {
+                return;
+            }
+            const auto& mesh = meshes_[renderer.mesh.id];
+            const auto radius = mesh.radius * std::max({std::abs(transform.scale.x),
+                                                        std::abs(transform.scale.y),
+                                                        std::abs(transform.scale.z)});
+            const auto key = RenderVisibility::key(entity);
+            const auto& p = transform.position;
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+                !std::isfinite(radius)) {
+                visibilityCandidates_.insert(key);
+                return; // Never reject uncertain bounds.
+            }
+            visibilityItems_.push_back({key, p, radius});
+        });
+    meshVisibility_.update(visibilityItems_);
+    visibilityStats = meshVisibility_.query(
+        frustum, [&](std::uint64_t key) { visibilityCandidates_.insert(key); });
+    visibilityTotal = visibilityItems_.size();
     // Bake validity is manifest/assignment based; a full scene fingerprint here
     // was unused and repeated for every viewport render.
     const std::string staticState;
@@ -911,18 +1133,12 @@ void Renderer::draw(World& world,
             const auto base = modelMeshes_.find(renderer.model);
             if (base != modelMeshes_.end() && base->second.id == renderer.mesh.id) {
                 try {
-                    const auto& doc =
-                        cachedModelDocument(materialAssets_, renderer.model, &modelDocuments_);
-                    float sourceScale = modelImportScale(doc);
-                    if (doc.contains("settings")) {
-                        sourceScale *= modelImportScale(
-                            cachedModelDocument(materialAssets_,
-                                                doc.at("settings").get<std::string>(),
-                                                &modelDocuments_));
+                    const auto& doc = modelRecords_.at(renderer.model);
+                    float sourceScale = doc.scale;
+                    if (!doc.settings.empty()) {
+                        sourceScale *= modelRecords_.at(doc.settings).scale;
                     }
-                    if (doc.contains("lods") && doc.at("lods").is_array() &&
-                        doc.at("lods").size() <= 8 &&
-                        doc.value("lodSourceScale", -1.f) == sourceScale) {
+                    if (!doc.lods.empty() && doc.lodSourceScale == sourceScale) {
                         const auto delta = transform.position - cameraPosition;
                         const float scale = std::max({std::abs(transform.scale.x),
                                                       std::abs(transform.scale.y),
@@ -930,9 +1146,9 @@ void Renderer::draw(World& world,
                                                       .001f});
                         const float distance = std::sqrt(dot(delta, delta)) / scale;
                         float chosen = -1;
-                        for (const auto& level : doc.at("lods")) {
-                            const float threshold = level.at("distance").get<float>();
-                            const auto path = level.at("mesh").get<std::string>();
+                        for (const auto& level : doc.lods) {
+                            const float threshold = level.distance;
+                            const auto path = level.mesh;
                             if (std::isfinite(threshold) && threshold > 0 &&
                                 distance >= threshold && threshold > chosen &&
                                 path != renderer.model && modelAsset(path) && requestModel(path)) {
@@ -1008,7 +1224,8 @@ void Renderer::draw(World& world,
                 materialTextures_.get(materialAssets_, material.texture, materialError);
             const auto normal =
                 (material.shader == 1 || material.shader == 4)
-                    ? materialTextures_.get(materialAssets_, material.normalMap, materialError)
+                    ? materialTextures_.get(
+                          materialAssets_, material.normalMap, materialError, false, true, false)
                     : 0;
             glActiveTexture(GL_TEXTURE2);
             glBindTexture(GL_TEXTURE_2D, texture);
@@ -1087,7 +1304,12 @@ void Renderer::draw(World& world,
                                           reinterpret_cast<void*>(offset));
                     glVertexAttribDivisor(attribute, 1);
                 }
-                glDrawArraysInstanced(GL_TRIANGLES, 0, mesh.vertexCount, GLsizei(count));
+                if (mesh.indexBuffer) {
+                    glDrawElementsInstanced(
+                        GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, GLsizei(count));
+                } else {
+                    glDrawArraysInstanced(GL_TRIANGLES, 0, mesh.vertexCount, GLsizei(count));
+                }
                 ++instancedDrawCalls;
                 instancedObjects += unsigned(count);
             }
@@ -1098,7 +1320,11 @@ void Renderer::draw(World& world,
             glBindBuffer(GL_ARRAY_BUFFER, 0);
             glUniform1i(litInstanced_, 0);
         } else {
-            glDrawArrays(mesh.lines ? GL_LINES : GL_TRIANGLES, 0, mesh.vertexCount);
+            if (mesh.indexBuffer) {
+                glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+            } else {
+                glDrawArrays(mesh.lines ? GL_LINES : GL_TRIANGLES, 0, mesh.vertexCount);
+            }
         }
     };
     auto& transparent = transparentDraws_;
@@ -1108,7 +1334,7 @@ void Renderer::draw(World& world,
     world.eachReadOnly<Transform, MeshRenderer>(
         [&](Entity e, const Transform& t, const MeshRenderer& r) {
             if (!isActive(world, e) || world.has<Water>(e) || world.has<Camera>(e) ||
-                !visibleMesh(t, r)) {
+                !visibilityCandidates_.count(RenderVisibility::key(e))) {
                 return;
             }
             if (!visibilityPreview && occlusion.valid && Occlusion::eligible(world, e, t, r) &&
@@ -1640,7 +1866,12 @@ void Renderer::prepareLighting(World& world,
                         glUniformMatrix4fv(unlitModelViewProjection_, 1, GL_FALSE, mvp.m);
                         glFrontFace(caster.mirrored ? GL_CW : GL_CCW);
                         glBindVertexArray(caster.mesh->vertexArray);
-                        glDrawArrays(GL_TRIANGLES, 0, caster.mesh->vertexCount);
+                        if (caster.mesh->indexBuffer) {
+                            glDrawElements(
+                                GL_TRIANGLES, caster.mesh->indexCount, GL_UNSIGNED_INT, nullptr);
+                        } else {
+                            glDrawArrays(GL_TRIANGLES, 0, caster.mesh->vertexCount);
+                        }
                     }
                 }
             }

@@ -213,7 +213,21 @@ class AssetBrowser {
             return false;
         };
 
+        const bool moveScale = !directory && sourceModelAsset(selected) &&
+                               std::filesystem::exists(assets.resolve(selected + ".import.json"));
+        if (moveScale && std::filesystem::exists(assets.resolve(relative + ".import.json"))) {
+            throw std::runtime_error("Import settings already exist at the destination");
+        }
         std::filesystem::rename(assets.resolve(selected), assets.resolve(relative));
+        if (moveScale) {
+            try {
+                std::filesystem::rename(assets.resolve(selected + ".import.json"),
+                                        assets.resolve(relative + ".import.json"));
+            } catch (...) {
+                std::filesystem::rename(assets.resolve(relative), assets.resolve(selected));
+                throw;
+            }
+        }
         world.each<MeshRenderer>([&](Entity, MeshRenderer& mesh) {
             remap(mesh.model);
             remap(mesh.lightmap);
@@ -499,6 +513,11 @@ class AssetBrowser {
                     }
                 } else {
                     fix(destination);
+                    if (sourceModelAsset(old) &&
+                        std::filesystem::exists(assets.resolve(old + ".import.json"))) {
+                        std::filesystem::copy_file(assets.resolve(old + ".import.json"),
+                                                   assets.resolve(copied + ".import.json"));
+                    }
                 }
             } catch (...) {
                 std::error_code ec;

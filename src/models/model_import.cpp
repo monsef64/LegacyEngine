@@ -473,6 +473,10 @@ std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::p
             }
         }
     }
+    const auto settings = std::filesystem::path(original.string() + ".import.json");
+    if (std::filesystem::is_regular_file(settings)) {
+        dependencies.insert(settings);
+    }
     return dependencies;
 }
 std::string importModel(AssetManager& assets,

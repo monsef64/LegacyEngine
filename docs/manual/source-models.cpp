@@ -1,5 +1,6 @@
 // Manual source-model loading walkthrough, not a test target.
 #include "animation/animation_clip.hpp"
+#include "animation/bone_attachment_system.hpp"
 #include "materials/material_io.hpp"
 #include "models/model_import.hpp"
 #include "project/export_dependencies.hpp"
@@ -48,6 +49,34 @@ int main(int argc, char** argv) {
     if (!closure.count(path) || !closure.count("Models/triangle.mtl")) {
         return 1;
     }
+    saveModelImportScale(assets, path, 2.f);
+    const auto scaled = loadModelAsset(assets, member);
+    float maximum = 0;
+    for (const auto& vertex : scaled.vertices) {
+        maximum = std::max(maximum, vertex.position.x);
+    }
+    if (maximum < 1.99f || maximum > 2.01f) {
+        return 1;
+    }
+    if (readAssetBytes(assets.resolve(path), 1024) != original) {
+        return 1;
+    }
+    const auto scaledClosure =
+        GameExport::exportDependencies(assets, Json{{"model", member}}.dump(), "", false);
+    if (!scaledClosure.count(path + ".import.json")) {
+        return 1;
+    }
+    std::filesystem::remove(assets.resolve(path + ".import.json"));
+    const auto resetMesh = loadModelAsset(assets, member);
+    maximum = 0;
+    for (const auto& vertex : resetMesh.vertices) {
+        maximum = std::max(maximum, vertex.position.x);
+    }
+    if (maximum < .99f || maximum > 1.01f) {
+        return 1;
+    }
+    std::cout
+        << "SOURCE_SCALE_OK scale=2; original bytes unchanged; sidecar exported; removal restores scale=1\n";
     const auto deps = modelSourceDependencies(assets.resolve(path));
     if (deps.size() < 2) {
         return 1;
@@ -88,6 +117,33 @@ int main(int argc, char** argv) {
                 if (!clip.skeleton || clip.model != logical || clip.duration <= 0) {
                     return 1;
                 }
+                const auto& typed = BoneAttachments::skeleton(fixtureAssets, part);
+                if (typed.names.size() != document.at("nodes").size()) {
+                    return 1;
+                }
+                for (float time : {0.f, clip.duration * .5f, clip.duration}) {
+                    Animation animation;
+                    animation.modelAnimation = clip.modelAnimation;
+                    animation.time = time;
+                    const auto compact = typed.pose.evaluate(animation);
+                    const auto previous = modelGlobalPose(document, clip.modelAnimation, time);
+                    if (compact.size() != previous.size()) {
+                        return 1;
+                    }
+                    for (std::size_t node = 0; node < compact.size(); ++node) {
+                        for (int lane = 0; lane < 16; ++lane) {
+                            if (std::abs(compact[node].m[lane] - previous[node].m[lane]) >
+                                .001f + 1e-5f * std::abs(previous[node].m[lane])) {
+                                std::cerr << "POSE_MISMATCH time=" << time << " node=" << node
+                                          << " lane=" << lane << " typed=" << compact[node].m[lane]
+                                          << " old=" << previous[node].m[lane] << "\n";
+                                return 1;
+                            }
+                        }
+                    }
+                }
+                std::cout << "TYPED_ATTACHMENT_OK names=" << typed.names.size()
+                          << "; pose matches JSON evaluator\n";
                 std::cout << "SOURCE_ANIMATION_OK " << ref << " seconds=" << clip.duration << '\n';
             }
         }

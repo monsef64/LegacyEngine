@@ -1,11 +1,11 @@
 #include "editor/game_export_window.hpp"
 #include "editor/project_launcher.hpp"
 #include "editor/recent_projects.hpp"
-#include "project/discord_settings.hpp"
 #include "editor/scene_picking.hpp"
 #include "effects/laser_update.hpp"
 #include "engine_version.hpp"
 #include "platform/application_lifecycle.hpp"
+#include "project/discord_settings.hpp"
 #include "scripting/gameplay_host.hpp"
 #include "scripting/luau_platform.hpp"
 #include "scripting/luau_runtime.hpp"
@@ -208,7 +208,9 @@ static void createWindow(int multisamples, SDL_Window*& window, SDL_GLContext& c
                               720,
                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_MAXIMIZED |
                                   SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (window) SDL_SetWindowBordered(window, true);
+    if (window) {
+        SDL_SetWindowBordered(window, true);
+    }
     context = window ? SDL_GL_CreateContext(window) : nullptr;
     if (!context && window) {
         SDL_DestroyWindow(window);
@@ -507,6 +509,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         } catch (const std::exception& e) {
             renderingSettings = oldRenderingSettings;
             TextureQuality::project = renderingSettings.textureQuality;
+            TextureQuality::compression = renderingSettings.textureCompression;
+            renderingSettings.applyBudget();
             renderingSettings.apply();
             renderer.setShadowSettings(renderingSettings.shadows);
             renderer.gpuInstancing = browser.settings.gpuInstancing;
@@ -661,7 +665,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (input.lockedWindow && input.lockedWindow != input.window) {
             input.releaseMouse();
         }
-        if (!playMode.active()) gameplayMouseReleased = false;
+        if (!playMode.active()) {
+            gameplayMouseReleased = false;
+        }
         if (input.mouseLocked && !playMode.active()) {
             input.releaseMouse();
         }
@@ -701,17 +707,19 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     ImGui::GetIO().ClearInputMouse();
                     continue;
                 }
-                const bool gameplayEvent = event.type == SDL_EVENT_KEY_DOWN ||
-                    event.type == SDL_EVENT_KEY_UP || event.type == SDL_EVENT_TEXT_INPUT ||
-                    event.type == SDL_EVENT_TEXT_EDITING || event.type == SDL_EVENT_MOUSE_MOTION ||
+                const bool gameplayEvent =
+                    event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP ||
+                    event.type == SDL_EVENT_TEXT_INPUT || event.type == SDL_EVENT_TEXT_EDITING ||
+                    event.type == SDL_EVENT_MOUSE_MOTION ||
                     event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
                     event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_MOUSE_WHEEL;
                 if (gameplayEvent) {
                     input.event(event);
                     continue;
                 }
-                if (event.type == SDL_EVENT_DROP_FILE || event.type == SDL_EVENT_DROP_TEXT)
+                if (event.type == SDL_EVENT_DROP_FILE || event.type == SDL_EVENT_DROP_TEXT) {
                     continue;
+                }
             }
             if (gameWindow && SDL_GetWindowFromEvent(&event) == gameWindow) {
                 const bool fullscreenKey =
@@ -1145,7 +1153,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 renderingSettings.save(destination);
                 discordSettings.save(destination);
                 tagSettings.save(destination);
-                if (!tagSettings.error.empty()) throw std::runtime_error(tagSettings.error);
+                if (!tagSettings.error.empty()) {
+                    throw std::runtime_error(tagSettings.error);
+                }
                 gameExport.saveProjectSettings(browser.assets, destination);
                 inputSettings.save(destination, input);
                 if (!inputSettings.error.empty()) {
@@ -1328,8 +1338,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         bool undoRequested = false, redoRequested = false;
         bool duplicateRequested = false, copyRequested = false, pasteRequested = false,
              parentRequested = false;
-        const bool editAllowed =
-            !input.mouseLocked && !editor.dragging() && !projectDialog.pending() && !browser.dialog.pending();
+        const bool editAllowed = !input.mouseLocked && !editor.dragging() &&
+                                 !projectDialog.pending() && !browser.dialog.pending();
         const bool objectSelected = world.alive(selectedEntity);
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Edit")) {
@@ -1418,11 +1428,15 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (ImGui::MenuItem("Input Settings")) {
                     inputSettings.visible = true;
                 }
-                if (ImGui::MenuItem("Tags")) tagSettings.visible = true;
+                if (ImGui::MenuItem("Tags")) {
+                    tagSettings.visible = true;
+                }
                 if (ImGui::MenuItem("Layers")) {
                     layerSettings.visible = true;
                 }
-                if (ImGui::MenuItem("Discord RPC")) discordSettings.visible = true;
+                if (ImGui::MenuItem("Discord RPC")) {
+                    discordSettings.visible = true;
+                }
                 if (ImGui::MenuItem("Rendering Settings")) {
                     renderingSettings.visible = true;
                 }
@@ -1581,6 +1595,50 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                             renderingSettings.save(browser.assets);
                         });
                 }
+                int cacheBudgets[]{renderingSettings.cacheCpuMiB, renderingSettings.cacheGpuMiB};
+                if (ImGui::InputInt2("Cache budgets CPU/GPU (MiB)",
+                                     cacheBudgets,
+                                     ImGuiInputTextFlags_EnterReturnsTrue)) {
+                    if (cacheBudgets[0] < 64 || cacheBudgets[0] > 8192 || cacheBudgets[1] < 64 ||
+                        cacheBudgets[1] > 8192) {
+                        renderingSettings.error = "Cache budgets must be 64–8192 MiB";
+                    } else {
+                        const int oldCpu = renderingSettings.cacheCpuMiB,
+                                  oldGpu = renderingSettings.cacheGpuMiB;
+                        const int cpu = cacheBudgets[0], gpu = cacheBudgets[1];
+                        history.perform(
+                            world, selectedEntity, [&, oldCpu, oldGpu, cpu, gpu](bool forward) {
+                                renderingSettings.cacheCpuMiB = forward ? cpu : oldCpu;
+                                renderingSettings.cacheGpuMiB = forward ? gpu : oldGpu;
+                                renderingSettings.applyBudget();
+                                renderingSettings.save(browser.assets);
+                            });
+                    }
+                }
+                ImGui::TextWrapped(
+                    "Shared resident model, texture, audio and animation cache limits. Idle resources are reclaimed on admission pressure; active working sets are protected. Not a process RAM/VRAM cap. Enter to apply; smaller limits take effect on subsequent admissions.");
+                bool throttle = renderingSettings.animationThrottling;
+                if (ImGui::Checkbox("Distance-based animation pose throttling", &throttle)) {
+                    const bool before = renderingSettings.animationThrottling;
+                    history.perform(world, selectedEntity, [&, before, throttle](bool forward) {
+                        renderingSettings.animationThrottling = forward ? throttle : before;
+                        renderingSettings.applyBudget();
+                        renderingSettings.save(browser.assets);
+                    });
+                }
+                ImGui::TextWrapped(
+                    "Visual skeletal poses only: full rate below 30 units, 30 Hz at 30–80, 15 Hz beyond 80. Crossfades, Scene previews and Bone Attachment sources remain full rate. Gameplay tracks and events are unaffected; distant poses are held, not interpolated.");
+                bool compression = renderingSettings.textureCompression;
+                if (ImGui::Checkbox("GPU texture compression (BC3)", &compression)) {
+                    const bool before = renderingSettings.textureCompression;
+                    history.perform(world, selectedEntity, [&, before, compression](bool forward) {
+                        renderingSettings.textureCompression = forward ? compression : before;
+                        TextureQuality::compression = renderingSettings.textureCompression;
+                        renderingSettings.save(browser.assets);
+                    });
+                }
+                ImGui::TextWrapped(
+                    "Lossy color texture compression when supported by the GPU. Normal maps, lightmaps and full-resolution previews remain uncompressed. Source images stay unchanged. Initial uploads may take longer.");
                 ImGui::EndDisabled();
                 ImGui::TextWrapped(
                     "Material and terrain textures only. Baked lightmaps, shadow maps, cookies and UI textures retain their authored resolution. Changes stream asynchronously.");
@@ -1638,12 +1696,19 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     discordSettings.enabled = !after;
                     history.perform(world, selectedEntity, [&, after](bool forward) {
                         discordSettings.enabled = forward ? after : !after;
-                        try { discordSettings.save(browser.assets); discordSettings.error.clear(); }
-                        catch (const std::exception& e) { discordSettings.error = e.what(); }
+                        try {
+                            discordSettings.save(browser.assets);
+                            discordSettings.error.clear();
+                        } catch (const std::exception& e) {
+                            discordSettings.error = e.what();
+                        }
                     });
                 }
-                ImGui::TextWrapped("Project opt-in, disabled by default. Requires the Discord desktop client. Scripts set DiscordRPC fields and call refresh() during Play. Activity clears when Play stops.");
-                if (!discordSettings.error.empty()) ImGui::TextWrapped("%s", discordSettings.error.c_str());
+                ImGui::TextWrapped(
+                    "Project opt-in, disabled by default. Requires the Discord desktop client. Scripts set DiscordRPC fields and call refresh() during Play. Activity clears when Play stops.");
+                if (!discordSettings.error.empty()) {
+                    ImGui::TextWrapped("%s", discordSettings.error.c_str());
+                }
                 ImGui::EndDisabled();
             }
             ImGui::End();
@@ -1657,17 +1722,26 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     ImGui::PushID(int(i));
                     char name[65]{};
                     std::snprintf(name, sizeof(name), "%s", TagSettings::names[i].c_str());
-                    if (ImGui::InputText("##Tag", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue) &&
+                    if (ImGui::InputText(
+                            "##Tag", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue) &&
                         TagSettings::valid(name) && !TagSettings::contains(name)) {
                         const auto old = TagSettings::names[i];
                         TagSettings::names[i] = name;
-                        world.each<ObjectTag>([&](Entity, ObjectTag& t) { if (t.value == old) t.value = name; });
+                        world.each<ObjectTag>([&](Entity, ObjectTag& t) {
+                            if (t.value == old) {
+                                t.value = name;
+                            }
+                        });
                         tagSettings.save(browser.assets);
                     }
                     if (ImGui::BeginPopupContextItem("Tag actions")) {
                         if (ImGui::MenuItem("Delete")) {
                             const auto old = TagSettings::names[i];
-                            world.each<ObjectTag>([&](Entity, ObjectTag& t) { if (t.value == old) t.value = "Untagged"; });
+                            world.each<ObjectTag>([&](Entity, ObjectTag& t) {
+                                if (t.value == old) {
+                                    t.value = "Untagged";
+                                }
+                            });
                             TagSettings::names.erase(TagSettings::names.begin() + i);
                             tagSettings.save(browser.assets);
                             ImGui::EndPopup();
@@ -1687,7 +1761,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     tagSettings.save(browser.assets);
                 }
                 ImGui::TextDisabled("Enter to rename; right-click a tag to delete.");
-                if (!tagSettings.error.empty()) ImGui::TextWrapped("%s", tagSettings.error.c_str());
+                if (!tagSettings.error.empty()) {
+                    ImGui::TextWrapped("%s", tagSettings.error.c_str());
+                }
                 ImGui::EndDisabled();
             }
             ImGui::End();
@@ -1707,21 +1783,30 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         ImGui::PushID(i);
                         ImGui::TextUnformatted(LayerSettings::names[i].c_str());
                         if (ImGui::BeginPopupContextItem("Layer actions")) {
-                            if (ImGui::MenuItem("Delete")) pendingLayerDelete = i;
+                            if (ImGui::MenuItem("Delete")) {
+                                pendingLayerDelete = i;
+                            }
                             ImGui::EndPopup();
                         }
                         ImGui::PopID();
                     }
                 }
-                if (pendingLayerDelete >= 1 && !ImGui::IsPopupOpen("Delete layer?"))
+                if (pendingLayerDelete >= 1 && !ImGui::IsPopupOpen("Delete layer?")) {
                     ImGui::OpenPopup("Delete layer?");
-                if (ImGui::BeginPopupModal("Delete layer?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-                    ImGui::TextWrapped("Delete this layer? Assigned objects become Default and query masks lose this layer.");
+                }
+                if (ImGui::BeginPopupModal(
+                        "Delete layer?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+                    ImGui::TextWrapped(
+                        "Delete this layer? Assigned objects become Default and query masks lose this layer.");
                     if (ImGui::Button("Delete permanently")) {
                         const int i = pendingLayerDelete;
                         LayerSettings::resetCollision(i);
                         LayerSettings::names[i].clear();
-                        world.each<ObjectLayer>([&](Entity, ObjectLayer& layer) { if (layer.value == i) layer.value = 0; });
+                        world.each<ObjectLayer>([&](Entity, ObjectLayer& layer) {
+                            if (layer.value == i) {
+                                layer.value = 0;
+                            }
+                        });
                         world.each<Raycast>([&](Entity, Raycast& q) { q.layerMask &= ~(1u << i); });
                         layerSettings.save(browser.assets);
                         pendingLayerDelete = -1;

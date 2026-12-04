@@ -298,6 +298,7 @@ LevelSystem::Transition LevelSystem::prepare(AssetManager assets,
             (void)Prefabs::load(assets, path, meshes);
         }
         if (audioAsset(path)) {
+            if (shouldStreamAudioClip(assets, path)) continue;
             auto samples = decodeAudioClip(assets, path);
             audioBytes += samples.size() * sizeof(float);
             if (audioBytes > 256 * 1024 * 1024) {

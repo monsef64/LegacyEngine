@@ -102,6 +102,47 @@ class World {
         pools_ = std::move(pools);
     }
 
+    // Value-only sparse snapshots for editor history. Allocator metadata is
+    // retained so deletion/slot reuse restore the original IDs and generations.
+    std::unique_ptr<World> snapshotEntities(const std::vector<std::uint32_t>& indices) const {
+        auto result = std::make_unique<World>();
+        result->generations_ = generations_;
+        result->freeSlots_ = freeSlots_;
+        result->pools_.resize(pools_.size());
+        for (std::size_t i = 0; i < pools_.size(); ++i) {
+            if (pools_[i]) {
+                for (auto index : indices) {
+                    pools_[i]->copyTo(index, index, result->pools_[i]);
+                }
+            }
+        }
+        return result;
+    }
+    void applyEntityDelta(const World& source, const std::vector<std::uint32_t>& indices) {
+        if (this == &source) {
+            return;
+        }
+        for (auto& pool : pools_) {
+            if (pool) {
+                for (auto index : indices) {
+                    pool->remove(index);
+                }
+            }
+        }
+        if (pools_.size() < source.pools_.size()) {
+            pools_.resize(source.pools_.size());
+        }
+        for (std::size_t i = 0; i < source.pools_.size(); ++i) {
+            if (source.pools_[i]) {
+                for (auto index : indices) {
+                    source.pools_[i]->copyTo(index, index, pools_[i]);
+                }
+            }
+        }
+        generations_ = source.generations_;
+        freeSlots_ = source.freeSlots_;
+    }
+
     std::vector<Entity> entities() const {
         std::vector<bool> free(generations_.size(), false);
         for (auto index : freeSlots_) {

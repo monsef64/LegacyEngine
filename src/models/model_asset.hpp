@@ -144,10 +144,6 @@ inline MeshData loadModelAsset(const AssetManager& assets,
     return mesh;
 }
 inline void saveModelImportScale(const AssetManager& assets, const std::string& path, float scale) {
-    if (sourceModelAsset(path)) {
-        throw std::runtime_error(
-            "Source models are read-only; adjust the GameObject transform scale");
-    }
     auto json = modelDocument(assets, path);
     const float oldScale = modelImportScale(json);
     json["importScale"] = scale;
@@ -159,6 +155,13 @@ inline void saveModelImportScale(const AssetManager& assets, const std::string& 
             throw std::runtime_error("Import scale would exceed valid geometry bounds");
         }
     }
-    writeJsonFile(assets.resolve(path), json);
+    if (sourceModelAsset(path)) {
+        const auto owner = assetContainerPath(path).generic_string();
+        writeJsonFile(
+            assets.resolve(owner + ".import.json"),
+            Json{{"format", "LegacyModelImport"}, {"version", 1}, {"importScale", scale}});
+    } else {
+        writeJsonFile(assets.resolve(path), json);
+    }
     ++modelAssetRevision;
 }
