@@ -1,4 +1,5 @@
 #pragma once
+#include "../../third_party/imspinner/imspinner_bars.h"
 #include "core/worker_pool.hpp"
 #include "levels/level_system.hpp"
 #include "rendering/renderer.hpp"
@@ -47,7 +48,7 @@ class PreloadBackdrop {
 };
 
 // Isolated UI context: editor Play can preload in the middle of its own ImGui
-// frame. Preserve the presented editor image and only add text over Game.
+// frame. Preserve the presented editor image and animate only over Game.
 class PreloadText {
     ImGuiContext* previous_ = ImGui::GetCurrentContext();
     ImGuiContext* context_ = nullptr;
@@ -56,6 +57,7 @@ class PreloadText {
     SDL_Window* window_;
     GLuint snapshot_ = 0;
     int width_ = 1, height_ = 1;
+    Uint64 lastFrame_ = SDL_GetTicksNS();
     ImVec2 low_, high_;
 
   public:
@@ -99,7 +101,9 @@ class PreloadText {
         auto& io = ImGui::GetIO();
         io.DisplaySize = {float(width_), float(height_)};
         io.DisplayFramebufferScale = {1, 1};
-        io.DeltaTime = 1.f / 60;
+        const Uint64 now = SDL_GetTicksNS();
+        io.DeltaTime = std::clamp(float(now - lastFrame_) / 1.e9f, .001f, .1f);
+        lastFrame_ = now;
         ImGui::NewFrame();
         auto* draw = ImGui::GetBackgroundDrawList();
         if (snapshot_) {
@@ -111,11 +115,27 @@ class PreloadText {
         draw->PushClipRect(low_, high_, true);
         // Loading owns the Game image only; the captured editor stays visible.
         draw->AddRectFilled(low_, high_, IM_COL32(0, 0, 0, 255));
-        const auto size = ImGui::CalcTextSize("Loading..");
-        const ImVec2 pos{(low_.x + high_.x - size.x) * .5f, (low_.y + high_.y - size.y) * .5f};
-        draw->AddText({pos.x + 1, pos.y + 1}, IM_COL32(0, 0, 0, 255), "Loading..");
-        draw->AddText(pos, IM_COL32(255, 255, 255, 255), "Loading..");
         draw->PopClipRect();
+        // FadeBars geometry is wider than its nominal ImGui item: three bars
+        // of width 8 at 1.5 * width spacing span 32px. Center the actual bars,
+        // including SpinnerBegin's frame padding, rather than the item bounds.
+        ImGui::SetNextWindowPos(low_);
+        ImGui::SetNextWindowSize(
+            ImVec2(std::max(1.f, high_.x - low_.x), std::max(1.f, high_.y - low_.y)));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+        ImGui::Begin("##LoadingSpinner",
+                     nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoDocking |
+                         ImGuiWindowFlags_NoFocusOnAppearing);
+        const auto padding = ImGui::GetStyle().FramePadding;
+        ImGui::SetCursorScreenPos(ImVec2((low_.x + high_.x) * .5f - padding.x - 12.f,
+                                         (low_.y + high_.y) * .5f - 12.f - padding.y));
+        ImSpinner::SpinnerFadeBars("##LoadingBars", 8.f, ImColor(255, 255, 255), 2.8f, 3);
+        ImGui::End();
+        ImGui::PopStyleVar(2);
         ImGui::Render();
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width_, height_);
