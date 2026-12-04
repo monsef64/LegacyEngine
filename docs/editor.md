@@ -1079,3 +1079,14 @@ to 256 KiB. Themes are local editor preferences, not gameplay rendering settings
 Manual visual verification: copy the example, select it, change a color and refresh;
 restart to check persistence; try an invalid color to check error/fallback behavior.
 C++ syntax checks passed; desktop dropdown/restart verification remains pending.
+
+### Animated loading indicator
+
+The startup/player and editor Play preload overlay uses ImSpinner's
+`SpinnerFadeBars`: three white fading bars centered in the loading area. Editor
+Play keeps the captured editor backdrop and limits the black loading area to the
+Game view. Animation uses elapsed wall time; it is not tied to the number of
+preload iterations. Existing project-open operations that suppress the overlay
+continue to retain the launcher/editor rather than flashing a loading frame.
+Asset preparation and GPU upload scheduling are unchanged, so a long synchronous
+upload can still pause the animation. Desktop visual verification remains pending.
