@@ -230,6 +230,17 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
         pending.pop_front();
         const auto file = assets.resolve(key);
         const auto ext = AssetManager::extension(key);
+        if (sourceModelAsset(key)) {
+            for (const auto& dependency : modelSourceDependencies(file)) {
+                const auto relative =
+                    dependency.lexically_relative(std::filesystem::weakly_canonical(assets.root));
+                if (relative.empty() || *relative.begin() == "..") {
+                    throw std::runtime_error("Source model dependency escapes Assets");
+                }
+                include(relative.generic_string());
+            }
+            continue; // Assimp reads original GLB/FBX/OBJ/glTF; never parse as engine JSON.
+        }
         const bool json = ext == ".json" || ext == ".mat" || ext == ".model" || ext == ".mesh" ||
                           ext == ".lemesh" || ext == ".terrain" || ext == ".prefab" ||
                           ext == ".level" || ext == ".legacy" || ext == ".leanim" ||

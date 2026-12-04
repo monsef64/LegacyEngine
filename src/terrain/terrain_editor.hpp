@@ -72,9 +72,10 @@ class Editor {
                                        &assets,
                                        [&](const std::string& path) {
                                            auto ext = AssetManager::extension(path);
-                                           return trees ? (ext == ".mesh" || ext == ".model" ||
-                                                           ext == ".lemesh")
-                                                        : materialTexturePath(path);
+                                           return trees
+                                                      ? (sourceModelAsset(path) || ext == ".mesh" ||
+                                                         ext == ".model" || ext == ".lemesh")
+                                                      : materialTexturePath(path);
                                        });
             if (!trees) {
                 int style = edited.billboard ? 1 : 0;

@@ -676,6 +676,14 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
         }
         ImGui::TextWrapped("Model import settings: %s", settings.c_str());
         drawAssetPreview(assets, path, std::min(384.f, ImGui::GetContentRegionAvail().x), 1);
+        if (sourceModelAsset(path)) {
+            ImGui::TextWrapped(
+                "Original source model; no converted asset is written. Adjust the GameObject Transform scale. Extract a material/clip to a standalone asset before editing it.");
+            if (!warnings.empty()) {
+                ImGui::TextWrapped("%s", warnings.c_str());
+            }
+            return;
+        }
         EditorValues::InputFloat("Import scale", &scale, .001f, .1f, "%.6f");
         ImGui::TextWrapped(
             "Applied before Transform scale (0.000001 to 1000000). Shared instances and their Box collider bounds are updated.");

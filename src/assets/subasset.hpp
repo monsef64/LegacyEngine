@@ -1,7 +1,17 @@
 #pragma once
+#include <cctype>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+// Original source models are decoded in memory; virtual members never require
+// converted mesh files on disk. Legacy engine containers remain readable.
+inline bool sourceModelAsset(const std::string& path) {
+    auto ext = std::filesystem::path(path.substr(0, path.find('#'))).extension().string();
+    for (auto& c : ext) {
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".fbx";
+}
 // Reserved reference notation: relative/model.mesh#Mesh_0.mesh (or .leanim).
 // Only the container is a filesystem object; members are JSON subdocuments.
 inline bool embeddedAsset(const std::string& path) {
@@ -10,7 +20,8 @@ inline bool embeddedAsset(const std::string& path) {
         return false;
     }
     const auto extension = std::filesystem::path(path.substr(0, split)).extension();
-    return extension == ".mesh" || extension == ".model" || extension == ".lemesh";
+    return sourceModelAsset(path.substr(0, split)) || extension == ".mesh" ||
+           extension == ".model" || extension == ".lemesh";
 }
 inline std::filesystem::path assetContainerPath(const std::filesystem::path& path) {
     const auto value = path.generic_string();

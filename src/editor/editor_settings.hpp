@@ -34,7 +34,7 @@ struct EditorSettings {
             if (!(in >> theme)) {
                 theme = 0;
             }
-            theme = std::clamp(theme, 0, 3);
+            theme = std::clamp(theme, 0, 4);
             if (!(in >> alwaysShowColliders)) {
                 alwaysShowColliders = false;
             }
@@ -153,7 +153,9 @@ struct EditorSettings {
         if (ImGui::Begin("Editor Settings", &visible, ImGuiWindowFlags_NoDocking)) {
             ImGui::SetNextItemWidth(-120);
             if (EditorValues::Combo(
-                    "Theme", &theme, "Legacy Dark\0Grey\0Classic Light\0Classic Dark\0")) {
+                    "Theme",
+                    &theme,
+                    "Legacy Dark\0Grey\0Classic Light\0Classic Dark\0Atomic Theme\0")) {
                 applyEditorPalette(theme);
                 save();
             }

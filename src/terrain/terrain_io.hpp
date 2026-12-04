@@ -55,7 +55,8 @@ inline void parseFoliage(const Json& j, Data& d, bool trees) {
         };
         auto ext = std::filesystem::path(f.asset).extension();
         if (!materialPathValid(f.asset) ||
-            (!f.asset.empty() && (trees ? (ext != ".mesh" && ext != ".model" && ext != ".lemesh")
+            (!f.asset.empty() && (trees ? (!sourceModelAsset(f.asset) && ext != ".mesh" &&
+                                           ext != ".model" && ext != ".lemesh")
                                         : !materialTexturePath(f.asset))) ||
             !range(f.width, .01f, 100) || !range(f.height, .01f, 100) ||
             !range(f.minScale, .01f, 100) || !range(f.maxScale, f.minScale, 100) ||

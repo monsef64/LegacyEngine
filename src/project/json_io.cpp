@@ -138,24 +138,83 @@ std::atomic<std::uint64_t> containerGeneration{0};
 void invalidateModelContainer() {
     ++containerGeneration;
 }
-std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path) {
+std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path,
+                                               const std::string& reference) {
     static std::mutex mutex;
     static std::filesystem::path key;
+    static std::string referenceKey;
     static std::filesystem::file_time_type modified;
     static std::uintmax_t bytes = 0;
     static std::uint64_t generation = 0;
     static std::shared_ptr<const Json> cached;
+    struct DependencyStamp {
+        std::filesystem::path path;
+        std::filesystem::file_time_type stamp;
+        std::uintmax_t size;
+    };
+    static std::vector<DependencyStamp> dependencies;
     const auto file = std::filesystem::absolute(path).lexically_normal();
     const auto stamp = std::filesystem::last_write_time(file);
     const auto size = std::filesystem::file_size(file);
     const auto version = containerGeneration.load();
     {
         std::lock_guard<std::mutex> lock(mutex);
-        if (cached && key == file && modified == stamp && bytes == size && generation == version) {
-            return cached;
+        if (cached && key == file && referenceKey == reference && modified == stamp &&
+            bytes == size && generation == version) {
+            bool unchanged = true;
+            for (const auto& dependency : dependencies) {
+                std::error_code ec;
+                const auto changed = std::filesystem::last_write_time(dependency.path, ec);
+                if (ec || changed != dependency.stamp ||
+                    std::filesystem::file_size(dependency.path, ec) != dependency.size || ec) {
+                    unchanged = false;
+                    break;
+                }
+            }
+            if (unchanged) {
+                return cached;
+            }
         }
     }
-    auto document = std::make_shared<const Json>(readJsonFile(file, 256 * 1024 * 1024));
+    std::vector<DependencyStamp> sourceDependencies;
+    if (sourceModelAsset(file.generic_string())) {
+        for (const auto& dependency : modelSourceDependencies(file)) {
+            sourceDependencies.push_back({dependency,
+                                          std::filesystem::last_write_time(dependency),
+                                          std::filesystem::file_size(dependency)});
+        }
+    }
+    Json decoded = sourceModelAsset(file.generic_string()) ? decodeSourceModel(file)
+                                                           : readJsonFile(file, 256 * 1024 * 1024);
+    if (sourceModelAsset(file.generic_string()) && !reference.empty()) {
+        const auto old = file.filename().generic_string();
+        auto remap = [&](auto&& self, Json& value) -> void {
+            if (value.is_string()) {
+                auto text = value.get<std::string>();
+                if (text == old || text.compare(0, old.size() + 1, old + "#") == 0) {
+                    value = reference + text.substr(old.size());
+                }
+            } else if (value.is_object() || value.is_array()) {
+                for (auto& child : value) {
+                    self(self, child);
+                }
+            }
+        };
+        remap(remap, decoded);
+        if (decoded.contains("subAssetNames")) {
+            Json labels = Json::object();
+            for (auto it = decoded["subAssetNames"].begin(); it != decoded["subAssetNames"].end();
+                 ++it) {
+                auto name = it.key();
+                if (name.compare(0, old.size() + 1, old + "#") == 0) {
+                    name = reference + name.substr(old.size());
+                }
+                labels[name] = it.value();
+            }
+            decoded["subAssetNames"] = std::move(labels);
+        }
+    }
+    auto document = std::make_shared<const Json>(std::move(decoded));
     // Large containers are still readable, but don't retain an unbounded DOM.
     // The import format's decoded byte limit remains enforced by readJsonFile.
     std::uint64_t decodedBytes = size;
@@ -179,7 +238,9 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
             std::filesystem::last_write_time(file) == stamp &&
             std::filesystem::file_size(file) == size) {
             cached = document;
+            dependencies = std::move(sourceDependencies);
             key = file;
+            referenceKey = reference;
             modified = stamp;
             bytes = size;
             generation = version;

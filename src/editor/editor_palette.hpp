@@ -88,12 +88,46 @@ inline void applyEditorPalette(int theme) {
         c[ImGuiCol_TabDimmed] = {.15f, .15f, .15f, 1};
         c[ImGuiCol_TabDimmedSelected] = {.22f, .22f, .22f, 1};
     }
+    if (theme == 4) {
+        auto& style = ImGui::GetStyle();
+        auto* c = style.Colors;
+        style.FrameRounding = 4;
+        style.FrameBorderSize = 1;
+        c[ImGuiCol_Text] = {.84f, .84f, .84f, 1};
+        c[ImGuiCol_TextDisabled] = {.55f, .55f, .55f, 1};
+        c[ImGuiCol_WindowBg] = {.22f, .22f, .22f, 1};
+        c[ImGuiCol_ChildBg] = {.25f, .25f, .25f, 1};
+        c[ImGuiCol_PopupBg] = {.24f, .24f, .24f, 1};
+        c[ImGuiCol_Border] = {.10f, .10f, .10f, 1};
+        c[ImGuiCol_BorderShadow] = {.34f, .34f, .34f, .6f};
+        c[ImGuiCol_TitleBg] = {.18f, .18f, .18f, 1};
+        c[ImGuiCol_TitleBgActive] = {.24f, .24f, .24f, 1};
+        c[ImGuiCol_MenuBarBg] = {.23f, .23f, .23f, 1};
+        c[ImGuiCol_FrameBg] = {.29f, .29f, .29f, 1};
+        c[ImGuiCol_FrameBgHovered] = {.34f, .34f, .34f, 1};
+        c[ImGuiCol_FrameBgActive] = {.20f, .27f, .31f, 1};
+        c[ImGuiCol_Button] = {.34f, .34f, .34f, 1};
+        c[ImGuiCol_ButtonHovered] = {.41f, .41f, .41f, 1};
+        c[ImGuiCol_ButtonActive] = {.21f, .32f, .39f, 1};
+        c[ImGuiCol_Header] = {.25f, .36f, .42f, 1};
+        c[ImGuiCol_HeaderHovered] = {.29f, .41f, .48f, 1};
+        c[ImGuiCol_HeaderActive] = {.24f, .44f, .55f, 1};
+        c[ImGuiCol_CheckMark] = {.35f, .77f, .98f, 1};
+        c[ImGuiCol_SliderGrab] = {.47f, .64f, .73f, 1};
+        c[ImGuiCol_SliderGrabActive] = {.35f, .77f, .98f, 1};
+        c[ImGuiCol_Tab] = {.22f, .22f, .22f, 1};
+        c[ImGuiCol_TabSelected] = {.31f, .31f, .31f, 1};
+        c[ImGuiCol_TabHovered] = {.32f, .42f, .47f, 1};
+        c[ImGuiCol_TabDimmed] = {.20f, .20f, .20f, 1};
+        c[ImGuiCol_TabDimmedSelected] = {.26f, .26f, .26f, 1};
+        c[ImGuiCol_TextSelectedBg] = {.25f, .60f, .78f, .45f};
+    }
 }
 
 // Add a classic top-lit gloss to solid widget fills, without touching text,
 // images, custom scene draws, or the font atlas. Run after ImGui::Render().
 inline void finishEditorTheme(ImDrawData* data) {
-    if ((activeEditorTheme != 2 && activeEditorTheme != 3) || !data) {
+    if ((activeEditorTheme != 2 && activeEditorTheme != 3 && activeEditorTheme != 4) || !data) {
         return;
     }
     const ImVec2 white = ImGui::GetDrawListSharedData()->TexUvWhitePixel;

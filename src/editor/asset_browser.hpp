@@ -149,32 +149,8 @@ class AssetBrowser {
         try {
             if (std::filesystem::is_directory(path)) {
                 selected = assets.import(path, currentFolder);
-                std::vector<std::string> sources;
-                for (const auto& entry :
-                     std::filesystem::recursive_directory_iterator(assets.resolve(selected))) {
-                    if (entry.is_regular_file() && importableModel(entry.path())) {
-                        sources.push_back(entry.path().string());
-                    }
-                }
-                std::string failures;
-                for (const auto& source : sources) {
-                    try {
-                        const auto folder =
-                            std::filesystem::path(source)
-                                .parent_path()
-                                .lexically_relative(std::filesystem::weakly_canonical(assets.root))
-                                .generic_string();
-                        importModel(assets, source, folder, false);
-                    } catch (const std::exception& error) {
-                        failures += std::filesystem::path(source).filename().string() + ": " +
-                                    error.what() + "\n";
-                    }
-                }
-                if (!failures.empty()) {
-                    assets.error =
-                        "Directory copied; some models could not be converted:\n" + failures;
-                    return {assets.root, selected, assets.error};
-                }
+                // Preserve source files and dependency layouts verbatim. Decode
+                // models only when previewing or instantiating, never convert here.
             } else {
                 selected = importableModel(path) ? importModel(assets, path, currentFolder, false)
                                                  : assets.import(path, currentFolder);
@@ -333,7 +309,7 @@ class AssetBrowser {
                     assets.error = e.what();
                 }
             }
-            if (modelAsset(file)) {
+            if (modelAsset(file) && !sourceModelAsset(file)) {
                 try {
                     auto document = modelDocument(assets, file);
                     bool changed = false;

@@ -6,25 +6,36 @@
 #include <fstream>
 #include <memory>
 #include <vector>
+#include <set>
 using Json = nlohmann::json;
 // SIMD-accelerated parsing; serialization and the editable DOM retain Json.
 Json parseJson(const std::string& text, std::size_t limit = 16 * 1024 * 1024);
 Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard = false);
 // Shared immutable container snapshot avoids decompressing/parsing the complete
 // model for each embedded material, image, animation and mesh request.
-std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path);
+Json decodeSourceModel(const std::filesystem::path& source);
+std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::path& source);
+std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path,
+                                               const std::string& reference = {});
 void invalidateModelContainer();
 // Level 22 with bounded match tables/window and no worker multiplication.
 std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size);
 void writeAssetDocument(std::ostream& out, const Json& document);
-inline Json readJsonFile(const std::filesystem::path& path, std::size_t limit) {
+inline Json readJsonFile(const std::filesystem::path& path,
+                         std::size_t limit,
+                         const std::string& reference = {}) {
     if (embeddedAsset(path.generic_string())) {
-        const auto root = readModelContainer(assetContainerPath(path));
+        const auto root = readModelContainer(
+            assetContainerPath(path),
+            reference.empty() ? "" : assetContainerPath(reference).generic_string());
         const auto& child = root->at("embeddedAssets").at(embeddedAssetName(path.generic_string()));
         if (child.dump().size() > limit) {
             throw std::runtime_error("Embedded JSON exceeds size limit");
         }
         return child;
+    }
+    if (sourceModelAsset(path.generic_string())) {
+        return *readModelContainer(path, reference);
     }
     if (std::filesystem::file_size(path) > limit) {
         throw std::runtime_error("JSON file exceeds size limit");
@@ -88,6 +99,10 @@ inline void writeJsonFile(const std::filesystem::path& path, const Json& documen
     invalidateModelContainer();
     if (embeddedAsset(path.generic_string())) {
         const auto container = assetContainerPath(path);
+        if (sourceModelAsset(container.generic_string())) {
+            throw std::runtime_error(
+                "Source-model subassets are read-only; save a standalone asset to edit");
+        }
         auto root = readJsonFile(container, 256 * 1024 * 1024);
         const auto member = embeddedAssetName(path.generic_string());
         if (!root.at("embeddedAssets").contains(member)) {
@@ -99,6 +114,10 @@ inline void writeJsonFile(const std::filesystem::path& path, const Json& documen
         }
         writeJsonFile(container, root);
         return;
+    }
+    if (sourceModelAsset(path.generic_string())) {
+        throw std::runtime_error(
+            "Source models are read-only; edit the original in its authoring tool");
     }
     std::filesystem::create_directories(path.parent_path());
     auto temp = path;

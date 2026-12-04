@@ -131,7 +131,8 @@ inline std::string encodeLegacy(World& world,
             }
             require(m->model.empty() ||
                     (materialPathValid(m->model) &&
-                     (std::filesystem::path(m->model).extension() == ".mesh" ||
+                     (sourceModelAsset(m->model) ||
+                      std::filesystem::path(m->model).extension() == ".mesh" ||
                       std::filesystem::path(m->model).extension() == ".model" ||
                       std::filesystem::path(m->model).extension() == ".lemesh")));
             require(mesh >= 0 || !m->model.empty());
@@ -161,7 +162,8 @@ inline std::string encodeLegacy(World& world,
             require(c->meshDetail >= 2 && c->meshDetail <= 15);
             require(c->model.empty() ||
                     (materialPathValid(c->model) &&
-                     (std::filesystem::path(c->model).extension() == ".mesh" ||
+                     (sourceModelAsset(c->model) ||
+                      std::filesystem::path(c->model).extension() == ".mesh" ||
                       std::filesystem::path(c->model).extension() == ".model" ||
                       std::filesystem::path(c->model).extension() == ".lemesh")));
         }
@@ -474,7 +476,8 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
                 in >> std::quoted(m.model);
                 require(m.model.empty() ||
                         (materialPathValid(m.model) &&
-                         (std::filesystem::path(m.model).extension() == ".mesh" ||
+                         (sourceModelAsset(m.model) ||
+                          std::filesystem::path(m.model).extension() == ".mesh" ||
                           std::filesystem::path(m.model).extension() == ".model" ||
                           std::filesystem::path(m.model).extension() == ".lemesh")));
             }
@@ -510,7 +513,8 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
                 in >> std::quoted(c.model);
                 require(c.model.empty() ||
                         (materialPathValid(c.model) &&
-                         (std::filesystem::path(c.model).extension() == ".mesh" ||
+                         (sourceModelAsset(c.model) ||
+                          std::filesystem::path(c.model).extension() == ".mesh" ||
                           std::filesystem::path(c.model).extension() == ".model" ||
                           std::filesystem::path(c.model).extension() == ".lemesh")));
             }

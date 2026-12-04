@@ -10,7 +10,8 @@
 
 inline bool modelAsset(const std::string& path) {
     return materialPathValid(path) &&
-           (AssetManager::extension(path) == ".mesh" || AssetManager::extension(path) == ".model" ||
+           (sourceModelAsset(path) || AssetManager::extension(path) == ".mesh" ||
+            AssetManager::extension(path) == ".model" ||
             AssetManager::extension(path) == ".lemesh");
 }
 constexpr std::size_t maxModelVertices = 1500000;
@@ -44,8 +45,8 @@ inline Json modelDocument(const AssetManager& assets, const std::string& path) {
     if (!modelAsset(path)) {
         throw std::runtime_error("Expected a .mesh or .model asset");
     }
-    auto json = embeddedAsset(path) ? readJsonFile(assets.resolve(path), 256 * 1024 * 1024)
-                                    : *readModelContainer(assets.resolve(path));
+    auto json = embeddedAsset(path) ? readJsonFile(assets.resolve(path), 256 * 1024 * 1024, path)
+                                    : *readModelContainer(assets.resolve(path), path);
     if (json.at("format") != "LegacyEngineMesh" ||
         (json.at("version") != 1 && json.at("version") != 2)) {
         throw std::runtime_error("Invalid model asset");
@@ -143,6 +144,10 @@ inline MeshData loadModelAsset(const AssetManager& assets,
     return mesh;
 }
 inline void saveModelImportScale(const AssetManager& assets, const std::string& path, float scale) {
+    if (sourceModelAsset(path)) {
+        throw std::runtime_error(
+            "Source models are read-only; adjust the GameObject transform scale");
+    }
     auto json = modelDocument(assets, path);
     const float oldScale = modelImportScale(json);
     json["importScale"] = scale;

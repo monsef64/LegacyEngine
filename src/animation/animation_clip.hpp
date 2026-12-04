@@ -188,7 +188,8 @@ inline AnimationClip loadAnimationClip(const AssetManager& assets, const std::st
     std::shared_ptr<const Json> container;
     AnimationClip clip;
     if (embeddedAsset(path)) {
-        container = readModelContainer(assetContainerPath(file));
+        container =
+            readModelContainer(assetContainerPath(file), assetContainerPath(path).generic_string());
         clip = decodeAnimationClip(container->at("embeddedAssets").at(embeddedAssetName(path)));
     } else {
         clip = decodeAnimationClip(readJsonFile(file, 4 * 1024 * 1024));
@@ -196,7 +197,7 @@ inline AnimationClip loadAnimationClip(const AssetManager& assets, const std::st
     if (!clip.model.empty()) {
         const auto modelFile = assetContainerPath(assets.resolve(clip.model));
         if (!container || modelFile != assetContainerPath(file)) {
-            container = readModelContainer(modelFile);
+            container = readModelContainer(modelFile, clip.model);
         }
         const auto& doc = *container;
         clip.skeleton = animationSkeletonMetadata(modelFile, doc);

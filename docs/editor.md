@@ -870,3 +870,11 @@ Undo/redo retain at most 64 entries and prune older entries above 32 MiB of trac
 pool/signature storage per stack. The latest entry is always kept, even if oversized.
 The baseline and untracked component-owned payloads are additional; this is not a
 hard total-process memory cap. Large scenes may therefore have fewer undo steps.
+
+### Atomic Theme
+
+Editor Settings > Theme > Atomic Theme adds a classic charcoal editor palette,
+rounded bordered grey controls with top-lit gradients, and cyan selection accents.
+Existing numeric theme preferences retain their meaning. Theme changes do not
+rebuild fonts or change project assets. Editor syntax and whitespace checks passed;
+visual comparison with the reference screenshot remains pending.
