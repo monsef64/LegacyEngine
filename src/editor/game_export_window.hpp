@@ -14,7 +14,7 @@ class GameExportWindow {
     std::string scene_, error_, status_;
     std::future<std::string> job_;
     ProjectDialog picker_;
-    int picking_ = 0, chunkMiB_ = 16;
+    int picking_ = 0, chunkMiB_ = 1;
     std::filesystem::path root_, pickerRoot_, jobRoot_;
     Json observed_, saved_;
     double editedAt_ = 0;
@@ -71,7 +71,7 @@ class GameExportWindow {
         *name_ = *company_ = *description_ = *copyright_ = *icon_ = *output_ = *player_ = 0;
         std::snprintf(version_, sizeof(version_), "1.0.0");
         scene_.clear();
-        chunkMiB_ = 16;
+        chunkMiB_ = 1;
         debugMode_ = false;
         error_.clear();
         status_.clear();
@@ -101,7 +101,7 @@ class GameExportWindow {
                            output = read("output", sizeof(output_)),
                            scene = read("startScene", 129);
                 const bool debugMode = j.value("debugMode", false);
-                const int chunk = j.value("chunkMiB", 16);
+                const int chunk = j.value("chunkMiB", 1);
                 if (chunk < 1 || chunk > 64) {
                     throw std::runtime_error("Invalid export chunk size");
                 }

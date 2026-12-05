@@ -10,7 +10,7 @@ namespace Terrains {
 inline bool asset(const std::string& p) {
     return materialPathValid(p) && std::filesystem::path(p).extension() == ".terrain";
 }
-inline Json foliageTypes(const std::vector<FoliagePrototype>& types) {
+inline Json foliageTypes(const PayloadVector<FoliagePrototype>& types) {
     Json j = Json::array();
     for (const auto& p : types) {
         j.push_back({{"asset", p.asset},
@@ -24,7 +24,7 @@ inline Json foliageTypes(const std::vector<FoliagePrototype>& types) {
     }
     return j;
 }
-inline Json foliageInstances(const std::vector<FoliageInstance>& instances) {
+inline Json foliageInstances(const PayloadVector<FoliageInstance>& instances) {
     Json j = Json::array();
     for (auto i : instances) {
         j.push_back({i.x, i.z, i.scale, i.yaw, i.prototype});
@@ -113,7 +113,7 @@ inline std::shared_ptr<Data> parse(const Json& j) {
     if (j.at("format") != "LegacyEngineTerrain" || (j.at("version") != 1 && j.at("version") != 2)) {
         throw std::runtime_error("Unsupported terrain asset");
     }
-    auto d = std::make_shared<Data>();
+    auto d = makeData();
     d->lightmap = j.value("lightmap", std::string{});
     if (!materialTexturePath(d->lightmap)) {
         throw std::runtime_error("Invalid terrain lightmap");
@@ -129,8 +129,8 @@ inline std::shared_ptr<Data> parse(const Json& j) {
         j.at("layers").size() != 4) {
         throw std::runtime_error("Invalid terrain sample counts");
     }
-    d->heights = j.at("heights").get<std::vector<float>>();
-    d->weights = j.at("weights").get<std::vector<std::array<float, 4>>>();
+    d->heights = j.at("heights").get<PayloadVector<float>>();
+    d->weights = j.at("weights").get<PayloadVector<std::array<float, 4>>>();
     for (float h : d->heights) {
         if (!std::isfinite(h) || std::abs(h) > 10000) {
             throw std::runtime_error("Terrain heights exceed +/-10000m");

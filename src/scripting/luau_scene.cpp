@@ -1252,12 +1252,23 @@ int LuauScene::api(lua_State* L) {
             }
             self.world_.add(h.entity, Laser{});
             break;
-        case 17:
-            if (!self.world_.has<Transform>(h.entity)) {
-                self.world_.add(h.entity, Transform{});
+        case 17: {
+            std::string error;
+            try {
+                ParticleSystem value;
+                value.prepareStorage();
+                if (!self.world_.has<Transform>(h.entity)) {
+                    self.world_.add(h.entity, Transform{});
+                }
+                self.world_.add(h.entity, std::move(value));
+            } catch (const std::exception& e) {
+                error = e.what();
             }
-            self.world_.add(h.entity, ParticleSystem{});
+            if (!error.empty()) {
+                return luaL_error(L, "%s", error.c_str());
+            }
             break;
+        }
         case 33:
             self.world_.add(h.entity, Animator{});
             break;
@@ -3235,7 +3246,7 @@ int LuauScene::componentNewIndex(lua_State* L) {
             }
             const auto settings = Particles::parse(data);
             const bool reset = settings.localSpace != p.localSpace || settings.seed != p.seed;
-            static_cast<ParticleSettings&>(p) = settings;
+            p.applySettings(settings);
             if (reset) {
                 p.restart();
             }
@@ -4667,7 +4678,15 @@ int LuauScene::particleMethod(lua_State* L) {
         if (index < 0) {
             return luaL_error(L, "Expected Fire, Smoke, Sparkles, Blood or Explosion");
         }
-        applyParticlePreset(p, index);
+        std::string error;
+        try {
+            applyParticlePreset(p, index);
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
+        if (!error.empty()) {
+            return luaL_error(L, "%s", error.c_str());
+        }
         break;
     }
     }

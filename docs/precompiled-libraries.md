@@ -10,18 +10,18 @@ cmake --build build --parallel 2
 ```
 
 No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
-or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v3` release archive.
+or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v4` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
 SHA256 is checked before extraction. Checked-in digests take precedence; for the
 initial publication, checksums are retrieved from the same publisher's immutable
 HTTPS release asset. Missing/incomplete publications fail clearly; they never
 fall back to cloning/building dependencies. Use a new build directory when
 switching source/binary modes, or remove the old CMake cache.
 
-**Published:** [dependency SDK v3](https://github.com/monsef64/LegacyEngine/releases/tag/dependencies-v3).
+**Previous release (incompatible with the memory fork):** [dependency SDK v3](https://github.com/monsef64/LegacyEngine/releases/tag/dependencies-v3).
 All three producer jobs and relocated editor/player link checks passed in
 [GitHub Actions](https://github.com/monsef64/LegacyEngine/actions/runs/47351368838).
 Downloads are about 14 MB per platform. Release archive SHA256 digests are pinned
-in `cmake/dependency-packages.json`.
+in `cmake/dependency-packages-v4.json` after v4 publication. The older v3 digest manifest is retained for reference.
 
 Source mode remains the default. Only fetched libraries are precompiled; engine
 code and bundled small sources (GLAD, miniaudio, simdjson, text editor, Monocypher)
@@ -51,7 +51,7 @@ LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automa
 tests or test targets are used.
 
 After all platforms succeed, the workflow publishes archives and SHA256SUMS.txt
-to the immutable `dependencies-v3` GitHub release. It never overwrites a published
+to the new immutable `dependencies-v4` GitHub release. It never overwrites a published
 version; dependency/ABI changes require bumping the release tag and rebuilding.
 
 ## SDK provider contract, format 1
@@ -95,7 +95,7 @@ Required imported target names:
 | meshoptimizer | 0.22 |
 | Recast, Detour | RecastNavigation 1.6.0 |
 | SDL3::SDL3 | SDL 3.4.20, matching platform dependencies |
-| Jolt | 5.3.0, same flags/public compile definitions as CMakeLists.txt |
+| Jolt | 5.3.0 + `patches/jolt/0001-update-admission.patch`, memory revision 2, C++ exceptions enabled; same flags/public compile definitions as CMakeLists.txt |
 | assimp::assimp | 5.4.3; OBJ/glTF/FBX |
 | zlibstatic | Assimp's zlib, including generated zconf.h |
 | libzstd_static | 1.5.7 |
@@ -172,3 +172,11 @@ All three platform builds and relocated editor/player links passed in workflow
 run 47351368838. Original model loading, not on-disk conversion, runs inside both
 editor and player. CMake downloads the checksum-pinned v3 archives automatically.
 Old packages remain available but are not selected by current builds.
+
+### Jolt memory fork compatibility
+
+SDK metadata must declare `LEGACY_SDK_JOLT_MEMORY_REVISION=2`; upstream or old
+prebuilt Jolt archives are rejected before import. Rebuild dependency SDKs from
+this tree (or use `PRECOMPILED_LIBS=OFF`). The old immutable dependencies-v3
+packages do not contain this fork; do not relabel them as revision 2. See
+`docs/manual/physics-oom.md` for the supported runtime allocation contract.

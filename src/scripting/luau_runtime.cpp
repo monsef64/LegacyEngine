@@ -47,7 +47,9 @@ struct LuauRuntime::Impl {
     void drain(Entry& entry) {
         if (entry.vm) {
             for (const auto& line : entry.vm->lines()) {
-                log(entry.path + ": " + line.text);
+                auto message = entry.path + ": ";
+                message.append(line.text.data(), line.text.size());
+                log(message);
             }
             entry.vm->clear();
         }

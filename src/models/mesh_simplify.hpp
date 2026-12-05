@@ -5,9 +5,9 @@
 #include <tuple>
 // Vertex clustering keeps triangles instead of constructing a convex hull.
 // Maximum detail preserves the original geometry; lower settings can close small holes.
-inline std::vector<Vec3> simplifyMeshTriangles(const MeshData& mesh, int detail) {
+inline MeshOwnedArray<Vec3> simplifyMeshTriangles(const MeshData& mesh, int detail) {
     detail = std::clamp(detail, 2, 15);
-    std::vector<Vec3> result;
+    MeshOwnedArray<Vec3> result;
     if (mesh.vertices.empty()) {
         return result;
     }
@@ -19,7 +19,11 @@ inline std::vector<Vec3> simplifyMeshTriangles(const MeshData& mesh, int detail)
     }
     const auto size = high - low;
     const int resolution = detail * detail;
-    std::map<std::tuple<int, int, int>, Vec3> representatives;
+    using Cell = std::tuple<int, int, int>;
+    using Node = std::pair<const Cell, Vec3>;
+    std::map<Cell, Vec3, std::less<Cell>, LowMemory::TrackedAllocator<Node, LowMemory::Tag::Meshes>>
+        representatives;
+    result.reserve(mesh.vertices.size());
     auto point = [&](Vec3 p) {
         if (detail == 15) {
             return p;

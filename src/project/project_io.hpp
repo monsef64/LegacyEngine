@@ -966,7 +966,10 @@ inline std::string encode(World& world,
             auto& fields = document["objects"][i]["components"]["LuauScript"]["fields"];
             fields = Json::object();
             require(script->fields.size() <= 128);
-            for (const auto& [name, field] : script->fields) {
+            for (const auto& entry : script->fields) {
+                // C++17 lambdas cannot capture structured-binding names.
+                const auto& name = entry.first;
+                const auto& field = entry.second;
                 require(!name.empty() && name.size() <= 128 && name != "self");
                 std::visit(
                     [&](const auto& v) {

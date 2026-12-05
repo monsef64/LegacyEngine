@@ -1,6 +1,7 @@
 #pragma once
 #include "core/math.hpp"
 #include "materials/material.hpp"
+#include "memory/resource_lease.hpp"
 #include "project/json_io.hpp"
 
 // A box projector along local Z; texture coordinates use local XY.
@@ -11,6 +12,7 @@ struct Decal {
     float opacity = 1, width = 1, height = 1, depth = .2f;
     int sortingOrder = 0;
     std::uint32_t layerMask = ~0u;
+    mutable LowMemory::ResourceLease textureLease;
 };
 namespace Decals {
 inline Json settings(const Decal& d) {

@@ -2,7 +2,11 @@
 #include <array>
 #include <miniaudio.h>
 
-std::vector<float> decodeAudioClip(const AssetManager& assets, const std::string& path) {
+namespace {
+std::vector<float> decodeClip(const AssetManager& assets,
+                              const std::string& path,
+                              LowMemory::StagingReservation* staging,
+                              std::size_t sameJobHeld = 0) {
     const auto file = assets.resolve(path);
     if (!audioAsset(file) || std::filesystem::file_size(file) > 32 * 1024 * 1024) {
         throw std::runtime_error("Audio requires WAV or MP3 under 32 MiB");
@@ -26,11 +30,21 @@ std::vector<float> decodeAudioClip(const AssetManager& assets, const std::string
     } close{&decoder};
     constexpr std::size_t maxSamples = 128 * 1024 * 1024 / sizeof(float);
     ma_uint64 length = 0;
-    if (ma_decoder_get_length_in_pcm_frames(&decoder, &length) == MA_SUCCESS &&
-        length > maxSamples / 2) {
+    const bool knownLength =
+        ma_decoder_get_length_in_pcm_frames(&decoder, &length) == MA_SUCCESS && length;
+    if (knownLength && length > maxSamples / 2) {
         throw std::runtime_error("Decoded audio exceeds 128 MiB");
     }
+    if (staging) {
+        if (!knownLength) {
+            throw std::runtime_error("Staged audio requires a known decoded length; use streaming");
+        }
+        staging->reserve(std::size_t(length) * 2 * sizeof(float), sameJobHeld);
+    }
     std::vector<float> samples;
+    if (staging) {
+        samples.reserve(std::size_t(length) * 2);
+    }
     std::array<float, 4096 * 2> block{};
     for (;;) {
         ma_uint64 frames = 0;
@@ -39,7 +53,8 @@ std::vector<float> decodeAudioClip(const AssetManager& assets, const std::string
             throw std::runtime_error(std::string("Cannot read audio: ") +
                                      ma_result_description(read));
         }
-        if (frames > 4096 || samples.size() + frames * 2 > maxSamples) {
+        if (frames > 4096 || samples.size() + frames * 2 > maxSamples ||
+            (staging && samples.size() + frames * 2 > std::size_t(length) * 2)) {
             throw std::runtime_error("Decoded audio exceeds 128 MiB");
         }
         samples.insert(
@@ -52,6 +67,18 @@ std::vector<float> decodeAudioClip(const AssetManager& assets, const std::string
         throw std::runtime_error("Empty audio clip");
     }
     return samples;
+}
+
+} // namespace
+std::vector<float> decodeAudioClip(const AssetManager& assets, const std::string& path) {
+    return decodeClip(assets, path, nullptr); // legacy/offline API, caller owns residency
+}
+DecodedAudioClip decodeStagedAudioClip(const AssetManager& assets,
+                                       const std::string& path,
+                                       std::size_t sameJobHeld) {
+    DecodedAudioClip result;
+    result.samples = decodeClip(assets, path, &result.staging, sameJobHeld);
+    return result;
 }
 
 struct StreamedAudioClip::Impl {

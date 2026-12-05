@@ -1,3 +1,4 @@
+#include "core/streaming_budget.hpp"
 #include "project/layers.hpp"
 #pragma once
 #include "core/frustum.hpp"
@@ -14,13 +15,36 @@ class FoliageRenderer {
         GLuint vao = 0, vbo = 0;
         GLsizei count = 0;
         MaterialProperties material;
+        mutable LowMemory::ResourceLease textureLease;
         float radius = 1;
     };
     struct Instance {
         Vec3 position;
         float scale, yaw;
     };
-    std::map<std::string, std::vector<Part>> cache_;
+    using Parts = std::vector<Part>;
+    std::map<std::string, std::shared_ptr<Parts>> cache_;
+    ResourceBudget::Usage memoryUsage() const {
+        ResourceBudget::Usage usage;
+        for (const auto& entry : cache_) {
+            usage.cpu += sizeof(Parts) + entry.second->capacity() * sizeof(Part);
+            for (const auto& part : *entry.second) {
+                usage.gpu += std::size_t(part.count) * sizeof(Vertex);
+            }
+        }
+        return usage;
+    }
+    ResourceBudget::Usage trimBudget() {
+        for (auto it = cache_.begin(); it != cache_.end(); ++it) {
+            if (it->second.use_count() == 1) {
+                release(*it->second);
+                cache_.erase(it);
+                break;
+            }
+        }
+        return memoryUsage();
+    }
+    ResourceBudget::Client budget_{"foliage", [this] { return trimBudget(); }};
     std::vector<Instance> visible_;
     std::map<std::string, std::string> failures_;
     MaterialTextureCache textures_;
@@ -57,9 +81,10 @@ class FoliageRenderer {
     }
     void clear() {
         for (auto& p : cache_) {
-            release(p.second);
+            release(*p.second);
         }
         cache_.clear();
+        budget_.report({});
         failures_.clear();
         error.clear();
         textures_.clear();
@@ -130,7 +155,7 @@ class FoliageRenderer {
         vertices += mesh.vertices.size();
         std::size_t cachedVertices = 0;
         for (const auto& entry : cache_) {
-            for (const auto& part : entry.second) {
+            for (const auto& part : *entry.second) {
                 cachedVertices += part.count;
             }
         }
@@ -229,6 +254,22 @@ class FoliageRenderer {
         }
         bool any = false;
         world.eachReadOnly<Terrain>([&](Entity e, const Terrain& t) {
+            if (t.data) {
+                for (bool trees : {false, true}) {
+                    for (const auto& proto : trees ? t.data->treeTypes : t.data->grassTypes) {
+                        // Compare without constructing a new key on the hot path.
+                        const auto* key = trees ? &proto.asset : nullptr;
+                        const char* generated = proto.billboard ? "@billboard" : "@grass";
+                        if (proto.asset.empty() ||
+                            (key ? proto.geometryKey != *key : proto.geometryKey != generated)) {
+                            proto.geometryLease.reset();
+                        }
+                        if (!trees) {
+                            textures_.retainTexture(proto.textureLease, proto.asset);
+                        }
+                    }
+                }
+            }
             any |=
                 isActive(world, e) && t.data && (!t.data->grass.empty() || !t.data->trees.empty());
         });
@@ -284,20 +325,38 @@ class FoliageRenderer {
                     for (int type = 0; type < int(types.size()); ++type) {
                         const auto& proto = types[type];
                         if (proto.asset.empty()) {
+                            proto.geometryLease.reset();
+                            proto.textureLease = {};
                             continue;
                         }
                         std::string key =
                             trees ? proto.asset : (proto.billboard ? "@billboard" : "@grass");
+                        if (proto.geometryKey != key) {
+                            proto.geometryLease.reset();
+                            proto.geometryKey = key;
+                        }
                         if (failures_.count(key)) {
                             continue;
                         }
                         auto found = cache_.find(key);
                         if (found == cache_.end()) {
                             if (cache_.size() >= 64) {
-                                continue;
+                                try {
+                                    budget_.reclaim();
+                                } catch (const ResourceBudget::Deferred&) {
+                                    continue;
+                                }
+                                if (cache_.size() >= 64) {
+                                    continue;
+                                }
                             }
                             std::vector<Part> parts;
                             try {
+                                // Recursive legacy model import is atomic. Charge its
+                                // existing worst-case vertex bound before starting it.
+                                Streaming::Work streamWork((trees ? std::size_t(2000000) : 12u) *
+                                                           sizeof(Vertex));
+                                parts.reserve(32);
                                 if (trees) {
                                     std::size_t vertices = 0;
                                     load(assets, proto.asset, "", parts, 0, vertices);
@@ -321,7 +380,25 @@ class FoliageRenderer {
                                     }
                                     parts.push_back(upload(mesh, MaterialProperties{}));
                                 }
-                                found = cache_.emplace(key, std::move(parts)).first;
+                                auto bundle = std::allocate_shared<Parts>(
+                                    LowMemory::TrackedAllocator<Parts, LowMemory::Tag::Meshes>{});
+                                bundle->swap(parts);
+                                try {
+                                    auto target = memoryUsage();
+                                    target.cpu += sizeof(Parts) + bundle->capacity() * sizeof(Part);
+                                    for (const auto& part : *bundle) {
+                                        target.gpu += std::size_t(part.count) * sizeof(Vertex);
+                                    }
+                                    budget_.admit(target);
+                                    found = cache_.emplace(key, bundle).first;
+                                } catch (...) {
+                                    release(*bundle);
+                                    throw;
+                                }
+                                budget_.report(memoryUsage());
+                            } catch (const ResourceBudget::Deferred&) {
+                                release(parts);
+                                continue; // backpressure is not a permanently broken model
                             } catch (const std::exception& ex) {
                                 release(parts);
                                 failures_[key] = ex.what();
@@ -329,8 +406,9 @@ class FoliageRenderer {
                                 continue;
                             }
                         }
+                        proto.geometryLease = found->second;
                         float radius = 1;
-                        for (const auto& part : found->second) {
+                        for (const auto& part : *found->second) {
                             radius = std::max(radius, part.radius);
                         }
                         radius *= std::max(proto.width, proto.height) * terrainScale;
@@ -368,9 +446,14 @@ class FoliageRenderer {
                         glUniform2f(dimensions_, proto.width, proto.height);
                         glUniform1i(grass_, trees ? 0 : (proto.billboard ? 2 : 1));
                         glUniform3f(glGetUniformLocation(program_, "eye"), eye.x, eye.y, eye.z);
-                        for (const auto& part : found->second) {
+                        for (const auto& part : *found->second) {
                             auto path = trees ? part.material.texture : proto.asset;
                             GLuint texture = path.empty() ? 0 : textures_.get(assets, path, error);
+                            if (trees) {
+                                textures_.retainTexture(part.textureLease, path);
+                            } else {
+                                textures_.retainTexture(proto.textureLease, path);
+                            }
                             if (!trees && !texture) {
                                 continue;
                             }
@@ -379,7 +462,7 @@ class FoliageRenderer {
                             glUniform1i(textured_, texture ? 1 : 0);
                             glBindTexture(GL_TEXTURE_2D, texture);
                             glBindVertexArray(part.vao);
-                            glStencilFunc(GL_ALWAYS,LayerSettings::effective(world,e),0xff);
+                            glStencilFunc(GL_ALWAYS, LayerSettings::effective(world, e), 0xff);
                             glDrawArraysInstanced(
                                 GL_TRIANGLES, 0, part.count, GLsizei(visible.size()));
                         }

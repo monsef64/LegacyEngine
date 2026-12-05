@@ -8,7 +8,7 @@ if(NOT LEGACY_BASE_VERSION MATCHES "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9
   message(FATAL_ERROR "VERSION must contain MAJOR.MINOR.PATCH")
 endif()
 project(LegacyEngine VERSION ${LEGACY_BASE_VERSION} LANGUAGES C CXX)
-# No test executables or CTest integration are part of this project build.
+# Default builds exclude validation executables and CTest integration.
 # Override old caches too, before configuring third-party dependencies.
 set(BUILD_TESTING OFF CACHE BOOL "Test compilation is not supported" FORCE)
 set(LEGACY_ENGINE_VERSION "${PROJECT_VERSION}-dev" CACHE STRING "Engine version displayed in About")
@@ -131,6 +131,8 @@ if(NOT PRECOMPILED_LIBS)
   set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
   # Engine collision overlays use our wireframes, not Jolt's debug renderer.
   # Scene serialization uses ProjectIO JSON, not Jolt ObjectStream.
+  # The maintained memory-admission fork uses RAII across allocation failure.
+  set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
   set(CPP_RTTI_ENABLED OFF CACHE BOOL "" FORCE)
   set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
   set(DEBUG_RENDERER_IN_DISTRIBUTION OFF CACHE BOOL "" FORCE)
@@ -153,6 +155,17 @@ if(NOT PRECOMPILED_LIBS)
     URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.3.0.tar.gz
     SOURCE_SUBDIR Build)
   FetchContent_MakeAvailable(jolt)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  execute_process(COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/patch_jolt.py" "${jolt_SOURCE_DIR}"
+    RESULT_VARIABLE _jolt_patch_result)
+  if(NOT _jolt_patch_result EQUAL 0)
+    message(FATAL_ERROR "Pinned Jolt memory fork could not be applied")
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/jolt/0001-update-admission.patch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/jolt/manifest.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/patch_jolt.py")
   # Limit IPO to physics: whole-editor LTO is expensive on low-memory builders.
   option(LEGACY_PHYSICS_LTO "Link-time optimize static Jolt in optimized builds" ON)
   if(LEGACY_PHYSICS_LTO)
@@ -207,12 +220,28 @@ target_include_directories(legacy_models PUBLIC src)
 target_sources(legacy_models PRIVATE src/models/mesh_lod.cpp)
 target_link_libraries(legacy_models PUBLIC assimp::assimp legacy_json PRIVATE meshoptimizer)
 
+# Opt-in allocation poisoning and shutdown leak diagnostics for low-memory adopters.
+option(LEGACY_MEMORY_DEBUG "Poison low-memory allocations and report live owners" OFF)
+add_library(legacy_low_memory STATIC
+  src/memory/budget.cpp src/memory/arena.cpp src/memory/pool.cpp src/memory/tracked_allocator.cpp src/memory/paged_storage.cpp
+  src/memory/handles.cpp src/memory/resource_cache.cpp src/memory/resource_lease.cpp src/memory/package.cpp src/memory/mapped_file.cpp src/memory/traversal_scratch.cpp
+  src/memory/level_memory.cpp src/memory/hot_data.cpp src/particles/particle_storage.cpp)
+target_include_directories(legacy_low_memory PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(legacy_models PUBLIC legacy_low_memory)
+target_link_libraries(legacy_navigation PUBLIC legacy_low_memory)
+if(LEGACY_MEMORY_DEBUG)
+  target_compile_definitions(legacy_low_memory PUBLIC LEGACY_MEMORY_DEBUG=1)
+endif()
+
 # --- GLAD (OpenGL function loader) ------------------------------------------
 #
 # Generated code, see third_party/glad/README.md.
 
 add_library(glad STATIC third_party/glad/src/gl.c)
 target_include_directories(glad SYSTEM PUBLIC third_party/glad/include)
+add_library(legacy_gl_resources STATIC src/rendering/gl_object_cache.cpp)
+target_include_directories(legacy_gl_resources PUBLIC src)
+target_link_libraries(legacy_gl_resources PUBLIC legacy_low_memory glad)
 
 # --- Dear ImGui (SDL3 + OpenGL3 backends) -----------------------------------
 if(NOT PRECOMPILED_LIBS)
@@ -244,6 +273,7 @@ if(NOT PRECOMPILED_LIBS)
 endif()
 
 find_package(Threads REQUIRED)
+target_link_libraries(legacy_low_memory PUBLIC Threads::Threads)
 add_library(legacy_miniaudio STATIC src/audio/miniaudio.cpp)
 target_include_directories(legacy_miniaudio SYSTEM PUBLIC third_party/miniaudio)
 target_link_libraries(legacy_miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
@@ -252,7 +282,7 @@ if(UNIX)
 endif()
 add_library(legacy_audio STATIC src/audio/audio_clip.cpp src/audio/audio_output.cpp)
 target_include_directories(legacy_audio PUBLIC src)
-target_link_libraries(legacy_audio PUBLIC legacy_miniaudio)
+target_link_libraries(legacy_audio PUBLIC legacy_miniaudio legacy_low_memory)
 
 
 add_library(legacy_thumbnails STATIC src/assets/texture_preview.cpp)
@@ -269,21 +299,24 @@ target_include_directories(legacy_json PUBLIC src)
 if(NOT PRECOMPILED_LIBS)
   target_include_directories(legacy_json PRIVATE ${assimp_SOURCE_DIR}/contrib/zlib ${assimp_BINARY_DIR}/contrib/zlib)
 endif()
-target_link_libraries(legacy_json PRIVATE legacy_simdjson zlibstatic libzstd_static legacy_models)
+target_link_libraries(legacy_json PUBLIC legacy_low_memory PRIVATE legacy_simdjson zlibstatic libzstd_static legacy_models)
 # Level storage/transitions have no dependency on Lua or the editor.
 add_library(legacy_levels STATIC src/levels/level_system.cpp)
 target_include_directories(legacy_levels PUBLIC src)
-target_link_libraries(legacy_levels PUBLIC legacy_json legacy_audio Threads::Threads)
+target_link_libraries(legacy_levels PUBLIC legacy_json legacy_audio legacy_low_memory Threads::Threads)
 target_link_libraries(legacy_imgui PUBLIC legacy_json)
 
 add_library(legacy_material_textures STATIC src/rendering/material_textures.cpp src/rendering/skybox_renderer.cpp)
+target_link_libraries(legacy_material_textures PUBLIC legacy_low_memory legacy_gl_resources)
 target_include_directories(legacy_material_textures PUBLIC src PRIVATE third_party/stb)
 target_link_libraries(legacy_material_textures PUBLIC legacy_thumbnails)
 
 # Authenticated game data packages (Monocypher 4.0.2, BSD-2-Clause).
+add_library(legacy_lz4 STATIC third_party/lz4/lz4.c)
+target_include_directories(legacy_lz4 PUBLIC third_party/lz4)
 add_library(legacy_game_export STATIC src/project/game_export.cpp third_party/monocypher/monocypher.c)
 target_include_directories(legacy_game_export PUBLIC src PRIVATE third_party/monocypher)
-target_link_libraries(legacy_game_export PUBLIC legacy_json PRIVATE libzstd_static)
+target_link_libraries(legacy_game_export PUBLIC legacy_json PRIVATE libzstd_static legacy_lz4 legacy_low_memory)
 if(WIN32)
   target_link_libraries(legacy_game_export PRIVATE bcrypt)
 endif()
@@ -333,14 +366,15 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fontawesome/fa-solid-900.ttf"
 string(REGEX REPLACE "(..)" "0x\\1," LEGACY_ICON_BYTES "${LEGACY_ICON_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_icons.hpp" "#pragma once\ninline const unsigned char editorIconData[] = {${LEGACY_ICON_BYTES}};\n")
 target_include_directories(LegacyEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(LegacyEngine PRIVATE legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui imguizmo legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation)
+target_link_libraries(legacy_scripting PUBLIC legacy_low_memory)
+target_link_libraries(LegacyEngine PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui imguizmo legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation)
 
 target_link_libraries(LegacyEngine PRIVATE legacy_game_export)
 
 # Native standalone player template, configured and renamed by File > Export.
 add_executable(LegacyPlayer src/app/player.cpp src/rendering/mesh.cpp src/physics/physics.cpp src/rendering/renderer.cpp src/terrain/cdlod.cpp)
 target_include_directories(LegacyPlayer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(LegacyPlayer PRIVATE legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation legacy_game_export)
+target_link_libraries(LegacyPlayer PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation legacy_game_export)
 add_custom_command(TARGET LegacyPlayer POST_BUILD
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:LegacyPlayer> -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/player_template.cmake")
 if(WIN32)
@@ -376,6 +410,12 @@ option(LEGACY_BUILD_BENCHMARKS "Build CPU render-setup benchmarks" OFF)
 if(LEGACY_BUILD_BENCHMARKS)
   add_executable(render_setup_benchmark benchmarks/render_setup.cpp)
   target_include_directories(render_setup_benchmark PRIVATE src)
+endif()
+
+# Explicit manual CPU checks; never included in normal builds or runtime packages.
+option(LEGACY_BUILD_CPU_VALIDATION "Enable standalone CPU lifecycle/streaming validation" OFF)
+if(LEGACY_BUILD_CPU_VALIDATION)
+  include(cmake/CpuValidation.cmake)
 endif()
 
 option(LEGACY_BUILD_DEPENDENCY_SDK "Export fetched dependency binaries for distribution" OFF)

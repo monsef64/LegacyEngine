@@ -7,7 +7,6 @@
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
-#include <functional>
 #include <map>
 #include <set>
 #include <sstream>
@@ -52,10 +51,10 @@ Json decodeSourceModel(const std::filesystem::path& source) {
         return a;
     };
     Json nodes = Json::array();
-    std::map<std::string, int> nodeIds;
-    std::map<const aiNode*, int> nodePointers;
-    std::vector<std::pair<unsigned, int>> meshNodes;
-    std::function<void(const aiNode*, int)> visit = [&](const aiNode* node, int parent) {
+    DocumentMap<std::string, int> nodeIds;
+    DocumentMap<const aiNode*, int> nodePointers;
+    DocumentArray<std::pair<unsigned, int>> meshNodes;
+    auto visit = [&](auto&& self, const aiNode* node, int parent) -> void {
         if (nodes.size() >= 4096) {
             throw std::runtime_error("Model exceeds 4096 skeleton nodes");
         }
@@ -75,10 +74,10 @@ Json decodeSourceModel(const std::filesystem::path& source) {
             meshNodes.push_back({node->mMeshes[i], id});
         }
         for (unsigned i = 0; i < node->mNumChildren; ++i) {
-            visit(node->mChildren[i], id);
+            self(self, node->mChildren[i], id);
         }
     };
-    visit(scene->mRootNode, -1);
+    visit(visit, scene->mRootNode, -1);
     Json animations = Json::array();
     std::size_t keyCount = 0;
     for (unsigned i = 0; i < scene->mNumAnimations; ++i) {
@@ -128,11 +127,11 @@ Json decodeSourceModel(const std::filesystem::path& source) {
     }
     const auto path = source.filename().generic_string();
     const auto prefix = std::filesystem::path{};
-    std::vector<std::string> generated;
-    std::map<std::string, Json> generatedDocuments;
-    std::map<std::string, std::vector<unsigned char>> generatedImages;
+    DocumentArray<std::string> generated;
+    DocumentMap<std::string, Json> generatedDocuments;
+    DocumentMap<std::string, DocumentBytes> generatedImages;
     Json subAssetNames = Json::object(), embeddedAssets = Json::object();
-    std::vector<std::string> embeddedReferences;
+    DocumentArray<std::string> embeddedReferences;
     auto allocateEmbedded = [&](const std::string& leaf) {
         const auto reference = path + "#" + leaf;
         embeddedReferences.push_back(reference);
@@ -148,7 +147,7 @@ Json decodeSourceModel(const std::filesystem::path& source) {
         return candidate;
     };
     Json parts = Json::array();
-    std::map<unsigned, std::string> materials;
+    DocumentMap<unsigned, std::string> materials;
     std::size_t count = 0;
     std::string warnings;
     try {
@@ -168,15 +167,18 @@ Json decodeSourceModel(const std::filesystem::path& source) {
                     if (!materialTexturePath(file)) {
                         throw std::runtime_error("Unsupported embedded texture format");
                     }
-                    std::ostringstream out(std::ios::binary);
+                    std::basic_ostringstream<char, std::char_traits<char>, JsonAllocator<char>> out(
+                        std::ios::binary);
                     if (!embedded->mHeight) {
-                        if (embedded->mWidth > 256 * 1024 * 1024) {
+                        if (embedded->mWidth > 32 * 1024 * 1024) {
                             throw std::runtime_error("Embedded texture too large");
                         }
                         out.write(reinterpret_cast<const char*>(embedded->pcData),
                                   embedded->mWidth);
                     } else {
-                        if (embedded->mWidth > 16384 || embedded->mHeight > 16384) {
+                        if (embedded->mWidth > 16384 || embedded->mHeight > 16384 ||
+                            std::uint64_t(embedded->mWidth) * embedded->mHeight >
+                                (32ull * 1024 * 1024 - 18) / 4) {
                             throw std::runtime_error("Embedded texture too large");
                         }
                         unsigned char header[18]{};
@@ -218,8 +220,23 @@ Json decodeSourceModel(const std::filesystem::path& source) {
                 if (!input) {
                     throw std::runtime_error("Cannot read model texture");
                 }
-                generatedImages[copied] = {std::istreambuf_iterator<char>(input),
-                                           std::istreambuf_iterator<char>()};
+                // Size the actual opened stream before allocating; a path stat
+                // alone cannot bound an iterator read if the file grows.
+                input.seekg(0, std::ios::end);
+                const auto end = input.tellg();
+                if (end < 0 || std::uint64_t(end) > 32ull * 1024 * 1024) {
+                    throw std::runtime_error("Packed texture exceeds 32 MiB");
+                }
+                input.seekg(0);
+                DocumentBytes bytes(static_cast<std::size_t>(end));
+                if (!bytes.empty()) {
+                    input.read(reinterpret_cast<char*>(bytes.data()),
+                               std::streamsize(bytes.size()));
+                }
+                if (!input || input.peek() != std::char_traits<char>::eof()) {
+                    throw std::runtime_error("Model texture changed/truncated while reading");
+                }
+                generatedImages[copied] = std::move(bytes);
                 return copied;
             } catch (const std::exception& error) {
                 while (generated.size() > before) {
@@ -235,7 +252,7 @@ Json decodeSourceModel(const std::filesystem::path& source) {
             const unsigned m = meshNodes[instance].first;
             const auto* mesh = scene->mMeshes[m];
             Json vertices = Json::array(), weights = Json::array(), bones = Json::array();
-            std::vector<Json> vertexWeights(mesh->mNumVertices, Json::array());
+            DocumentArray<Json> vertexWeights(mesh->mNumVertices, Json::array());
             if (mesh->mNumBones > 4096) {
                 throw std::runtime_error("Too many mesh bones");
             }
@@ -333,7 +350,7 @@ Json decodeSourceModel(const std::filesystem::path& source) {
         if (parts.empty()) {
             throw std::runtime_error("Model contains no triangle geometry");
         }
-        std::set<std::string> animationMembers;
+        std::set<std::string, std::less<std::string>, JsonAllocator<std::string>> animationMembers;
         for (unsigned i = 0; i < animations.size(); ++i) {
             // Keep source labels intact. Sanitize only the virtual filename, whose
             // separators and '#' are reserved by the embedded-reference syntax.
@@ -365,7 +382,7 @@ Json decodeSourceModel(const std::filesystem::path& source) {
                      {"modelAnimation", i}};
         }
         // Publish one self-contained container; staging files never become assets.
-        std::map<std::string, std::string> packedPaths;
+        DocumentMap<std::string, std::string> packedPaths;
         for (const auto& file : generated) {
             const auto reference =
                 allocateEmbedded(std::filesystem::path(file).filename().string());
@@ -411,7 +428,7 @@ Json decodeSourceModel(const std::filesystem::path& source) {
         };
         remapPacked(remapPacked, parts);
         remapPacked(remapPacked, embeddedAssets);
-        auto subAssets = std::vector<std::string>{};
+        auto subAssets = DocumentArray<std::string>{};
         subAssets.insert(subAssets.end(), embeddedReferences.begin(), embeddedReferences.end());
         Json packed{{"format", "LegacyEngineMesh"},
                     {"version", 2},
@@ -510,7 +527,7 @@ std::string importModel(AssetManager& assets,
                 "A model companion already exists at the destination; import the containing directory instead");
         }
     }
-    std::vector<std::filesystem::path> created;
+    DocumentArray<std::filesystem::path> created;
     try {
         const auto path = assets.import(original, folder);
         const auto target = assets.resolve(path);

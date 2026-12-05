@@ -1,8 +1,11 @@
 #pragma once
 #include "assets/assets.hpp"
+#include "core/worker_pool.hpp"
 #include "materials/material.hpp"
+#include "memory/tracked_allocator.hpp"
 #include "project/json_io.hpp"
 #include <map>
+#include <memory>
 inline bool materialAsset(const std::string& path) {
     return materialPathValid(path) && AssetManager::extension(path) == ".mat";
 }
@@ -86,24 +89,52 @@ inline std::string createMaterial(const AssetManager& assets, const std::string&
     return relative;
 }
 class MaterialAssetCache {
+    struct Loaded {
+        std::shared_ptr<const MaterialProperties> properties;
+        std::filesystem::file_time_type modified{};
+        std::uintmax_t bytes = 0;
+        bool immutable = false;
+    };
     struct Entry {
-        MaterialProperties properties;
+        std::shared_ptr<const MaterialProperties> properties;
         std::filesystem::file_time_type modified{};
         std::uintmax_t bytes = 0;
         std::chrono::steady_clock::time_point checked{};
         bool valid = false;
+        std::uint64_t touched = 0;
+        std::future<Loaded> pending;
+        bool immutable = false;
+        std::string error;
     };
-    std::map<std::string, Entry> entries_;
+    using Node = std::pair<const std::string, Entry>;
+    std::map<std::string,
+             Entry,
+             std::less<std::string>,
+             LowMemory::TrackedAllocator<Node, LowMemory::Tag::Materials>>
+        entries_;
+    std::uint64_t clock_ = 0;
 
   public:
     void clear() {
         entries_.clear();
     }
-    MaterialProperties get(const AssetManager& assets, const std::string& path) {
+    std::shared_ptr<const MaterialProperties> acquire(const AssetManager& assets,
+                                                      const std::string& path) {
         if (entries_.size() >= 1024 && !entries_.count(path)) {
-            throw std::runtime_error("Material cache exceeds 1024 assets");
+            auto oldest = entries_.end();
+            for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+                if (it->second.properties.use_count() <= 1 &&
+                    (oldest == entries_.end() || it->second.touched < oldest->second.touched)) {
+                    oldest = it;
+                }
+            }
+            if (oldest == entries_.end()) {
+                throw std::runtime_error("Material cache active set exceeds 1024 assets");
+            }
+            entries_.erase(oldest);
         }
         auto& entry = entries_[path];
+        entry.touched = ++clock_;
         auto now = std::chrono::steady_clock::now();
         if (entry.valid && now - entry.checked < std::chrono::milliseconds(250)) {
             return entry.properties;
@@ -120,11 +151,107 @@ class MaterialAssetCache {
         }
         entry.checked = now;
         if (!entry.valid || entry.modified != stamp || entry.bytes != bytes) {
-            entry.properties = loadMaterial(assets, path);
+            auto loaded = loadMaterial(assets, path);
+            entry.properties = std::allocate_shared<const MaterialProperties>(
+                LowMemory::TrackedAllocator<MaterialProperties, LowMemory::Tag::Materials>{},
+                std::move(loaded));
             entry.modified = stamp;
             entry.bytes = bytes;
             entry.valid = true;
         }
         return entry.properties;
+    }
+    // Render-thread lookup: no resolve/stat/decrypt/parse work on this caller.
+    // Old immutable values stay usable during refresh; a cold miss returns null.
+    // Workers own a copy of AssetManager, retaining mounted package/key lifetime.
+    std::shared_ptr<const MaterialProperties> request(const AssetManager& assets,
+                                                      const std::string& path) {
+        auto found = entries_.find(path);
+        if (found == entries_.end()) {
+            if (entries_.size() >= 1024) {
+                auto oldest = entries_.end();
+                for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+                    if (!it->second.pending.valid() && it->second.properties.use_count() <= 1 &&
+                        (oldest == entries_.end() || it->second.touched < oldest->second.touched)) {
+                        oldest = it;
+                    }
+                }
+                if (oldest == entries_.end()) {
+                    return {};
+                }
+                entries_.erase(oldest);
+            }
+            found = entries_.try_emplace(path).first;
+        }
+        auto& entry = found->second;
+        entry.touched = ++clock_;
+        const auto now = std::chrono::steady_clock::now();
+        if (entry.pending.valid() &&
+            entry.pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try {
+                auto loaded = entry.pending.get();
+                entry.properties = std::move(loaded.properties);
+                entry.modified = loaded.modified;
+                entry.bytes = loaded.bytes;
+                entry.immutable = loaded.immutable;
+                entry.valid = true;
+                entry.error.clear();
+            } catch (const std::exception& error) {
+                entry.error = error.what();
+            }
+            entry.checked = now;
+        }
+        if (!entry.pending.valid() && !(entry.valid && entry.immutable) &&
+            (entry.checked.time_since_epoch().count() == 0 ||
+             now - entry.checked >= std::chrono::milliseconds(250))) {
+            // Submission rejection is throttled too: a busy pool must not cause
+            // packaged-task/path-copy allocation attempts on every draw call.
+            entry.checked = now;
+            auto job = WorkerPool::shared().submit([assets,
+                                                    path,
+                                                    previous = entry.properties,
+                                                    stamp = entry.modified,
+                                                    bytes = entry.bytes]() -> Loaded {
+                const auto file = assetContainerPath(assets.resolve(path));
+                std::error_code ec;
+                const auto modified = std::filesystem::last_write_time(file, ec);
+                if (ec) {
+                    throw std::runtime_error("Material asset is missing: " + path);
+                }
+                const auto size = std::filesystem::file_size(file, ec);
+                if (ec) {
+                    throw std::runtime_error("Cannot read material asset: " + path);
+                }
+                auto properties = previous;
+                if (!properties || stamp != modified || bytes != size) {
+                    auto parsed = loadMaterial(assets, path);
+                    properties = std::allocate_shared<const MaterialProperties>(
+                        LowMemory::TrackedAllocator<MaterialProperties,
+                                                    LowMemory::Tag::Materials>{},
+                        std::move(parsed));
+                }
+                return {std::move(properties), modified, size, bool(assets.runtimeBacking())};
+            });
+            if (job) {
+                entry.pending = std::move(*job);
+            }
+        }
+        return entry.properties;
+    }
+    bool streaming() const {
+        for (const auto& item : entries_) {
+            if (item.second.pending.valid()) {
+                return true;
+            }
+        }
+        return false;
+    }
+    const std::string& requestError(const std::string& path) const {
+        static const std::string empty;
+        const auto found = entries_.find(path);
+        return found == entries_.end() ? empty : found->second.error;
+    }
+    MaterialProperties get(const AssetManager& assets, const std::string& path) {
+        return *acquire(assets, path);
     }
 };

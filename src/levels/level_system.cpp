@@ -29,6 +29,8 @@ void LevelSystem::cancel() {
         reader_ = std::future<Transition>{};
     }
     pending_ = false;
+    prepareRetry_ = false;
+    retryAt_ = {};
     prepared_.reset();
     failure_.reset();
     bytes_.clear();
@@ -62,6 +64,7 @@ void LevelSystem::setRoot(const std::filesystem::path& root) {
     }
     cancel();
     assets_.root = root;
+    assets_.runtimeFiles = RuntimeFiles::find(root);
     names_.clear();
     current_.clear();
     error.clear();
@@ -190,6 +193,8 @@ bool LevelSystem::load(std::string name, bool async) {
         }
         reader_ = std::move(*job);
         requested_ = name;
+        prepareRetry_ = false;
+        retryAt_ = {};
         pending_ = true;
         preloadStarted_ = std::chrono::steady_clock::now();
         unload_ = false;
@@ -210,6 +215,8 @@ bool LevelSystem::unload(const std::string& name) {
     requested_.clear();
     bytes_.clear();
     unload_ = true;
+    prepareRetry_ = false;
+    retryAt_ = {};
     pending_ = true;
     error.clear();
     return true;
@@ -238,6 +245,25 @@ std::optional<LevelSystem::Transition> LevelSystem::poll() {
             std::chrono::steady_clock::now() - preloadStarted_ > std::chrono::seconds(120)) {
             throw std::runtime_error("Asset preloading timed out");
         }
+        const auto now = std::chrono::steady_clock::now();
+        if (now < retryAt_) {
+            return {};
+        }
+        if (prepareRetry_) {
+            // Retry only after the failed future has released its partial World/
+            // PCM owners. Never spin/wait or reset the original timeout clock.
+            const auto file = assets_.resolve(path(requested_));
+            auto job = WorkerPool::shared().submit(
+                [assets = assets_, meshes = meshes_, name = requested_, file] {
+                    return prepare(assets, meshes, name, read(file));
+                });
+            if (!job) {
+                retryAt_ = now + std::chrono::milliseconds(25);
+                return {};
+            }
+            reader_ = std::move(*job);
+            prepareRetry_ = false;
+        }
         if (reader_.valid() &&
             reader_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return {};
@@ -260,8 +286,16 @@ std::optional<LevelSystem::Transition> LevelSystem::poll() {
         auto result = std::move(prepared_);
         prepared_.reset();
         return result;
+    } catch (const ResourceBudget::Deferred&) {
+        // A successful prepared transition is kept when renderer publication
+        // defers; a failed worker result is reconstructed on a bounded retry.
+        prepareRetry_ = !prepared_;
+        retryAt_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(25);
+        return {};
     } catch (const std::exception& e) {
         pending_ = false;
+        prepareRetry_ = false;
+        retryAt_ = {};
         prepared_.reset();
         error = e.what();
         failure_ = Failure{requested_, error};
@@ -298,13 +332,16 @@ LevelSystem::Transition LevelSystem::prepare(AssetManager assets,
             (void)Prefabs::load(assets, path, meshes);
         }
         if (audioAsset(path)) {
-            if (shouldStreamAudioClip(assets, path)) continue;
-            auto samples = decodeAudioClip(assets, path);
-            audioBytes += samples.size() * sizeof(float);
+            if (shouldStreamAudioClip(assets, path)) {
+                continue;
+            }
+            auto decoded = decodeStagedAudioClip(assets, path, audioBytes);
+            audioBytes += decoded.staging.bytes();
             if (audioBytes > 256 * 1024 * 1024) {
                 throw std::runtime_error("Level audio preload exceeds 256 MiB");
             }
-            result.audio.emplace(path, std::move(samples));
+            result.audioReservations.push_back(std::move(decoded.staging));
+            result.audio.emplace(path, std::move(decoded.samples));
         }
         if (animationAsset(path)) {
             if (result.clips.size() >= 64) {
@@ -313,6 +350,10 @@ LevelSystem::Transition LevelSystem::prepare(AssetManager assets,
             result.clips.emplace(path, loadAnimationClip(assets, path));
         }
     }
+    // Reserve decoded pool/page/metadata headroom before publishing to gameplay.
+    // Keep types unsealed for dynamic Lua components and prefab instantiation.
+    result.level->world.reserveExistingStorage();
+    result.level->world.levelLoaded();
     return result;
 }
 

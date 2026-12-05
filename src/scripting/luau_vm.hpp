@@ -1,6 +1,7 @@
 #pragma once
 #include "scripting/gameplay_services.hpp"
 #include "scripting/luau_fields.hpp"
+#include "scripting/native_storage.hpp"
 
 #include "core/components.hpp"
 #include "core/ecs.hpp"
@@ -24,7 +25,7 @@ class LuauVM {
     enum class Kind { Info, Output, Error, Warning };
     struct Line {
         Kind kind;
-        std::string text;
+        ScriptText text;
     };
     static constexpr std::size_t maxSourceBytes = 64 * 1024;
     static constexpr std::size_t maxLines = 1000;
@@ -70,6 +71,7 @@ class LuauVM {
         float refreshRate;
     };
     using EventValue = std::variant<std::monostate, bool, double, std::string, Resolution>;
+    using StoredEventValue = std::variant<std::monostate, bool, double, ScriptText, Resolution>;
     static bool hasTasks();
     static bool postEvent(std::string name, std::vector<EventValue> values = {});
     static void dispatchEvents();
@@ -77,7 +79,7 @@ class LuauVM {
     void clear() {
         lines_.clear();
     }
-    const std::deque<Line>& lines() const {
+    const ScriptDeque<Line>& lines() const {
         return lines_;
     }
     bool ready() const {
@@ -90,7 +92,7 @@ class LuauVM {
         Entity entity;
         char name[256];
     };
-    static std::vector<LuauVM*> namedScripts_;
+    static ScriptArray<LuauVM*> namedScripts_;
     inline static unsigned namedCalls_ = 0;
     Entity scriptEntity_;
     std::string scriptPath_, scriptName_;
@@ -112,20 +114,20 @@ class LuauVM {
     void installLevels();
     void installEvents();
     void removeEventListeners();
-    void receiveEvent(const std::string& name, const std::vector<EventValue>& values);
+    void receiveEvent(const ScriptText& name, const ScriptArray<StoredEventValue>& values);
     static int eventAPI(lua_State* state);
     struct Listener {
-        std::string name;
+        ScriptText name;
         int token, reference;
     };
-    std::vector<Listener> listeners_;
+    ScriptArray<Listener> listeners_;
     int nextListener_ = 1;
     void beginBudget();
     void endBudget();
     std::size_t allocated_ = 0, errorCount_ = 0;
     int remainingInstructions_ = 0;
     std::chrono::steady_clock::time_point deadline_;
-    std::deque<Line> lines_;
+    ScriptDeque<Line> lines_;
     void append(Kind kind, std::string_view text);
     static void* allocate(void* user, void* pointer, std::size_t oldSize, std::size_t newSize);
     static int print(lua_State* state);

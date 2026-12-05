@@ -1,11 +1,17 @@
 #pragma once
 #include "core/math.hpp"
+#include "materials/material.hpp"
+#include "memory/resource_lease.hpp"
+#include "memory/tracked_allocator.hpp"
 #include <array>
 #include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
 namespace Terrains {
+template <class T>
+using PayloadVector = std::vector<T, LowMemory::TrackedAllocator<T, LowMemory::Tag::Level>>;
+template <class... Args> inline std::shared_ptr<struct Data> makeData(Args&&... args);
 inline bool openTools = false;
 inline constexpr int chunkCells = 16;
 inline unsigned nextRevision() {
@@ -18,41 +24,51 @@ struct Layer {
     float tiling = 8;
     std::string normalMap, material;
     float normalStrength = 1;
+    mutable LowMemory::ResourceLease textureLease;
+    mutable std::shared_ptr<const MaterialProperties> materialLease;
 };
 struct FoliagePrototype {
     bool billboard = false; // Optional upright camera-facing grass; crossed cards remain default.
     std::string asset;
     Vec3 color{1, 1, 1};
     float width = 1, height = 1, minScale = .8f, maxScale = 1.2f, distance = 80;
+    mutable LowMemory::ResourceLease textureLease;
+    mutable std::string geometryKey;
+    mutable std::shared_ptr<const void> geometryLease; // typed renderer-owned foliage bundle
 };
 struct FoliageInstance {
     float x = 0, z = 0, scale = 1, yaw = 0;
     int prototype = 0;
 };
 struct Data {
-    std::vector<FoliagePrototype> grassTypes, treeTypes;
-    std::vector<FoliageInstance> grass, trees;
+    PayloadVector<FoliagePrototype> grassTypes, treeTypes;
+    PayloadVector<FoliageInstance> grass, trees;
 
     int resolution = 129;
     float size = 128;
     std::string lightmap;
-    std::vector<float> heights = std::vector<float>(129 * 129, 0);
-    std::vector<std::array<float, 4>> weights =
-        std::vector<std::array<float, 4>>(129 * 129, {1, 0, 0, 0});
+    mutable LowMemory::ResourceLease lightmapLease;
+    PayloadVector<float> heights = PayloadVector<float>(129 * 129, 0);
+    PayloadVector<std::array<float, 4>> weights =
+        PayloadVector<std::array<float, 4>>(129 * 129, {1, 0, 0, 0});
     std::array<Layer, 4> layers{{{"", {.3f, .5f, .2f}, 8},
                                  {"", {.4f, .3f, .2f}, 8},
                                  {"", {.5f, .5f, .5f}, 8},
                                  {"", {.85f, .85f, .8f}, 8}}};
     unsigned identity = nextRevision(), revision = 0, shapeRevision = 0;
-    std::vector<unsigned> chunks = std::vector<unsigned>(64, 0);
-    std::vector<unsigned> heightChunks = std::vector<unsigned>(64, 0);
+    PayloadVector<unsigned> chunks = PayloadVector<unsigned>(64, 0);
+    PayloadVector<unsigned> heightChunks = PayloadVector<unsigned>(64, 0);
     struct Bounds {
         unsigned revision = ~0u;
         Vec3 center, extent;
         float radius = 0;
     };
-    mutable std::vector<Bounds> bounds = std::vector<Bounds>(64);
+    mutable PayloadVector<Bounds> bounds = PayloadVector<Bounds>(64);
 };
+template <class... Args> inline std::shared_ptr<Data> makeData(Args&&... args) {
+    return std::allocate_shared<Data>(LowMemory::TrackedAllocator<Data, LowMemory::Tag::Level>{},
+                                      std::forward<Args>(args)...);
+}
 inline int chunkCount(const Data& d) {
     return (d.resolution - 1) / chunkCells;
 }
@@ -80,7 +96,7 @@ inline Vec3 normal(const Data& d, int x, int z) {
 } // namespace Terrains
 struct Terrain {
     std::string asset;
-    std::shared_ptr<Terrains::Data> data = std::make_shared<Terrains::Data>();
+    std::shared_ptr<Terrains::Data> data = Terrains::makeData();
     // Shared immutable snapshots; editor clones before modifying data.
     std::string loaded;
     unsigned savedRevision = 0;

@@ -1,4 +1,5 @@
 #include "project/json_io.hpp"
+#include "memory/staging_allocator.hpp"
 #include <cmath>
 #include <simdjson.h>
 namespace {
@@ -38,27 +39,116 @@ Json convert(simdjson::dom::element element, int depth) {
     throw std::runtime_error("Unsupported JSON element");
 }
 } // namespace
-Json parseJson(const std::string& text, std::size_t limit) {
+static Json parseJsonView(std::string_view text, std::size_t limit, std::size_t inputHeld) {
     if (text.size() > limit) {
         throw std::runtime_error("JSON exceeds configured size limit");
     }
     try {
         // Do not pin the largest imported document's padded input/tape in every
         // worker thread for its lifetime. The returned DOM owns its values.
-        simdjson::dom::parser parser;
-        auto document = parser.parse(text);
+        // The pinned simdjson DOM implementation has no allocator callbacks.
+        // Reserve a conservative envelope before its first allocation: tape
+        // <= 8*(capacity+66), strings <= 5*capacity/3+128,
+        // indexes <= 4*(capacity+73), padded input <= capacity+64.
+        // 16*capacity+64KiB also bounds depth stacks/implementation overhead
+        // for our explicit depth 66. Re-audit on a simdjson upgrade.
+        const auto capacity = std::max<std::size_t>(text.size(), 64);
+        if (capacity > (SIZE_MAX - 64 * 1024) / 16) {
+            throw std::length_error("JSON parser workspace size overflow");
+        }
+        LowMemory::StagingReservation workspace;
+        workspace.reserve(capacity * 16 + 64 * 1024, inputHeld);
+        simdjson::dom::parser parser(capacity);
+        const auto allocation = parser.allocate(capacity, 66);
+        if (allocation == simdjson::MEMALLOC) {
+            throw std::bad_alloc();
+        }
+        if (allocation) {
+            throw simdjson::simdjson_error(allocation);
+        }
+        auto document = parser.parse(text.data(), text.size());
         return convert(document.value(), 0);
     } catch (const simdjson::simdjson_error& e) {
         throw std::runtime_error(std::string("Invalid JSON: ") + e.what());
     }
 }
 
+Json parseJson(const std::string& text, std::size_t limit) {
+    return parseJsonView(text, limit, 0);
+}
+Json readJsonText(std::istream& stream, std::size_t limit) {
+    const auto start = stream.tellg();
+    if (start == std::istream::pos_type(-1)) {
+        throw std::runtime_error("JSON requires seekable input");
+    }
+    stream.seekg(0, std::ios::end);
+    const auto end = stream.tellg();
+    if (end == std::istream::pos_type(-1) || end < start || std::uint64_t(end - start) > limit ||
+        std::uint64_t(end - start) > std::uint64_t(std::numeric_limits<std::streamsize>::max())) {
+        throw std::length_error("JSON input exceeds size limit");
+    }
+    stream.seekg(start);
+    if (!stream) {
+        throw std::runtime_error("Cannot seek JSON input");
+    }
+    const auto size = std::size_t(end - start);
+    const auto capacity = std::max<std::size_t>(size, 64);
+    if (capacity > (SIZE_MAX - 64 * 1024) / 16) {
+        throw std::length_error("JSON parser workspace size overflow");
+    }
+    const auto workspace = capacity * 16 + 64 * 1024;
+    auto& budget = LowMemory::coreBudget();
+    const auto ceiling = std::min(budget.usage(LowMemory::Tag::Staging).limit, budget.limit());
+    if (workspace > ceiling || size > ceiling - workspace) {
+        throw std::length_error("JSON input/parser working set exceeds staging limit");
+    }
+    std::vector<char, LowMemory::StagingAllocator<char>> text(size);
+    if (size) {
+        stream.read(text.data(), std::streamsize(size));
+    }
+    if (!stream || stream.peek() != std::char_traits<char>::eof()) {
+        throw std::runtime_error("JSON changed/truncated while reading");
+    }
+    return parseJsonView(std::string_view(size ? text.data() : "", size), limit, size);
+}
+
 // Mesh envelope: magic, little-endian CBOR byte count, then a compressed stream (v1 zlib, v2
 // Zstandard). Limits are applied before allocation and checked again after inflation.
 #include <zlib.h>
+#define ZSTD_STATIC_LINKING_ONLY
 #include <zstd.h>
-std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size) {
-    std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context(ZSTD_createCCtx(), ZSTD_freeCCtx);
+namespace {
+void* codecAllocate(void*, std::size_t bytes) {
+    return LowMemory::ownedAllocate(LowMemory::Tag::Staging, bytes, alignof(std::max_align_t));
+}
+void codecFree(void*, void* pointer) {
+    LowMemory::ownedFree(pointer);
+}
+voidpf zlibAllocate(voidpf context, uInt count, uInt bytes) {
+    if (bytes && count > SIZE_MAX / bytes) {
+        return nullptr;
+    }
+    return codecAllocate(context, std::size_t(count) * bytes);
+}
+const ZSTD_customMem assetCodecMemory{codecAllocate, codecFree, nullptr};
+struct InflateState {
+    z_stream stream{};
+    InflateState() {
+        stream.zalloc = zlibAllocate;
+        stream.zfree = codecFree;
+        if (inflateInit(&stream) != Z_OK) {
+            throw std::bad_alloc();
+        }
+    }
+    ~InflateState() {
+        inflateEnd(&stream);
+    }
+};
+} // namespace
+
+DocumentBytes compressAssetZstd(const void* data, std::size_t size) {
+    std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context(
+        ZSTD_createCCtx_advanced(assetCodecMemory), ZSTD_freeCCtx);
     if (!context) {
         throw std::runtime_error("Cannot allocate Zstandard compression context");
     }
@@ -75,7 +165,7 @@ std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size)
     parameter(ZSTD_c_hashLog, 20);
     parameter(ZSTD_c_nbWorkers, 0);
     parameter(ZSTD_c_checksumFlag, 1);
-    std::vector<unsigned char> packed(ZSTD_compressBound(size));
+    DocumentBytes packed(ZSTD_compressBound(size));
     const auto count = ZSTD_compress2(context.get(), packed.data(), packed.size(), data, size);
     if (ZSTD_isError(count)) {
         throw std::runtime_error("Zstandard asset compression failed");
@@ -84,7 +174,8 @@ std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size)
     return packed;
 }
 void writeAssetDocument(std::ostream& out, const Json& document) {
-    const auto plain = Json::to_cbor(document);
+    DocumentBytes plain;
+    Json::to_cbor(document, plain);
     if (plain.empty() || plain.size() > 256 * 1024 * 1024) {
         throw std::runtime_error("Expanded asset exceeds 256 MiB limit");
     }
@@ -108,23 +199,62 @@ Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard)
     if (!count || count > limit) {
         throw std::runtime_error("Expanded mesh exceeds size limit");
     }
-    std::vector<unsigned char> packed{std::istreambuf_iterator<char>(stream),
-                                      std::istreambuf_iterator<char>()};
-    if (packed.empty() || packed.size() > limit) {
+    // Built-in compressed asset inputs are seekable files/string streams. Measure
+    // before allocation; iterator construction could consume unbounded input.
+    const auto start = stream.tellg();
+    if (start == std::istream::pos_type(-1)) {
+        throw std::runtime_error("Compressed asset requires seekable input");
+    }
+    stream.seekg(0, std::ios::end);
+    const auto end = stream.tellg();
+    if (end == std::istream::pos_type(-1) || end < start || std::uint64_t(end - start) > limit ||
+        end == start) {
         throw std::runtime_error("Invalid compressed mesh size");
     }
-    std::vector<unsigned char> plain(std::size_t(count), 0);
+    stream.seekg(start);
+    if (!stream) {
+        throw std::runtime_error("Cannot seek compressed asset");
+    }
+    const auto stored = std::size_t(end - start);
+    const auto stagingLimit = std::min(LowMemory::coreBudget().usage(LowMemory::Tag::Staging).limit,
+                                       LowMemory::coreBudget().limit());
+    if (count > stagingLimit || stored > stagingLimit - std::size_t(count)) {
+        throw std::length_error("Compressed asset input/output exceeds staging limit");
+    }
+    using Bytes = std::vector<unsigned char, LowMemory::StagingAllocator<unsigned char>>;
+    Bytes packed(stored);
+    stream.read(reinterpret_cast<char*>(packed.data()), std::streamsize(stored));
+    if (!stream || stream.peek() != std::char_traits<char>::eof()) {
+        throw std::runtime_error("Compressed asset changed/truncated while reading");
+    }
+    Bytes plain(std::size_t(count), 0);
     if (zstandard) {
-        const auto length =
-            ZSTD_decompress(plain.data(), plain.size(), packed.data(), packed.size());
+        std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(
+            ZSTD_createDCtx_advanced(assetCodecMemory), ZSTD_freeDCtx);
+        if (!context) {
+            throw std::bad_alloc();
+        }
+        const auto length = ZSTD_decompressDCtx(
+            context.get(), plain.data(), plain.size(), packed.data(), packed.size());
         if (ZSTD_isError(length) || length != count) {
             throw std::runtime_error("Corrupt Zstandard mesh");
         }
         return Json::from_cbor(plain, true, true);
     }
-    uLongf length = uLongf(count);
-    if (uncompress(plain.data(), &length, packed.data(), uLong(packed.size())) != Z_OK ||
-        length != count) {
+    if (packed.size() > std::numeric_limits<uInt>::max() ||
+        plain.size() > std::numeric_limits<uInt>::max()) {
+        throw std::length_error("zlib asset exceeds stream limits");
+    }
+    InflateState decoder;
+    decoder.stream.next_in = packed.data();
+    decoder.stream.avail_in = uInt(packed.size());
+    decoder.stream.next_out = plain.data();
+    decoder.stream.avail_out = uInt(plain.size());
+    const auto result = inflate(&decoder.stream, Z_FINISH);
+    if (result == Z_MEM_ERROR) {
+        throw std::bad_alloc();
+    }
+    if (result != Z_STREAM_END || decoder.stream.total_out != count) {
         throw std::runtime_error("Corrupt compressed mesh");
     }
     return Json::from_cbor(plain, true, true);

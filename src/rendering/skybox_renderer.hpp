@@ -1,9 +1,15 @@
 #pragma once
 #include "assets/assets.hpp"
+#include "core/resource_budget.hpp"
+#include "core/upload_progress.hpp"
+#include "memory/pending_resource.hpp"
+#include "memory/staging_reservation.hpp"
+#include "rendering/gl_object_cache.hpp"
 #include "rendering/skybox.hpp"
 #include <future>
 #include <vector>
 struct SkyboxDecoded {
+    LowMemory::StagingReservation staging; // destroyed after image buffers
     struct Image {
         int width = 0, height = 0;
         std::vector<unsigned char> bytes;
@@ -16,9 +22,20 @@ struct SkyboxDecoded {
 };
 class SkyboxRenderer {
     unsigned program_ = 0, vao_ = 0, texture_ = 0;
+    std::unique_ptr<GlObjectCache> objects_;
+    LowMemory::Handle programOwner_, vaoOwner_, textureOwner_;
+    unsigned partialTexture_ = 0;
+    std::size_t uploadFace_ = 0, allocatedBytes_ = 0;
+    UploadProgress uploadProgress_;
+    ResourceBudget::Client budget_{"skybox",
+                                   [this] { return ResourceBudget::Usage{0, allocatedBytes_}; }};
+    void releaseTexture() noexcept;
     std::string signature_, requestKey_;
+    std::filesystem::path selectionRoot_;
+    std::array<std::string, 8> selectionPaths_;
+    int selectionType_ = -1;
     std::vector<std::string> dependencies_;
-    std::future<SkyboxDecoded> pending_;
+    std::optional<LowMemory::PendingResource<SkyboxDecoded>> pending_;
     bool ready_ = false;
     int inverseLocation_ = -1, tintLocation_ = -1, opacityLocation_ = -1;
     int textureLocation_ = -1, hdrLocation_ = -1;

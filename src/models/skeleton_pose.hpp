@@ -1,5 +1,11 @@
 #pragma once
+#include "memory/tracked_allocator.hpp"
 #include "models/model_pose.hpp"
+
+// Persistent model/animation payloads; temporary evaluated poses retain their
+// caller-owned APIs and are not silently counted as persistent model storage.
+template <class T>
+using ModelOwnedArray = std::vector<T, LowMemory::TrackedAllocator<T, LowMemory::Tag::Meshes>>;
 
 // Decode JSON once, not once per node/mesh/view/frame. Preserve the affine
 // residual of imported bind transforms (FBX pivots, shear, reflected axes).
@@ -33,17 +39,17 @@ class SkeletonPose {
     };
     struct Channel {
         int node;
-        std::vector<Key> p, r, s;
+        ModelOwnedArray<Key> p, r, s;
     };
-    std::vector<int> parents_;
-    std::vector<ModelTRS> bind_;
-    std::vector<Mat4> matrices_, residual_;
-    std::vector<std::vector<Channel>> clips_;
-    static std::vector<Key> decode(const Json& keys, int lanes) {
+    ModelOwnedArray<int> parents_;
+    ModelOwnedArray<ModelTRS> bind_;
+    ModelOwnedArray<Mat4> matrices_, residual_;
+    ModelOwnedArray<ModelOwnedArray<Channel>> clips_;
+    static ModelOwnedArray<Key> decode(const Json& keys, int lanes) {
         if (!keys.is_array() || keys.size() > 1000000) {
             throw std::runtime_error("Invalid skeleton keys");
         }
-        std::vector<Key> result;
+        ModelOwnedArray<Key> result;
         result.reserve(keys.size());
         float last = -INFINITY;
         for (const auto& k : keys) {
@@ -65,7 +71,7 @@ class SkeletonPose {
         }
         return result;
     }
-    static std::array<float, 4> sample(const std::vector<Key>& keys,
+    static std::array<float, 4> sample(const ModelOwnedArray<Key>& keys,
                                        float time,
                                        std::array<float, 4> fallback,
                                        bool rotation = false) {
@@ -100,7 +106,7 @@ class SkeletonPose {
         std::size_t bytes = sizeof(*this) + parents_.capacity() * sizeof(int) +
                             bind_.capacity() * sizeof(ModelTRS) +
                             (matrices_.capacity() + residual_.capacity()) * sizeof(Mat4) +
-                            clips_.capacity() * sizeof(std::vector<Channel>);
+                            clips_.capacity() * sizeof(ModelOwnedArray<Channel>);
         for (const auto& clip : clips_) {
             bytes += clip.capacity() * sizeof(Channel);
             for (const auto& channel : clip) {
@@ -111,8 +117,14 @@ class SkeletonPose {
         return bytes;
     }
     explicit SkeletonPose(const Json& root) {
-        bind_ = modelLocalTRS(root, -1, 0);
+        {
+            const auto bind = modelLocalTRS(root, -1, 0);
+            bind_.assign(bind.begin(), bind.end());
+        }
         const auto& nodes = root.at("nodes");
+        parents_.reserve(nodes.size());
+        matrices_.reserve(nodes.size());
+        residual_.reserve(nodes.size());
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             int p = nodes[i].at("parent");
             if (p < -1 || p >= int(i)) {
@@ -134,12 +146,14 @@ class SkeletonPose {
         if (!clips.is_array() || clips.size() > 256) {
             throw std::runtime_error("Invalid skeleton clips");
         }
+        clips_.reserve(clips.size());
         for (const auto& clip : clips) {
-            std::vector<Channel> channels;
+            ModelOwnedArray<Channel> channels;
             const auto& data = clip.at("channels");
             if (!data.is_array() || data.size() > 4096) {
                 throw std::runtime_error("Invalid animation channels");
             }
+            channels.reserve(data.size());
             for (const auto& c : data) {
                 int i = c.at("node");
                 if (i < 0 || std::size_t(i) >= bind_.size()) {
@@ -153,10 +167,10 @@ class SkeletonPose {
             clips_.push_back(std::move(channels));
         }
     }
-    std::vector<ModelTRS> local(int clip, float time) const {
-        auto result = bind_;
+    void localInto(int clip, float time, std::vector<ModelTRS>& result) const {
+        result.assign(bind_.begin(), bind_.end());
         if (clip < 0) {
-            return result;
+            return;
         }
         if (std::size_t(clip) >= clips_.size()) {
             throw std::runtime_error("Invalid animation index");
@@ -169,13 +183,25 @@ class SkeletonPose {
             auto s = sample(c.s, time, {v.scale.x, v.scale.y, v.scale.z, 0});
             v = {{p[0], p[1], p[2]}, {s[0], s[1], s[2]}, normalize(Quat{r[0], r[1], r[2], r[3]})};
         }
+    }
+    std::vector<ModelTRS> local(int clip, float time) const {
+        std::vector<ModelTRS> result;
+        localInto(clip, time, result);
         return result;
     }
-    std::vector<Mat4> evaluate(const Animation& a) const {
-        auto target = local(a.modelAnimation, a.time);
+    struct Workspace {
+        std::vector<ModelTRS> target, from;
+        std::vector<unsigned char> affected;
+    };
+    // Output must not alias workspace.from or a.blendFrozenPose.
+    void
+    blendLocalInto(const Animation& a, Workspace& workspace, std::vector<ModelTRS>& target) const {
+        localInto(a.modelAnimation, a.time, target);
         if (a.blendWeight < 1) {
-            auto from = a.blendFrozenPose.empty() ? local(a.blendSourceAnimation, a.blendSourceTime)
-                                                  : a.blendFrozenPose;
+            if (a.blendFrozenPose.empty()) {
+                localInto(a.blendSourceAnimation, a.blendSourceTime, workspace.from);
+            }
+            const auto& from = a.blendFrozenPose.empty() ? workspace.from : a.blendFrozenPose;
             if (from.size() != target.size()) {
                 throw std::runtime_error("Invalid blend pose");
             }
@@ -187,7 +213,12 @@ class SkeletonPose {
                      nlerp(from[i].rotation, v.rotation, t)};
             }
         }
-        std::vector<bool> affected(target.size(), false);
+    }
+    void evaluateInto(const Animation& a, Workspace& workspace, std::vector<Mat4>& global) const {
+        auto& target = workspace.target;
+        blendLocalInto(a, workspace, target);
+        auto& affected = workspace.affected;
+        affected.assign(target.size(), 0);
         auto mark = [&](int clip) {
             if (clip >= 0 && std::size_t(clip) < clips_.size()) {
                 for (const auto& c : clips_[clip]) {
@@ -203,7 +234,7 @@ class SkeletonPose {
                 std::fill(affected.begin(), affected.end(), true);
             }
         }
-        std::vector<Mat4> global;
+        global.clear();
         global.reserve(target.size());
         for (std::size_t i = 0; i < target.size(); ++i) {
             const auto& v = target[i];
@@ -213,6 +244,16 @@ class SkeletonPose {
             }
             global.push_back(parents_[i] < 0 ? m : multiply(global[parents_[i]], m));
         }
+    }
+    std::vector<Mat4> evaluate(const Animation& a) const {
+        Workspace workspace;
+        std::vector<Mat4> global;
+        evaluateInto(a, workspace, global);
         return global;
     }
 };
+
+inline std::shared_ptr<const SkeletonPose> makeSkeletonPose(const Json& root) {
+    return std::allocate_shared<const SkeletonPose>(
+        LowMemory::TrackedAllocator<SkeletonPose, LowMemory::Tag::Meshes>{}, root);
+}

@@ -1,0 +1,98 @@
+{
+  "Jolt/Core/FixedSizeFreeList.h": {
+    "upstream": "f6603a650b0894ac324c1fabde1d0a3d2386ae32ec822d833c37be510bce8109",
+    "patched": "e3d1a15604ead27f407b8bd419953bcead03c49fecf8db2cb87bbeb783603d2f"
+  },
+  "Jolt/Core/FixedSizeFreeList.inl": {
+    "upstream": "2980848ae1d1dfe1388112329cf7944984d1c45b0068ebaf6d30a54b08eabc3b",
+    "patched": "b26bd8d62a4d72701bf0f0702ad4d28f4a5e5fcbec965bd194121d2d112ddd4f"
+  },
+  "Jolt/Core/JobSystemThreadPool.h": {
+    "upstream": "d263a2617008982850d8459c2672876dea0a3083b9284f1489d54bcf1b5e6578",
+    "patched": "9d77d51854633c318e85947992e30cfacd21e5305adc3028ee0be27e6384cfb1"
+  },
+  "Jolt/Physics/Collision/BroadPhase/BroadPhase.h": {
+    "upstream": "44e742a10f0cbd62e417d841298db2b2d0ed670f5c3408e5b4e9cb1b9bb6297b",
+    "patched": "efc134610186cd1de0f8b6650b783fbab2380edbeb77821aad922985ae5e0452"
+  },
+  "Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.h": {
+    "upstream": "9e5f4c961ee1468f65b302d95795020e752d41822be6a34a38bbffb1eb74ce9f",
+    "patched": "691885c9056ccc5fb06be298fc74fa0845700b8ab538eae0499f654150856b19"
+  },
+  "Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.cpp": {
+    "upstream": "19687babe19073e7e361e683ed36c985ab61bc9822b55a816456bf81a8676805",
+    "patched": "bd17d28593c7144b19e854d4ca03fcb89e5f34c7545c38c1d09b85287048dc4b"
+  },
+  "Jolt/Physics/Collision/BroadPhase/QuadTree.h": {
+    "upstream": "11ba97ddce65ac07e745f755169a9a5fcde42d5b9437e7aed5758b89b2cf1e4b",
+    "patched": "58900adc161e8e5bbc9d993931e4046de1f341fca8ec8d5103d7c764e1aa30ad"
+  },
+  "Jolt/Physics/Collision/BroadPhase/QuadTree.cpp": {
+    "upstream": "27429ba323d4aca694074a61e4574f404dcb48db4f4f872d47bc4c200168ee80",
+    "patched": "e66a7a40a2a5f19a1d42810a587b0007f5375206c1bce1be08149e058bad039e"
+  },
+  "Jolt/Physics/PhysicsSystem.h": {
+    "upstream": "678bb7a589b326a25310acf29a91ac4ac4d8af522267ab5a8093fc7ffc11fe3b",
+    "patched": "2a6bb5de4b5d9eff64837e9714e33d6388536140e4f7462e1185f4ecd7e87c8d"
+  },
+  "Jolt/Physics/PhysicsSystem.cpp": {
+    "upstream": "4a93f1e91ef80d74dd25dc697b207445703c0e092824cc83effe2042e49ff302",
+    "patched": "000a5f852305d7424e4c3a1d35d1337e304ba2afb134255e0093366366b6b5ad"
+  },
+  "Jolt/Physics/Constraints/ContactConstraintManager.h": {
+    "upstream": "275d25bf58c6c38fef001d21d20388cbf827adf514331310a3861cc581bc937d",
+    "patched": "f045dc2a344f032274b3d7dac4a57cab0f1e6c6c96b40a3da70da4d874c36ae7"
+  },
+  "Jolt/Physics/IslandBuilder.h": {
+    "upstream": "0b4e27122e7799a23b428fb3c41bcfd6feff559f62f37b59f56e508033c139f9",
+    "patched": "dc3f14dbe4d10d00a50f3186140179473c80634594b56e1a863ee84bc913b9fe"
+  },
+  "Jolt/Physics/IslandBuilder.cpp": {
+    "upstream": "81ac69ad8dfdd64ad32cddd1ab6292ef6f4400f463a438b7594b0b5e32c4441e",
+    "patched": "0f9e83e9cd9e17b2da0ec4c923e3efa6fb7d11f61ad325270aa484a822ef2b1e"
+  },
+  "Jolt/Physics/LargeIslandSplitter.h": {
+    "upstream": "337bf63834d0fbf79ece24fd14c4e5222c6bf5670856ff6eaed8d92cd1440197",
+    "patched": "09a2dd8d93008c37c8834096ad964844757b7f55e6ccd269d286b3c98cd797e3"
+  },
+  "Jolt/Physics/LargeIslandSplitter.cpp": {
+    "upstream": "1b9b9b92b060caa9e457a75f488f67a15e3a73799a8a5f180b591299ab4e05e4",
+    "patched": "5f3e415276bc8d0d9a2e03e63c300cd9b14b9c7adcbeb3c3b09fd9c388f80290"
+  },
+  "Jolt/Physics/EPhysicsUpdateError.h": {
+    "upstream": "d18eb5b2e3b931418347437192447e5c892b529dab12e9342462cb7c9b9094d8",
+    "patched": "0d0592f35afc2950650e293cf83a2d06ff1d2336cc5f9912370e5fbb0ee95df4"
+  },
+  "Jolt/Core/JobSystemThreadPool.cpp": {
+    "upstream": "c342499f68b988ea6d3a175e859a70ad07a704cc05b088e8b630e209283e9dd5",
+    "patched": "98f87c59589243425e1a72a7643b652b7313d51329959a6ec2ad9b1e384904df"
+  },
+  "Jolt/Core/JobSystemWithBarrier.cpp": {
+    "upstream": "717b69903662d6b1428cc025bfe193656514bac8d4ad74235d1be5a75b668f7e",
+    "patched": "8b7c3e307ac74bc4d6ff9a7e3611092d4ad3e10b30d71a77caccbe3c75e8b653"
+  },
+  "Jolt/Physics/Collision/Shape/MeshShape.cpp": {
+    "upstream": "5701423e1fd3a1e309dff284cd28024298d7c34416bfeb47ea9f14c9deeb0783",
+    "patched": "f22faaedf0982ea3be805ccc3a96858cab36f3c35373600e9abd695a25f28d2a"
+  },
+  "Jolt/Geometry/ConvexHullBuilder.cpp": {
+    "upstream": "45247633917890871af725ab1a610ef22584436fc448587a491b579360557816",
+    "patched": "7abf789eaa7e1b5e6f8378eb2d1eae2ca5b42556b9c107b98efdec92eb2d1c84"
+  },
+  "Jolt/Core/Factory.cpp": {
+    "upstream": "bf2df2706398cdfa4decdfdbf647c9a94ef55030d215e04aaab8077c3b430f75",
+    "patched": "303327df7251e6b866132f41481266ce33897194a89d5aa8a595fb83c3d8a32c"
+  },
+  "Jolt/Geometry/ConvexHullBuilder2D.cpp": {
+    "upstream": "36c60f4cb5f27323089951a4e2e736abaef7fcf0dc091d7ab53beb3c0ec1b386",
+    "patched": "cd3f837f7926468e54335a23a0524e4635f3e4f8319e6dfede1267e54c5e8e9f"
+  },
+  "Jolt/Physics/Body/BodyManager.cpp": {
+    "upstream": "2af51058f9a35c57a416136310feeb345404774e59fea2a9d00b0ae17e68db5d",
+    "patched": "47f213c231fe30269935444b5513c5e5208521cd6865bc2c69ce6ec4611cad8e"
+  },
+  "Jolt/Core/HashTable.h": {
+    "upstream": "4047af63d37e20c55d833086eccd4a6413df5f7d330d2ad85fe68f4114d99ab0",
+    "patched": "8de4aa8ad7910b3e997ca0dcc3a287f530fa81d772b7525c96dd6ee9f05b0ef7"
+  }
+}

@@ -13,9 +13,9 @@ struct RuntimeModel {
     float scale = 1, lodSourceScale = -1;
     std::size_t vertexCount = 0;
     std::string settings;
-    std::vector<std::string> parts;
-    std::vector<Lod> lods;
-    std::vector<std::pair<int, Mat4>> bones;
+    ModelOwnedArray<std::string> parts;
+    ModelOwnedArray<Lod> lods;
+    ModelOwnedArray<std::pair<int, Mat4>> bones;
     std::shared_ptr<const SkeletonPose> skeleton;
     explicit RuntimeModel(const Json& doc) {
         version = doc.at("version").get<int>();
@@ -30,6 +30,7 @@ struct RuntimeModel {
             if (!entries.is_array() || entries.empty() || entries.size() > 1024) {
                 throw std::runtime_error("Invalid runtime model parts");
             }
+            parts.reserve(entries.size());
             for (const auto& part : entries) {
                 parts.push_back(part.at("mesh").get<std::string>());
             }
@@ -39,15 +40,17 @@ struct RuntimeModel {
             if (!entries.is_array() || entries.size() > 4096) {
                 throw std::runtime_error("Invalid runtime bones");
             }
+            bones.reserve(entries.size());
             for (const auto& bone : entries) {
                 bones.push_back({bone.at("node").get<int>(), modelMatrix(bone.at("offset"))});
             }
         }
         if (doc.contains("nodes") && doc.contains("animations") && !doc.at("nodes").empty()) {
-            skeleton = std::make_shared<const SkeletonPose>(doc);
+            skeleton = makeSkeletonPose(doc);
         }
         lodSourceScale = doc.value("lodSourceScale", -1.f);
         if (doc.contains("lods") && doc.at("lods").is_array() && doc.at("lods").size() <= 8) {
+            lods.reserve(doc.at("lods").size());
             for (const auto& level : doc.at("lods")) {
                 lods.push_back(
                     {level.at("distance").get<float>(), level.at("mesh").get<std::string>()});

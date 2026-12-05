@@ -56,20 +56,24 @@ inline Entity getParent(World& world, Entity child) {
     return link && world.alive(link->entity) ? link->entity : Entity{};
 }
 inline void updateHierarchy(World& world) {
-    std::unordered_set<std::uint32_t> done, visiting;
+    LowMemory::TraversalSnapshot marks(world.entitySlotCount());
+    auto& status = marks.values();
+    status.resize(world.entitySlotCount(), 0); // 0 unseen, 1 visiting, 2 done
+
     auto visit = [&](auto&& self, Entity child) -> void {
-        if (done.count(child.index)) {
+        if (status[child.index] == 2) {
             return;
         }
         auto* link = world.tryGet<Parent>(child);
         if (!link || !world.has<Transform>(child)) {
-            done.insert(child.index);
+            status[child.index] = 2;
             return;
         }
-        if (!visiting.insert(child.index).second) {
+        if (status[child.index] == 1) {
             world.remove<Parent>(child);
             return;
         }
+        status[child.index] = 1;
         const Entity parent = link->entity;
         if (!world.alive(parent) || !world.has<Transform>(parent)) {
             world.remove<Parent>(child);
@@ -81,8 +85,7 @@ inline void updateHierarchy(World& world) {
                 const Transform current = world.get<Transform>(parent), old = link->previous;
                 if (current.position == old.position && current.rotation == old.rotation &&
                     current.scale == old.scale) {
-                    visiting.erase(child.index);
-                    done.insert(child.index);
+                    status[child.index] = 2;
                     return;
                 }
                 auto& transform = world.get<Transform>(child);
@@ -103,8 +106,7 @@ inline void updateHierarchy(World& world) {
                 link->previous = current;
             }
         }
-        visiting.erase(child.index);
-        done.insert(child.index);
+        status[child.index] = 2;
     };
     world.each<Transform>([&](Entity e, Transform&) { visit(visit, e); });
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "animation/animation_clip.hpp"
 #include "assets/assets.hpp"
+#include "memory/staging_reservation.hpp"
 #include "project/project_io.hpp"
 #include <algorithm>
 #include <future>
@@ -15,6 +16,8 @@ class LevelSystem {
         std::string name;
         std::unique_ptr<ProjectIO::Loaded> level;
         std::set<std::string> assets;
+        // Reservations outlive PCM maps through worker completion and publication.
+        std::vector<LowMemory::StagingReservation> audioReservations;
         std::map<std::string, std::vector<float>> audio;
         std::map<std::string, AnimationClip> clips;
     };
@@ -37,7 +40,8 @@ class LevelSystem {
     ProjectIO::Meshes meshes_;
     std::vector<std::string> names_;
     std::string current_, requested_, bytes_;
-    bool pending_ = false, unload_ = false;
+    bool pending_ = false, unload_ = false, prepareRetry_ = false;
+    std::chrono::steady_clock::time_point retryAt_{};
     std::chrono::steady_clock::time_point preloadStarted_{};
     std::future<Transition> reader_;
     std::optional<Transition> prepared_;

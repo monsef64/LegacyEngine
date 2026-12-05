@@ -8,7 +8,7 @@
 
 inline MeshData colliderWireframe(const Collider& collider,
                                   Vec3 scale,
-                                  const std::vector<Vec3>* triangles = nullptr) {
+                                  const MeshOwnedArray<Vec3>* triangles = nullptr) {
     MeshData mesh;
     mesh.topology = MeshData::Topology::Lines;
     const Vec3 center = collider.center * scale;

@@ -187,7 +187,7 @@ class AnimationWindow {
     bool curves_ = false, draggingKey_ = false;
     // Value-owned clipboard survives track edits and switching clips. Copy full
     // property keys (all XYZ/quaternion lanes), never pointers into a clip.
-    std::vector<AnimationKey> copiedKeys_;
+    ModelOwnedArray<AnimationKey> copiedKeys_;
     std::string copiedProperty_;
     bool canCopyKeys(bool wholeTrack = false) const {
         if (track_ < 0 || track_ >= int(clip_.tracks.size())) {
@@ -205,7 +205,7 @@ class AnimationWindow {
             return;
         }
         const auto& track = clip_.tracks[track_];
-        copiedKeys_ = wholeTrack ? track.keys : std::vector<AnimationKey>{track.keys[key_]};
+        copiedKeys_ = wholeTrack ? track.keys : ModelOwnedArray<AnimationKey>{track.keys[key_]};
         copiedProperty_ = track.property;
         const float origin = copiedKeys_.front().time;
         for (auto& key : copiedKeys_) {

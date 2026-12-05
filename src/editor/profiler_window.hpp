@@ -2,6 +2,7 @@
 #include "audio/audio_system.hpp"
 #include "core/profiler.hpp"
 #include "editor/editor_history.hpp"
+#include "editor/low_memory_panel.hpp"
 #include "editor/memory_details.hpp"
 #include "platform/process_usage.hpp"
 #include "rendering/renderer.hpp"
@@ -19,6 +20,7 @@ inline void drawProfiler(FrameProfiler& profiler,
     ImGui::SetNextWindowSize(ImVec2(690, 530), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("Profiler", &visible)) {
         ImGui::Checkbox("Pause sampling", &profiler.paused);
+        drawLowMemoryPanel(world);
         static ProcessUsage usage;
         static GLint vramTotal = 0, vramFree = 0;
         static auto gpuChecked = std::chrono::steady_clock::time_point{};

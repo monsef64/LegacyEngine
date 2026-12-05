@@ -1,10 +1,15 @@
 #include "project/game_export.hpp"
+#include "memory/mapped_file.hpp"
 #include "monocypher.h"
 #include "project/export_dependencies.hpp"
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iomanip>
+#include <lz4.h>
+#include <map>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <zstd.h>
@@ -76,7 +81,22 @@ void seal(const std::filesystem::path& path,
     std::vector<unsigned char> compressed;
     const std::vector<unsigned char>* payload = &plain;
     if (label.compare(0, 6, "chunk/") == 0) {
-        compressed = compressAssetZstd(plain.data(), plain.size());
+        if (plain.size() > maxChunkSize) {
+            throw std::runtime_error("Oversized LZ4 export chunk");
+        }
+        compressed.resize(4 + LZ4_compressBound(int(plain.size())));
+        const auto size = std::uint32_t(plain.size());
+        for (unsigned i = 0; i < 4; ++i) {
+            compressed[i] = static_cast<unsigned char>(size >> (8 * i));
+        }
+        const auto written = LZ4_compress_default(reinterpret_cast<const char*>(plain.data()),
+                                                  reinterpret_cast<char*>(compressed.data() + 4),
+                                                  int(plain.size()),
+                                                  int(compressed.size() - 4));
+        if (written <= 0) {
+            throw std::runtime_error("LZ4 export compression failed");
+        }
+        compressed.resize(4 + std::size_t(written));
         payload = &compressed;
     }
     std::vector<unsigned char> encrypted(40 + payload->size());
@@ -100,8 +120,14 @@ void seal(const std::filesystem::path& path,
 std::vector<unsigned char> open(const std::filesystem::path& path,
                                 const Footer& key,
                                 const std::string& label,
-                                bool compressed = false) {
-    auto encrypted = readBytes(path, ZSTD_compressBound(maxChunkSize) + 40);
+                                const std::string& codec = {}) {
+    LowMemory::MappedFile encrypted;
+    if (!encrypted.open(path,
+                        std::max<std::size_t>(ZSTD_compressBound(maxChunkSize),
+                                              4 + LZ4_compressBound(int(maxChunkSize))) +
+                            40)) {
+        throw std::runtime_error("Cannot map game chunk or size limit exceeded");
+    }
     if (encrypted.size() < 40) {
         throw std::runtime_error("Truncated encrypted game chunk");
     }
@@ -117,7 +143,28 @@ std::vector<unsigned char> open(const std::filesystem::path& path,
                            plain.size()) != 0) {
         throw std::runtime_error("Game package authentication failed");
     }
-    if (compressed) {
+    if (codec == "lz4") {
+        if (plain.size() < 4) {
+            throw std::runtime_error("Truncated LZ4 game chunk");
+        }
+        std::uint32_t size = 0;
+        for (unsigned i = 0; i < 4; ++i) {
+            size |= std::uint32_t(plain[i]) << (8 * i);
+        }
+        if (!size || size > maxChunkSize || plain.size() - 4 > std::size_t(INT_MAX)) {
+            throw std::runtime_error("Invalid expanded LZ4 chunk size");
+        }
+        std::vector<unsigned char> expanded(size);
+        const auto actual = LZ4_decompress_safe(reinterpret_cast<const char*>(plain.data() + 4),
+                                                reinterpret_cast<char*>(expanded.data()),
+                                                int(plain.size() - 4),
+                                                int(size));
+        if (actual < 0 || std::uint32_t(actual) != size) {
+            throw std::runtime_error("Corrupt LZ4 game chunk");
+        }
+        return expanded;
+    }
+    if (codec == "zstd") {
         const auto size = ZSTD_getFrameContentSize(plain.data(), plain.size());
         if (size == ZSTD_CONTENTSIZE_ERROR || size == ZSTD_CONTENTSIZE_UNKNOWN ||
             size > maxChunkSize) {
@@ -143,6 +190,9 @@ void safeRelative(const std::string& name) {
         name.find_first_of("\\:\0", 0, 3) != std::string::npos ||
         std::filesystem::path(name).is_absolute()) {
         throw std::runtime_error("Invalid package asset path");
+    }
+    if (name == ".legacy-runtime" || name.compare(0, 16, ".legacy-runtime/") == 0) {
+        throw std::runtime_error("Reserved runtime package path");
     }
     for (const auto& part : std::filesystem::path(name)) {
         if (part == ".." || part == "." || part.empty()) {
@@ -502,7 +552,7 @@ void build(const Settings& s,
         }
         files.push_back({s.icon, "Icon" + AssetManager::extension(s.icon), {}, false});
         Json manifest{{"format", "LegacyGame2"},
-                      {"compression", "zstd"},
+                      {"compression", "lz4"},
                       {"chunkBytes", chunkSize},
                       {"name", s.name},
                       {"company", s.company},
@@ -623,13 +673,114 @@ void build(const Settings& s,
         throw;
     }
 }
-Mounted::~Mounted() {
-    if (!root.empty()) {
-        std::error_code ec;
-        std::filesystem::remove_all(root, ec);
+namespace {
+// A seekable package VFS with a native-file bridge for existing codecs/Assimp.
+// No decrypted chunk is retained between requests. Serializing materialization
+// bounds overlapping authentication/decompression even across decode workers.
+class RuntimePackage final : public RuntimeFiles {
+  public:
+    struct Entry {
+        std::uint64_t offset = 0, size = 0;
+        mutable bool ready = false;
+    };
+    std::filesystem::path root, data, assetsRoot;
+    Footer key{};
+    std::string codec;
+    std::uint64_t chunkSize = 0, total = 0;
+    std::map<std::string, Entry> entries;
+    std::vector<std::string> assetNames;
+    mutable std::mutex mutex;
+    ~RuntimePackage() override {
+        crypto_wipe(&key, sizeof(key));
+        if (!root.empty()) {
+            std::error_code ec;
+            std::filesystem::remove_all(root, ec);
+        }
     }
-}
+    // Caller holds mutex. Publish with rename only after every chunk covering
+    // this file authenticates; a failed request leaves no readable partial file.
+    void extract(const std::string& name, const Entry& entry) const {
+        if (entry.ready) {
+            return;
+        }
+        const auto destination = root / name;
+        const auto partial = root / ".legacy-runtime" / "partial";
+        std::filesystem::create_directories(partial.parent_path());
+        std::filesystem::create_directories(destination.parent_path());
+        try {
+            std::ofstream output(partial, std::ios::binary | std::ios::trunc);
+            if (!output) {
+                throw std::runtime_error("Cannot create runtime asset");
+            }
+            auto position = entry.offset;
+            auto remaining = entry.size;
+            while (remaining) {
+                const auto chunk = position / chunkSize;
+                const auto bytes =
+                    open(data / chunkName(chunk), key, "chunk/" + std::to_string(chunk), codec);
+                const auto expected = std::min(chunkSize, total - chunk * chunkSize);
+                if (bytes.size() != expected) {
+                    throw std::runtime_error("Invalid chunk length");
+                }
+                const auto offset = std::size_t(position % chunkSize);
+                const auto count = std::min<std::uint64_t>(remaining, bytes.size() - offset);
+                output.write(reinterpret_cast<const char*>(bytes.data() + offset),
+                             std::streamsize(count));
+                position += count;
+                remaining -= count;
+            }
+            output.close();
+            if (!output) {
+                throw std::runtime_error("Cannot materialize runtime asset");
+            }
+            std::filesystem::rename(partial, destination);
+            entry.ready = true;
+        } catch (...) {
+            std::error_code ec;
+            std::filesystem::remove(partial, ec);
+            throw;
+        }
+    }
+    const std::vector<std::string>& inventory() const override {
+        return assetNames;
+    }
+    bool owns(const std::filesystem::path& candidate) const override {
+        return candidate == assetsRoot;
+    }
+    void materialize(const std::string& asset) const override {
+        if (asset.empty() || asset == ".") {
+            return;
+        }
+        safeRelative(asset);
+        const auto name = "Assets/" + asset;
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto found = entries.find(name);
+        if (found == entries.end()) {
+            return; // normal missing-file/directory probes retain filesystem semantics
+        }
+        // Source importers open sidecars via native relative paths, including
+        // ../ references. The compatibility bridge materializes packaged assets
+        // before handing off a raw source model. Engine-native models/textures/
+        // audio/scripts remain independently demand loaded.
+        const auto ext = AssetManager::extension(asset);
+        if (ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".fbx") {
+            const std::string prefix = "Assets/";
+            for (auto it = entries.lower_bound(prefix);
+                 it != entries.end() && it->first.compare(0, prefix.size(), prefix) == 0;
+                 ++it) {
+                extract(it->first, it->second);
+            }
+        } else {
+            extract(found->first, found->second);
+        }
+    }
+};
+} // namespace
+Mounted::~Mounted() = default;
 void mount(const std::filesystem::path& executable, Mounted& mounted) {
+    if (mounted.files || !mounted.root.empty()) {
+        throw std::runtime_error("Runtime package is already mounted");
+    }
     Footer footer{};
     std::ifstream exe(executable, std::ios::binary);
     exe.seekg(-std::streamoff(sizeof(footer)), std::ios::end);
@@ -647,11 +798,14 @@ void mount(const std::filesystem::path& executable, Mounted& mounted) {
     if (std::filesystem::is_symlink(data)) {
         throw std::runtime_error("Invalid game data directory");
     }
-    const auto plain = open(data / "manifest.bin", footer, "manifest");
-    const auto meta = parseJson(std::string(plain.begin(), plain.end()), manifestLimit);
+    const auto meta = [&] {
+        const auto plain = open(data / "manifest.bin", footer, "manifest");
+        return parseJson(std::string(plain.begin(), plain.end()), manifestLimit);
+    }(); // release decrypted manifest bytes before allocating chunk buffers
     const bool compressed = meta.at("format") == "LegacyGame2";
+    const auto codec = compressed ? meta.value("compression", std::string{}) : std::string{};
     if ((meta.at("format") != "LegacyGame1" && !compressed) ||
-        (compressed && meta.value("compression", "") != "zstd") || !meta.at("files").is_array() ||
+        (compressed && codec != "zstd" && codec != "lz4") || !meta.at("files").is_array() ||
         meta.at("files").size() > 20000) {
         throw std::runtime_error("Invalid game manifest");
     }
@@ -689,6 +843,7 @@ void mount(const std::filesystem::path& executable, Mounted& mounted) {
     randomBytes(random, sizeof(random));
     const auto temp =
         std::filesystem::temp_directory_path() / ("LegacyGame-" + hex(random, sizeof(random)));
+    auto runtime = std::make_shared<RuntimePackage>();
 #ifdef _WIN32
     if (!std::filesystem::create_directory(temp)) {
 #else
@@ -696,42 +851,43 @@ void mount(const std::filesystem::path& executable, Mounted& mounted) {
 #endif
         throw std::runtime_error("Cannot create private runtime directory");
     }
-    mounted.root = temp;
+    try {
+        runtime->root = temp;
+    } catch (...) {
+        std::error_code ec;
+        std::filesystem::remove(temp, ec);
+        throw;
+    }
+    runtime->assetsRoot = temp / "Assets";
+    runtime->data = data;
+    runtime->key = footer;
+    runtime->codec = codec;
+    runtime->chunkSize = chunkSize;
+    runtime->total = total;
     std::filesystem::permissions(
         temp, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
-    std::size_t chunk = 0, offset = 0;
-    std::vector<unsigned char> bytes;
+    std::filesystem::create_directories(temp / "Assets");
+    std::uint64_t position = 0;
     for (const auto& file : meta.at("files")) {
-        const auto path = temp / file.at("path").get<std::string>();
-        std::filesystem::create_directories(path.parent_path());
-        std::ofstream output(path, std::ios::binary);
-        auto remaining = file.at("size").get<std::uint64_t>();
-        while (remaining) {
-            if (offset == bytes.size()) {
-                if (chunk >= chunks) {
-                    throw std::runtime_error("Missing game chunk");
-                }
-                bytes = open(
-                    data / chunkName(chunk), footer, "chunk/" + std::to_string(chunk), compressed);
-                ++chunk;
-                offset = 0;
-                const auto expected =
-                    std::min<std::uint64_t>(chunkSize, total - (chunk - 1) * chunkSize);
-                if (bytes.size() != expected) {
-                    throw std::runtime_error("Invalid chunk length");
-                }
-            }
-            const auto count = std::min<std::uint64_t>(remaining, bytes.size() - offset);
-            output.write(reinterpret_cast<const char*>(bytes.data() + offset),
-                         std::streamsize(count));
-            offset += count;
-            remaining -= count;
+        const auto name = file.at("path").get<std::string>();
+        const auto size = file.at("size").get<std::uint64_t>();
+        runtime->entries.emplace(name, RuntimePackage::Entry{position, size, false});
+        if (name.compare(0, 7, "Assets/") == 0) {
+            runtime->assetNames.push_back(name.substr(7));
         }
-        output.close();
-        if (!output) {
-            throw std::runtime_error("Cannot materialize runtime asset");
+        position += size;
+    }
+    std::sort(runtime->assetNames.begin(), runtime->assetNames.end());
+    // Bootstrap documents/settings/shaders use native paths independently of
+    // AssetManager. Assets alone are demand materialized on worker resolve().
+    for (const auto& item : runtime->entries) {
+        if (item.first.compare(0, 7, "Assets/") != 0) {
+            runtime->extract(item.first, item.second);
         }
     }
+    RuntimeFiles::attach(runtime->assetsRoot, runtime);
     mounted.metadata = meta;
+    mounted.root = temp;
+    mounted.files = std::move(runtime);
 }
 } // namespace GameExport

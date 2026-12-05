@@ -31,7 +31,9 @@ class PlayMode {
         if (!active()) {
             return false;
         }
-        world.restore(*saved_);
+        // Saved World has an independent arena root; transfer it back without
+        // allocating a third copy of all component pages during Stop.
+        world.adopt(std::move(*saved_));
         saved_.reset();
         state_ = State::Edit;
         return true;

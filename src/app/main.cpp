@@ -4,6 +4,7 @@
 #include "editor/scene_picking.hpp"
 #include "effects/laser_update.hpp"
 #include "engine_version.hpp"
+#include "memory/budget.hpp"
 #include "platform/application_lifecycle.hpp"
 #include "project/discord_settings.hpp"
 #include "project/project_creation.hpp"
@@ -465,7 +466,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 false); // Keep the launcher/previous editor visible until fully ready.
             // Warm first-use terrain/foliage, sky, materials and lightmaps into a
             // private surface. Keep the previous UI presented, never this
-            // partial editor frame. Ordinary draws also wait on new asset misses.
+            // partial editor frame. New asset misses remain pending under the
+            // shared streaming allowance rather than waiting on render-thread I/O.
             {
                 SceneSurface warm;
                 warm.resize(128, 128);
@@ -590,6 +592,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             lastAutosave = std::chrono::steady_clock::now();
         }
         const Uint64 frameStarted = SDL_GetTicksNS();
+        renderer.beginFrame();
         profiler.begin(showProfiler);
         int windowWidth = 1, windowHeight = 1;
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
@@ -620,7 +623,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
             input.releaseMouse();
 
-            world.restore(transition->level->world);
+            world.adopt(std::move(transition->level->world));
             resetHierarchyExpansion();
             reservedSource = transition->level->source;
             camera = transition->level->camera;
@@ -2483,7 +2486,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 prefabLevelCamera = camera;
                 prefabHistory.emplace(std::move(history));
                 levels.suspended = true;
-                world.restore(*loaded);
+                world.adopt(std::move(*loaded));
                 selectedEntity = Prefabs::root(world);
                 history = EditorHistory(world, selectedEntity);
                 editingPrefab = path;
@@ -2518,7 +2521,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             if (ImGui::Button("Exit Prefab Mode")) {
                 editor.finish(world);
 
-                world.restore(*prefabLevel);
+                world.adopt(std::move(*prefabLevel));
 
                 prefabLevel.reset();
                 selectedEntity = prefabLevelSelection;
@@ -2988,6 +2991,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             BoneAttachments::update(world, browser.assets);
             updateHierarchy(world);
         });
+        if (physics.fault() != Physics::Fault::None && playMode.playing()) {
+            playMode.pause(); // native step finished, but its contact batch was rejected
+        }
         if (playMode.playing()) {
             dispatchScriptContacts(scripting, physics);
             float u = -1, v = -1;
@@ -3474,6 +3480,19 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 }
 
 int engineMain(int argc, char** argv) {
+    (void)
+        LowMemory::coreBudget(); // initialize before worker-pool statics so it outlives worker jobs
+    {
+        std::error_code ec;
+        const auto config = std::filesystem::path("config") / "memory-budget.ini";
+        if (std::filesystem::exists(config, ec)) {
+            std::string error;
+            if (!LowMemory::coreBudget().configure(config, error)) {
+                std::fprintf(stderr, "Memory config: %s\n", error.c_str());
+            }
+        }
+    }
+
     bool smokeTest = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
@@ -3557,6 +3576,7 @@ int engineMain(int argc, char** argv) {
 
     SDL_GL_DestroyContext(context);
     SDL_DestroyWindow(window);
+    LowMemory::releaseTraversalScratch();
     SDL_Quit();
     if (smokeTest && runSucceeded) {
         SDL_Log("Smoke test passed: rendered 120 frames and shut down cleanly");

@@ -9,7 +9,7 @@ inline void writable(Terrain& t) {
         throw std::runtime_error("Terrain asset unavailable");
     }
     if (!t.data.unique()) {
-        t.data = std::make_shared<Data>(*t.data);
+        t.data = makeData(*t.data);
     }
 }
 inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
@@ -115,7 +115,7 @@ inline void brush(Terrain& terrain,
     if (x0 > x1 || z0 > z1) {
         return;
     }
-    std::vector<float> original;
+    PayloadVector<float> original;
     if (tool == 2) {
         original = d.heights;
     }

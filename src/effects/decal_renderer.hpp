@@ -86,6 +86,11 @@ void main(){
         failed_ = false;
     }
     void draw(World& world, const AssetManager& assets, const Mat4& vp) {
+        if (root_ != assets.root) {
+            textures_.clear();
+            root_ = assets.root;
+        }
+
         struct Item {
             Entity entity;
             Mat4 inverse;
@@ -93,6 +98,7 @@ void main(){
         std::vector<Item> decals;
         const ViewFrustum frustum(vp);
         world.each<Decal>([&](Entity e, Decal& d) {
+            textures_.retainTexture(d.textureLease, d.texture);
             const auto* t = world.tryGet<Transform>(e);
             if (!t || !d.enabled || d.texture.empty() || !isActive(world, e)) {
                 return;
@@ -245,16 +251,13 @@ void main(){
                         float(height_));
             glUniform1i(glGetUniformLocation(program_, "uDepth"), 1);
             glUniform1i(glGetUniformLocation(program_, "uTexture"), 0);
-            if (root_ != assets.root) {
-                textures_.clear();
-                root_ = assets.root;
-            }
             textures_.beginFrame();
             glActiveTexture(GL_TEXTURE0);
             for (const auto& item : decals) {
                 const auto& d = world.get<Decal>(item.entity);
                 std::string error;
                 auto texture = textures_.get(assets, d.texture, error);
+                textures_.retainTexture(d.textureLease, d.texture);
                 if (!texture) {
                     if (!error.empty() && error != lastTextureError_) {
                         SDL_LogError(SDL_LOG_CATEGORY_RENDER,

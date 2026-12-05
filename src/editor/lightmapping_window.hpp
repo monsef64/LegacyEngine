@@ -87,7 +87,7 @@ class LightmappingWindow {
                     for (const auto& assignment : result->assignments) {
                         if (auto* terrain = world.tryGet<Terrain>(assignment.entity)) {
                             if (!terrain->data.unique()) {
-                                terrain->data = std::make_shared<Terrains::Data>(*terrain->data);
+                                terrain->data = Terrains::makeData(*terrain->data);
                             }
                             terrain->data->lightmap = assignment.path;
                             terrain->data->revision = Terrains::nextRevision();
@@ -281,7 +281,7 @@ class LightmappingWindow {
             world.each<Terrain>([](Entity, Terrain& t) {
                 if (t.data && !t.data->lightmap.empty()) {
                     if (!t.data.unique()) {
-                        t.data = std::make_shared<Terrains::Data>(*t.data);
+                        t.data = Terrains::makeData(*t.data);
                     }
                     t.data->lightmap.clear();
                     t.data->revision = Terrains::nextRevision();

@@ -1,5 +1,7 @@
 #pragma once
 #include "assets/subasset.hpp"
+#include "assets/runtime_files.hpp"
+#include <memory>
 #include "core/components.hpp"
 #include "core/ecs.hpp"
 #include <algorithm>
@@ -14,6 +16,13 @@ class AssetManager {
   public:
     std::filesystem::path root; // Must be supplied by the owning project.
     std::string error;
+    std::shared_ptr<const RuntimeFiles> runtimeFiles;
+    std::shared_ptr<const RuntimeFiles> runtimeBacking() const {
+        if (runtimeFiles && runtimeFiles->owns(root)) {
+            return runtimeFiles;
+        }
+        return RuntimeFiles::find(root);
+    }
     static std::string extension(const std::filesystem::path& p) {
         auto e = p.extension().string();
         for (char& c : e) {
@@ -37,6 +46,10 @@ class AssetManager {
             if (part == "..") {
                 throw std::runtime_error("Asset path escapes Assets");
             }
+        }
+        auto runtime = runtimeBacking();
+        if (runtime) {
+            runtime->materialize(assetContainerPath(p).generic_string());
         }
         const bool embedded = embeddedAsset(relative);
         const auto member = embedded ? embeddedAssetName(relative) : std::string{};
@@ -62,6 +75,9 @@ class AssetManager {
         return relative;
     }
     std::vector<std::string> files() const {
+        if (auto runtime = runtimeBacking()) {
+            return runtime->inventory();
+        }
         std::vector<std::string> result;
         if (root.empty() || !std::filesystem::exists(root)) {
             return result;

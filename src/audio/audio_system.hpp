@@ -3,6 +3,9 @@
 #include "audio/audio_clip.hpp"
 #include "audio/audio_output.hpp"
 #include "core/resource_budget.hpp"
+#include "core/streaming_budget.hpp"
+#include "core/worker_pool.hpp"
+#include "memory/pending_resource.hpp"
 #include <map>
 #include <memory>
 
@@ -55,11 +58,20 @@ class AudioSystem {
         bool streamChecked = false;
         std::shared_ptr<StreamedAudioClip> stream;
     };
+    struct Envelope {
+        std::uint64_t key = 0;
+        std::vector<float> samples;
+        AudioSource result;
+        bool finishedFade = false;
+    };
+    std::array<Envelope, 128> envelopes_;
+    std::vector<float> mix_;
     std::vector<Voice> voices;
     std::map<std::string, std::vector<float>> cache;
     AudioOutput output;
     std::filesystem::path root;
     std::size_t cachedBytes = 0;
+    std::map<std::string, LowMemory::PendingResource<DecodedAudioClip>> pendingClips_;
     ResourceBudget::Usage trimBudget() {
         for (auto it = cache.begin(); it != cache.end(); ++it) {
             if (std::any_of(voices.begin(), voices.end(), [&](const Voice& v) {
@@ -79,45 +91,72 @@ class AudioSystem {
         if (found != cache.end()) {
             return found->second;
         }
-        auto samples = decodeAudioClip(assets, path);
-        const auto bytes = samples.size() * sizeof(float);
-        for (auto it = cache.begin();
-             cachedBytes + bytes > 256 * 1024 * 1024 && it != cache.end();) {
-            const bool active = std::any_of(
-                voices.begin(), voices.end(), [&](const Voice& v) { return v.clip == it->first; });
-            if (active) {
-                ++it;
-                continue;
+        auto pending = pendingClips_.find(path);
+        if (pending == pendingClips_.end()) {
+            if (pendingClips_.size() >= 4) {
+                throw ResourceBudget::Deferred{};
             }
-            cachedBytes -= it->second.size() * sizeof(float);
-            it = cache.erase(it);
+            auto job = WorkerPool::shared().submit(
+                [assets, path] { return decodeStagedAudioClip(assets, path); });
+            if (!job) {
+                throw ResourceBudget::Deferred{};
+            }
+            pending = pendingClips_.emplace(path, std::move(*job)).first;
         }
-        if (cachedBytes + bytes > 256 * 1024 * 1024) {
-            throw std::runtime_error("Audio cache exceeds 256 MiB budget");
+        if (pending->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            throw ResourceBudget::Deferred{};
         }
-        for (;;) {
-            const auto before = memoryBytes();
-            budget_.report({before, 0});
-            try {
-                budget_.admit({before + samples.capacity() * sizeof(float), 0});
-                break;
-            } catch (const std::runtime_error&) {
-                if (trimBudget().cpu >= before) {
-                    throw;
+        try {
+            auto& samples = pending->second.get().samples;
+            const auto bytes = samples.size() * sizeof(float);
+            Streaming::Work streamWork(bytes);
+            while (cachedBytes + bytes > 256 * 1024 * 1024) {
+                const auto before = cachedBytes;
+                budget_.reclaim();
+                if (cachedBytes >= before) {
+                    throw std::runtime_error("Audio cache active set exceeds 256 MiB budget");
                 }
             }
+            for (;;) {
+                const auto before = memoryBytes();
+                budget_.report({before, 0});
+                try {
+                    budget_.admit({before + samples.capacity() * sizeof(float), 0});
+                    break;
+                } catch (const ResourceBudget::Deferred&) {
+                    throw;
+                } catch (const std::runtime_error&) {
+                    if (budget_.reclaim().cpu >= before) {
+                        throw;
+                    }
+                }
+            }
+            auto inserted = cache.emplace(path, std::move(samples));
+            cachedBytes += bytes;
+            pendingClips_.erase(pending);
+            Diagnostics::record("audio.decoded",
+                                [&] { return path + " pcm_bytes=" + std::to_string(bytes); });
+            budget_.report({memoryBytes(), 0});
+            return inserted.first->second;
+        } catch (const ResourceBudget::Deferred&) {
+            if (pending->second.consumedWithoutResult()) {
+                pendingClips_.erase(pending);
+            }
+            throw;
+        } catch (...) {
+            pendingClips_.erase(path);
+            throw;
         }
-        cachedBytes += bytes;
-        auto inserted = cache.emplace(path, std::move(samples));
-        Diagnostics::record("audio.decoded",
-                            [&] { return path + " pcm_bytes=" + std::to_string(bytes); });
-        budget_.report({memoryBytes(), 0});
-        return inserted.first->second;
     }
 
   public:
     std::size_t memoryBytes() const {
-        std::size_t bytes = voices.capacity() * sizeof(Voice);
+        std::size_t bytes = voices.capacity() * sizeof(Voice) + mix_.capacity() * sizeof(float) +
+                            sizeof(envelopes_);
+        for (const auto& envelope : envelopes_) {
+            bytes += envelope.samples.capacity() * sizeof(float) +
+                     envelope.result.pendingEvents.capacity() * sizeof(int);
+        }
         for (const auto& clip : cache) {
             bytes += clip.second.capacity() * sizeof(float);
         }
@@ -133,11 +172,9 @@ class AudioSystem {
     }
     void publishPreloaded(std::map<std::string, std::vector<float>> clips,
                           const std::filesystem::path& assetRoot) {
-        std::size_t incoming = voices.capacity() * sizeof(Voice);
-        for (const auto& voice : voices) {
-            if (voice.stream) {
-                incoming += voice.stream->memoryBytes();
-            }
+        std::size_t incoming = memoryBytes();
+        for (const auto& clip : cache) {
+            incoming -= clip.second.capacity() * sizeof(float);
         }
         for (const auto& clip : clips) {
             incoming += clip.second.capacity() * sizeof(float);
@@ -156,10 +193,18 @@ class AudioSystem {
         output.suspend(paused);
     }
     std::string error;
-    explicit AudioSystem(bool nullDevice = false) : output(nullDevice) {}
+    explicit AudioSystem(bool nullDevice = false) : output(nullDevice) {
+        voices.reserve(128);
+        mix_.reserve(4800); // normal device block: at most 2400 stereo frames
+        for (auto& envelope : envelopes_) {
+            envelope.samples.reserve(2400);
+            envelope.result.pendingEvents.reserve(64);
+        }
+    }
     void clear() {
         voices.clear();
         cache.clear();
+        pendingClips_.clear();
         cachedBytes = 0;
         output.clear();
         budget_.report({memoryBytes(), 0});
@@ -175,6 +220,11 @@ class AudioSystem {
     }
     // Deterministic rendering entry point, also used by dummy-device regression tests.
     std::vector<float> render(World& world, const AssetManager& assets, int frames) {
+        std::vector<float> result;
+        renderInto(world, assets, frames, result);
+        return result; // allocation-capable offline/explicit API
+    }
+    void renderInto(World& world, const AssetManager& assets, int frames, std::vector<float>& mix) {
         frames = std::clamp(frames, 0, 48000);
         voices.erase(
             std::remove_if(voices.begin(),
@@ -230,20 +280,32 @@ class AudioSystem {
             }
             a.shots.clear();
         });
-        struct Envelope {
-            std::vector<float> samples;
-            AudioSource result;
-            bool finishedFade = false;
+        std::size_t envelopeCount = 0;
+        auto findEnvelope = [&](std::uint64_t key) -> Envelope* {
+            for (std::size_t i = 0; i < envelopeCount; ++i) {
+                if (envelopes_[i].key == key) {
+                    return &envelopes_[i];
+                }
+            }
+            return nullptr;
         };
-        std::map<std::uint64_t, Envelope> envelopes;
         for (const auto& voice : voices) {
             const auto key = (std::uint64_t(voice.entity.generation) << 32) | voice.entity.index;
-            if (envelopes.count(key)) {
+            if (findEnvelope(key)) {
                 continue;
             }
             const auto& source = world.get<AudioSource>(voice.entity);
-            Envelope envelope;
-            envelope.result = source;
+            auto& envelope = envelopes_[envelopeCount++];
+            envelope.key = key;
+            envelope.samples.clear();
+            envelope.finishedFade = false;
+            // Fade evaluation needs only scalar state, not clip/shots/strings.
+            envelope.result.state = source.state;
+            envelope.result.fade = source.fade;
+            envelope.result.fadeTarget = source.fadeTarget;
+            envelope.result.fadeSeconds = source.fadeSeconds;
+            envelope.result.stopAfterFade = source.stopAfterFade;
+            envelope.result.pendingEvents.clear();
             envelope.samples.reserve(frames);
             // A source can have only one-shots remaining after its primary clip ends.
             if (envelope.result.state == AudioSource::State::Stopped) {
@@ -260,11 +322,10 @@ class AudioSystem {
                     break;
                 }
             }
-            envelopes.emplace(key, std::move(envelope));
         }
         const auto listenerEntity = activeAudioListener(world);
         const auto* listener = world.tryGet<Transform>(listenerEntity);
-        std::vector<float> mix(frames * 2, 0);
+        mix.assign(frames * 2, 0);
         for (auto it = voices.begin(); it != voices.end();) {
             auto* a = world.tryGet<AudioSource>(it->entity);
             if (!a || (it->shot && it->restart != a->restart) ||
@@ -280,6 +341,7 @@ class AudioSystem {
             bool ended = false, failed = false;
             try {
                 if (!it->streamChecked) {
+                    Streaming::Work streamWork(64 * 1024);
                     if (!cache.count(it->clip) && shouldStreamAudioClip(assets, it->clip)) {
                         budget_.report({memoryBytes(), 0});
                         budget_.admit({memoryBytes() + 64 * 1024, 0});
@@ -300,6 +362,11 @@ class AudioSystem {
                     return it->stream ? it->stream->sample(index, channel)
                                       : (*samples)[index * 2 + channel];
                 };
+                const auto* envelope =
+                    findEnvelope((std::uint64_t(it->entity.generation) << 32) | it->entity.index);
+                if (!envelope) {
+                    throw std::runtime_error("Missing bounded audio envelope");
+                }
                 for (int frame = 0; frame < frames; ++frame) {
                     if (it->cursor >= count) {
                         if (!it->shot && a->looping) {
@@ -313,9 +380,7 @@ class AudioSystem {
                     auto index = static_cast<std::size_t>(it->cursor);
                     auto next = std::min(index + 1, count - 1);
                     float blend = it->cursor - index;
-                    const auto& envelope = envelopes.at(
-                        (std::uint64_t(it->entity.generation) << 32) | it->entity.index);
-                    float gain = a->volume * envelope.samples[frame];
+                    float gain = a->volume * envelope->samples[frame];
                     for (int channel = 0; channel < 2; ++channel) {
                         float pan = channel == 0 ? gains.left : gains.right;
                         mix[frame * 2 + channel] +=
@@ -324,6 +389,8 @@ class AudioSystem {
                     }
                     it->cursor += a->pitch;
                 }
+            } catch (const ResourceBudget::Deferred&) {
+                // Silence this block and retry next render; pressure is not Stop/Finish.
             } catch (const std::exception& e) {
                 error = e.what();
                 failed = true;
@@ -346,19 +413,18 @@ class AudioSystem {
             value = std::clamp(value, -1.0f, 1.0f);
         }
         world.each<AudioSource>([&](Entity e, AudioSource& source) {
-            const auto found = envelopes.find((std::uint64_t(e.generation) << 32) | e.index);
-            if (found == envelopes.end()) {
+            const auto* found = findEnvelope((std::uint64_t(e.generation) << 32) | e.index);
+            if (!found) {
                 return;
             }
-            const auto& result = found->second.result;
+            const auto& result = found->result;
             source.fade = result.fade;
             source.fadeSeconds = result.fadeSeconds;
-            if (found->second.finishedFade) {
+            if (found->finishedFade) {
                 source.stop();
             }
         });
         budget_.report({memoryBytes(), 0});
-        return mix;
     }
     void update(World& world, const AssetManager& assets, bool playing) {
         if (!playing) {
@@ -376,7 +442,8 @@ class AudioSystem {
             if (!frames) {
                 return;
             }
-            output.submit(render(world, assets, frames));
+            renderInto(world, assets, frames, mix_);
+            output.submit(mix_);
         } catch (const std::exception& e) {
             error = e.what();
         }

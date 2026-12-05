@@ -1,6 +1,9 @@
 // Draws the world with OpenGL 3.3.
 
 #pragma once
+#include "core/upload_progress.hpp"
+#include "memory/pending_resource.hpp"
+#include "rendering/indexed_geometry.hpp"
 
 #include "animation/pose_throttle.hpp"
 #include "core/components.hpp"
@@ -19,6 +22,7 @@
 #include "materials/material_io.hpp"
 #include "particles/particle_renderer.hpp"
 #include "rendering/editor_lines.hpp"
+#include "rendering/gl_object_cache.hpp"
 #include "rendering/gpu_skinning.hpp"
 #include "rendering/material_textures.hpp"
 #include "rendering/mesh.hpp"
@@ -58,10 +62,10 @@ class Renderer {
                               Lighting::maxShadowLayers * 4;
         }
         for (const auto& item : colliderTriangles_) {
-            usage.colliderCpu += item.second.capacity() * sizeof(Vec3);
+            usage.colliderCpu += item.second.triangles.capacity() * sizeof(Vec3);
         }
         for (const auto& item : modelRecords_) {
-            usage.modelRuntimeCpu += item.second.storageBytes();
+            usage.modelRuntimeCpu += item.second->storageBytes();
         }
         usage.modelRecordCount = modelRecords_.size();
         return usage;
@@ -86,7 +90,9 @@ class Renderer {
             return true;
         }
         try {
-            return materialCache_.get(materialAssets_, r.material).shader != 2;
+            const auto material = materialCache_.request(materialAssets_, r.material);
+            return material && material->shader != 2; // pending materials cannot occlude
+
         } catch (const std::exception&) {
             return false;
         }
@@ -95,7 +101,8 @@ class Renderer {
         return foliage_.error;
     }
     bool streaming() const {
-        return !pendingModels_.empty() || materialTextures_.streaming() || foliage_.streaming();
+        return !pendingModels_.empty() || materialCache_.streaming() ||
+               materialTextures_.streaming() || foliage_.streaming();
     }
     void setShadowSettings(ShadowSettings settings) {
         if (settings.valid()) {
@@ -115,6 +122,7 @@ class Renderer {
             skyboxRenderer_.clear();
             skyboxFadeRenderer_.clear();
             materialAssets_.root = root;
+            materialAssets_.runtimeFiles = RuntimeFiles::find(root);
             materialError.clear();
         }
     }
@@ -146,12 +154,30 @@ class Renderer {
 
     // Frees what init() and createMesh() created. Call it if init() succeeded,
     // before the OpenGL context is destroyed.
+    // Call once per application frame, not once per viewport.
+    void beginFrame();
     bool preloadAssets(const std::set<std::string>& paths);
+    void prepareParticles(const World& world) {
+        particles_.prepare(world);
+    }
     void shutdown();
 
     // Copies a mesh to the graphics card. Put the returned handle in the
     // MeshRenderer of every entity that should be drawn with it.
     MeshHandle createMesh(const MeshData& data, bool allowIndexing = true);
+    // Main-thread explicit binding for custom C++ consumers. Raw handles remain
+    // renderer-local borrows; returned leases can safely outlive shutdown.
+    LowMemory::ResourceLease retainMesh(MeshHandle);
+    void assignMesh(MeshRenderer&, MeshHandle);
+    // Owner-thread assignment boundaries for custom/editor consumers. Acquire the
+    // replacement before publishing it; snapshots retain the previous revision.
+    void assignModel(MeshRenderer&, const std::string& path);
+    void assignMaterial(MeshRenderer&, const std::string& path);
+    std::shared_ptr<const ModelAssetOwnership> retainModel(const std::string& path);
+    std::shared_ptr<const MaterialProperties> retainMaterial(const std::string& path);
+    void refreshAssetOwnership(MeshRenderer& component) {
+        bindMeshLease(component);
+    }
 
     // Clears the picture, which is `width` x `height` pixels, and draws every
     // entity that has a Transform and a MeshRenderer.
@@ -169,11 +195,11 @@ class Renderer {
               bool prefabPreview = false);
 
     bool meshBounds(MeshHandle handle, Vec3& low, Vec3& high) const {
-        if (handle.id >= meshes_.size() || !meshes_[handle.id].vertexCount) {
+        if (!validMesh(handle)) {
             return false;
         }
-        low = meshes_[handle.id].low;
-        high = meshes_[handle.id].high;
+        low = meshes_[handle.index()].low;
+        high = meshes_[handle.index()].high;
         return true;
     }
     void updateSkyboxFades(World& world, float dt);
@@ -209,7 +235,14 @@ class Renderer {
     int gridCells_ = 0;
     float gridSpacing_ = 0;
     AssetManager materialAssets_;
-    std::map<std::pair<std::string, int>, std::vector<Vec3>> colliderTriangles_;
+    struct ColliderGeometry {
+        MeshOwnedArray<Vec3> triangles;
+        std::future<MeshOwnedArray<Vec3>> pending;
+        std::uint64_t touched = 0;
+        bool ready = false;
+    };
+    std::map<std::pair<std::string, int>, ColliderGeometry> colliderTriangles_;
+    std::uint64_t colliderClock_ = 0;
     MaterialAssetCache materialCache_;
     MaterialTextureCache materialTextures_;
     ParticleRenderer particles_;
@@ -253,8 +286,10 @@ class Renderer {
     MeshHandle audioModel_;
     unsigned int colliderVertexArray_ = 0;
     unsigned int colliderVertexBuffer_ = 0;
-    struct GpuMesh {
+    struct GpuMesh : MeshSlotIdentity {
         PoseThrottling::State poseThrottle;
+        // GLuint fields below are borrows. These handles own the GL objects.
+        LowMemory::Handle vertexArrayOwner, vertexBufferOwner, indexBufferOwner;
         unsigned int vertexArray = 0;
         unsigned int vertexBuffer = 0;
         unsigned int indexBuffer = 0;
@@ -265,6 +300,21 @@ class Renderer {
         bool lines = false;
     };
 
+    struct InstanceData {
+        Mat4 model;
+        Mat3 normal;
+    };
+    struct InstanceBatch {
+        Transform transform;
+        const MeshRenderer* renderer = nullptr;
+        MaterialProperties material;
+        MeshHandle mesh;
+        int layer = 0;
+        bool checkerboard = false, mirrored = false;
+        std::vector<InstanceData> instances;
+    };
+    // Reusable, bounded bin membership. Overflow draws directly, not invisibly.
+    std::vector<InstanceBatch> instanceBatches_;
     struct TransparentDraw {
         Transform transform;
         const MeshRenderer* renderer;
@@ -284,29 +334,61 @@ class Renderer {
     // clear keeps capacity, so steady-state frames do not rebuild these arrays.
     SceneBvh meshVisibility_;
     std::vector<SceneBvh::Item> visibilityItems_;
-    std::unordered_set<std::uint64_t> visibilityCandidates_;
+    FrameIdSet visibilityCandidates_;
+    FrameIdSet hiddenVisibility_;
     std::vector<TransparentDraw> transparentDraws_;
     std::vector<ShadowCaster> shadowCasters_;
     std::vector<Lighting::Light> lights_;
 
+    MeshHandle
+    createPreparedMesh(const MeshData&, const PreparedMeshUpload&, bool allocateOnly = false);
+    struct PartialModelUpload {
+        MeshHandle mesh;
+        UploadProgress progress;
+        std::size_t bytes = 0;
+    };
+    std::map<std::string, PartialModelUpload> partialModelUploads_;
+    void cancelModelUpload(const std::string& path) noexcept;
+    void cancelModelUploads() noexcept;
     struct StreamedModel {
         MeshData mesh;
+        PreparedMeshUpload upload;
         std::map<std::string, RuntimeModel> records;
         bool animated = false;
         std::map<std::string, GpuSkinning::PreparedSource> skinSources;
     };
-    std::map<std::string, std::future<StreamedModel>> pendingModels_;
+    std::map<std::string, LowMemory::PendingResource<StreamedModel>> pendingModels_;
     std::map<std::string, std::chrono::steady_clock::time_point> failedModels_;
-    void pumpModels();
+    std::string modelAttemptCursor_;
+    unsigned modelUploads_ = 0;
+    void pumpModels(bool blocking = false);
     bool queueModel(const std::string& path);
-    bool requestModel(const std::string& path, bool waitForReady = true);
+    bool requestModel(const std::string& path, bool waitForReady = false);
     MeshHandle cloneModelMesh(MeshHandle source);
     void clearModelCache();
     unsigned modelRevision_ = 0;
     std::map<std::string, MeshHandle> modelMeshes_;
-    std::map<std::string, RuntimeModel> modelRecords_;
+    std::map<std::string, std::shared_ptr<const RuntimeModel>> modelRecords_;
+    std::map<std::string, std::shared_ptr<const ModelAssetOwnership>> modelAssets_;
+    const RuntimeModel& modelRecord(const std::string& path) const {
+        return *modelRecords_.at(path);
+    }
+    bool modelPinned(const std::string&) const;
     GpuSkinning gpuSkinning_;
-    std::vector<GpuMesh> meshes_; // MeshHandle::id is an index into this
+    std::unique_ptr<GlObjectCache> glObjects_; // lazy, must die with current GL context
+    LowMemory::Handle unlitProgramOwner_, litProgramOwner_;
+    bool validMesh(MeshHandle h) const noexcept {
+        return h && h.index() < meshes_.size() && meshes_[h.index()].matches(h, h.index()) &&
+               meshes_[h.index()].vertexArray;
+    }
+    MeshHandle publishMesh(const GpuMesh&);
+    std::uint32_t meshEpoch_ = 0; // survives shutdown/reinitialization; never wraps
+    void bindMeshLease(MeshRenderer&);
+    void ownMesh(GpuMesh&);
+    void destroyMesh(GpuMesh&) noexcept;
+    void destroyProgram(unsigned&, LowMemory::Handle&) noexcept;
+    std::vector<GpuMesh, LowMemory::TrackedAllocator<GpuMesh, LowMemory::Tag::Meshes>>
+        meshes_; // indexed only after generation validation
     std::set<std::string> protectedModels_;
     ResourceBudget::Usage modelBudgetUsage() const;
     ResourceBudget::Usage trimModelBudget();

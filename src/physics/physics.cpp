@@ -13,8 +13,11 @@
 #include <tuple>
 
 #include "core/components.hpp"
+#include "core/fixed_draw_buffer.hpp"
 #include "core/hierarchy.hpp"
 #include "core/worker_pool.hpp"
+#include "memory/tracked_allocator.hpp"
+#include "physics/jolt_memory.hpp"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
@@ -39,13 +42,36 @@
 #include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <map>
 #include <unordered_map>
 
+#if !defined(JPH_LEGACY_MEMORY_REVISION) || JPH_LEGACY_MEMORY_REVISION != 2
+#error LegacyEngine requires the pinned Jolt memory fork revision 2, not an upstream SDK
+#endif
+
 namespace {
+#ifdef LEGACY_PHYSICS_FAULT_INJECTION
+std::atomic<unsigned> allocationFaults{0};
+void allocationCheckpoint(Physics::AllocationSite site) {
+    const unsigned bit = 1u << static_cast<unsigned>(site);
+    if (allocationFaults.fetch_and(~bit, std::memory_order_relaxed) & bit) {
+        throw std::bad_alloc();
+    }
+}
+#endif
+template <class K, class V>
+using PhysicsMap =
+    std::map<K,
+             V,
+             std::less<K>,
+             LowMemory::TrackedAllocator<std::pair<const K, V>, LowMemory::Tag::Physics>>;
+template <class K>
+using PhysicsSet =
+    std::set<K, std::less<K>, LowMemory::TrackedAllocator<K, LowMemory::Tag::Physics>>;
 
 // The simulation only ever advances in steps of this length. Steps of equal
 // length keep it stable and make it behave the same on a fast and on a slow
@@ -189,9 +215,20 @@ std::uint64_t keyOf(Entity entity) {
 struct Physics::Impl {
     struct Runtime {
         Runtime() {
-            JPH::RegisterDefaultAllocator();
-            JPH::Factory::sInstance = new JPH::Factory;
-            JPH::RegisterTypes();
+            installJoltMemory();
+            auto factory = std::make_unique<JPH::Factory>();
+            JPH::Factory::sInstance = factory.get();
+            try {
+                JPH::RegisterTypes();
+            } catch (...) {
+                // The Runtime destructor is not called when its constructor
+                // throws. Clear published registration/default-material state
+                // before destroying the factory and allowing a later retry.
+                JPH::UnregisterTypes();
+                JPH::Factory::sInstance = nullptr;
+                throw;
+            }
+            factory.release(); // owned by this successfully constructed Runtime
         }
         ~Runtime() {
             JPH::UnregisterTypes();
@@ -234,8 +271,9 @@ struct Physics::Impl {
     using ContactKey = std::tuple<unsigned, unsigned, unsigned, unsigned>;
     struct Contacts : JPH::ContactListener {
         std::mutex mutex;
-        std::map<ContactKey, Pair> live;
-        std::set<ContactKey> removed;
+        std::atomic<bool> allocationFailed{false};
+        PhysicsMap<ContactKey, Pair> live;
+        PhysicsSet<ContactKey> removed;
         static ContactKey key(const JPH::SubShapeIDPair& pair) {
             return {pair.GetBody1ID().GetIndexAndSequenceNumber(),
                     pair.GetBody2ID().GetIndexAndSequenceNumber(),
@@ -245,30 +283,55 @@ struct Physics::Impl {
         static Entity entity(JPH::uint64 value) {
             return {unsigned(value), unsigned(value >> 32)};
         }
+        // These entry points can run on Jolt jobs. Never allow an engine
+        // container allocation (or mutex exception) to escape a native worker.
+        // Jolt finishes its step normally; the owner rejects the contact batch.
         void OnContactAdded(const JPH::Body& a,
                             const JPH::Body& b,
                             const JPH::ContactManifold& manifold,
-                            JPH::ContactSettings&) override {
-            std::lock_guard<std::mutex> lock(mutex);
-            removed.erase({a.GetID().GetIndexAndSequenceNumber(),
-                           b.GetID().GetIndexAndSequenceNumber(),
-                           manifold.mSubShapeID1.GetValue(),
-                           manifold.mSubShapeID2.GetValue()});
-            live[{a.GetID().GetIndexAndSequenceNumber(),
-                  b.GetID().GetIndexAndSequenceNumber(),
-                  manifold.mSubShapeID1.GetValue(),
-                  manifold.mSubShapeID2.GetValue()}] = {
-                entity(a.GetUserData()), entity(b.GetUserData()), a.IsSensor() || b.IsSensor()};
+                            JPH::ContactSettings&) noexcept override {
+            if (allocationFailed.load(std::memory_order_relaxed)) {
+                return;
+            }
+            try {
+                std::lock_guard<std::mutex> lock(mutex);
+#ifdef LEGACY_PHYSICS_FAULT_INJECTION
+                allocationCheckpoint(Physics::AllocationSite::ContactAdd);
+#endif
+                removed.erase({a.GetID().GetIndexAndSequenceNumber(),
+                               b.GetID().GetIndexAndSequenceNumber(),
+                               manifold.mSubShapeID1.GetValue(),
+                               manifold.mSubShapeID2.GetValue()});
+                live[{a.GetID().GetIndexAndSequenceNumber(),
+                      b.GetID().GetIndexAndSequenceNumber(),
+                      manifold.mSubShapeID1.GetValue(),
+                      manifold.mSubShapeID2.GetValue()}] = {
+                    entity(a.GetUserData()), entity(b.GetUserData()), a.IsSensor() || b.IsSensor()};
+            } catch (...) {
+                // No formatting, allocation, GL work or attempt to reset the
+                // native world while its solver jobs are in flight.
+                allocationFailed.store(true, std::memory_order_release);
+            }
         }
         void OnContactPersisted(const JPH::Body& a,
                                 const JPH::Body& b,
                                 const JPH::ContactManifold& m,
-                                JPH::ContactSettings& settings) override {
+                                JPH::ContactSettings& settings) noexcept override {
             OnContactAdded(a, b, m, settings);
         }
-        void OnContactRemoved(const JPH::SubShapeIDPair& pair) override {
-            std::lock_guard<std::mutex> lock(mutex);
-            removed.insert(key(pair));
+        void OnContactRemoved(const JPH::SubShapeIDPair& pair) noexcept override {
+            if (allocationFailed.load(std::memory_order_relaxed)) {
+                return;
+            }
+            try {
+                std::lock_guard<std::mutex> lock(mutex);
+#ifdef LEGACY_PHYSICS_FAULT_INJECTION
+                allocationCheckpoint(Physics::AllocationSite::ContactRemove);
+#endif
+                removed.insert(key(pair));
+            } catch (...) {
+                allocationFailed.store(true, std::memory_order_release);
+            }
         }
         void erase(JPH::BodyID id) {
             for (auto it = live.begin(); it != live.end();) {
@@ -281,9 +344,10 @@ struct Physics::Impl {
             }
         }
     } contacts;
-    // Small persistent scratch arena; complex scenes fall back safely to heap
-    // allocations rather than reserving 32 MiB for every editor/player instance.
-    JPH::TempAllocatorImplWithMallocFallback allocator{1024 * 1024};
+    // The maintained fork supplies a bound for every scratch request of one
+    // rigid-body step, including sleeping bodies that might wake and CCD.
+    // No malloc fallback is permitted inside the locked native update.
+    std::unique_ptr<JPH::TempAllocatorImpl> allocator;
     // Jolt blocks until these jobs complete before ECS synchronization/event
     // publication. Contacts serialize callbacks; workers never access the ECS.
     JPH::JobSystemThreadPool jobs{2048, 8, int(backgroundWorkerCount())};
@@ -300,8 +364,12 @@ struct Physics::Impl {
         Transform shown{};
         JPH::EMotionType motion = JPH::EMotionType::Static;
     };
-    std::map<std::uint64_t, Body> bodies;
-    std::map<std::pair<std::uint64_t, std::uint64_t>, Pair> pairs;
+    PhysicsMap<std::uint64_t, Body> bodies;
+    struct PairState {
+        Pair previous{}, current{};
+        bool active = false, seen = false;
+    };
+    PhysicsMap<std::pair<std::uint64_t, std::uint64_t>, PairState> pairs;
     AssetManager assets;
     float accumulated = 0;
     double waterTime = 0;
@@ -317,8 +385,10 @@ struct Physics::Impl {
         float waveLength = 4, wavePhaseSpeed = 0;
         bool triangle = false;
     };
-    std::vector<WaterPatch> waterPatches(World& world) {
-        std::vector<WaterPatch> patches;
+    std::vector<WaterPatch> waterScratch;
+    const std::vector<WaterPatch>& waterPatches(World& world) {
+        auto& patches = waterScratch;
+        patches.clear();
         world.eachReadOnly<Transform, River>([&](Entity e, const Transform& t, const River& r) {
             if (!r.enabled || !isActive(world, e) || !Environment::valid(r) ||
                 !Environment::finite(t.position) || !Environment::finite(t.scale) ||
@@ -464,7 +534,9 @@ struct Physics::Impl {
         if (!body.id.IsInvalid()) {
             needsWake_ = true;
             contacts.erase(body.id);
-            system.GetBodyInterface().RemoveBody(body.id);
+            if (system.GetBodyInterface().IsAdded(body.id)) {
+                system.GetBodyInterface().RemoveBody(body.id);
+            }
             system.GetBodyInterface().DestroyBody(body.id);
             body.id = JPH::BodyID();
         }
@@ -661,6 +733,9 @@ struct Physics::Impl {
             try {
                 if (rebuild) {
                     release(body);
+                    // Ensure AddBody cannot lazily allocate a node page after
+                    // taking its native body lock. Admission itself is retryable.
+                    system.LegacyReserveUpdate();
                     auto geometry = shape(box, source != nullptr, terrain);
                     if (centerOfMass != Vec3{}) {
                         geometry =
@@ -696,13 +771,15 @@ struct Physics::Impl {
                         }
                         settings.mMassPropertiesOverride = mass;
                     }
-                    body.id = api.CreateAndAddBody(settings,
-                                                   motion == JPH::EMotionType::Static
-                                                       ? JPH::EActivation::DontActivate
-                                                       : JPH::EActivation::Activate);
-                    if (body.id.IsInvalid()) {
+                    auto* created = api.CreateBody(settings);
+                    if (!created) {
                         throw std::runtime_error("Jolt body capacity exhausted");
                     }
+                    // Record ownership before broadphase insertion can allocate.
+                    body.id = created->GetID();
+                    api.AddBody(body.id,
+                                motion == JPH::EMotionType::Static ? JPH::EActivation::DontActivate
+                                                                   : JPH::EActivation::Activate);
                     body.previous = body.current = pose;
                 } else if (moved) {
                     api.SetPositionAndRotation(body.id,
@@ -749,6 +826,9 @@ struct Physics::Impl {
                 }
                 body.shown = transform;
                 body.failed = false;
+            } catch (const std::bad_alloc&) {
+                release(body);
+                throw; // owner latches unavailable physics; never silently omit a collider
             } catch (const std::exception& error) {
                 release(body);
                 std::fprintf(stderr, "Jolt entity %u: %s\n", entity.index, error.what());
@@ -799,7 +879,14 @@ struct Physics::Impl {
                 ++it;
             }
         }
-        decltype(pairs) now;
+        for (auto& entry : pairs) {
+            entry.second.seen = false;
+        }
+        auto record = [&](std::pair<std::uint64_t, std::uint64_t> key, Pair pair) {
+            auto& state = pairs[key]; // allocate only when a new pair first appears
+            state.current = pair;
+            state.seen = true;
+        };
         for (const auto& contact : contacts.live) {
             auto pair = contact.second;
             auto a = keyOf(pair.a), b = keyOf(pair.b);
@@ -807,7 +894,7 @@ struct Physics::Impl {
                 std::swap(a, b);
                 std::swap(pair.a, pair.b);
             }
-            now[{a, b}] = pair;
+            record({a, b}, pair);
         }
         // Explicit trigger shape queries also cover stationary/static pairs,
         // which rigid-body solvers normally omit from their active-contact pass.
@@ -836,7 +923,23 @@ struct Physics::Impl {
                      system.GetBodyInterface().GetObjectLayer(sensor.id));
             const auto& api = system.GetBodyInterface();
             const auto geometry = api.GetShape(sensor.id);
-            JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
+            struct RecordOverlaps : JPH::CollideShapeCollector {
+                const JPH::BodyInterface& api;
+                Entity sensor;
+                decltype(record)& callback;
+                RecordOverlaps(const JPH::BodyInterface& bodies, Entity owner, decltype(record)& fn)
+                    : api(bodies), sensor(owner), callback(fn) {}
+                void AddHit(const JPH::CollideShapeResult& hit) override {
+                    const auto entity = Contacts::entity(api.GetUserData(hit.mBodyID2));
+                    auto a = keyOf(sensor), b = keyOf(entity);
+                    Pair pair{sensor, entity, true};
+                    if (a > b) {
+                        std::swap(a, b);
+                        std::swap(pair.a, pair.b);
+                    }
+                    callback({a, b}, pair);
+                }
+            } collector(api, sensor.entity, record);
             JPH::CollideShapeSettings settings;
             system.GetNarrowPhaseQuery().CollideShape(geometry,
                                                       JPH::Vec3::sReplicate(1),
@@ -847,49 +950,91 @@ struct Physics::Impl {
                                                       {},
                                                       {},
                                                       filter);
-            for (const auto& hit : collector.mHits) {
-                const auto entity = Contacts::entity(api.GetUserData(hit.mBodyID2));
-                auto a = keyOf(sensor.entity), b = keyOf(entity);
-                Pair pair{sensor.entity, entity, true};
-                if (a > b) {
-                    std::swap(a, b);
-                    std::swap(pair.a, pair.b);
-                }
-                now[{a, b}] = pair;
-            }
         }
         auto emit = [&](const Pair& pair, int phase) {
             auto& target = pair.sensor ? triggers : collisions;
             target.push_back({pair.a, pair.b, phase});
+#ifdef LEGACY_PHYSICS_FAULT_INJECTION
+            // Test rejection of a partially filled publication batch, not just
+            // failure before any output was produced.
+            allocationCheckpoint(Physics::AllocationSite::EventPublication);
+#endif
             target.push_back({pair.b, pair.a, phase});
         };
-        for (const auto& old : pairs) {
-            if (!now.count(old.first) || now.at(old.first).sensor != old.second.sensor) {
-                emit(old.second, 2);
+        // Preserve exit-before-enter ordering without rebuilding a node map on
+        // every physics step. Stable contacts reuse their existing pair nodes.
+        for (const auto& entry : pairs) {
+            const auto& state = entry.second;
+            if (state.active && (!state.seen || state.previous.sensor != state.current.sensor)) {
+                emit(state.previous, 2);
             }
         }
-        for (const auto& pair : now) {
-            emit(pair.second,
-                 pairs.count(pair.first) && pairs.at(pair.first).sensor == pair.second.sensor ? 1
-                                                                                              : 0);
+        for (auto it = pairs.begin(); it != pairs.end();) {
+            auto& state = it->second;
+            if (!state.seen) {
+                it = pairs.erase(it);
+                continue;
+            }
+            emit(state.current,
+                 state.active && state.previous.sensor == state.current.sensor ? 1 : 0);
+            state.previous = state.current;
+            state.active = true;
+            ++it;
         }
-        pairs = std::move(now);
     }
 };
 
 Physics::Physics() : impl_(std::make_unique<Impl>()) {}
 Physics::~Physics() = default;
+const char* Physics::faultMessage() const noexcept {
+    switch (fault_) {
+    case Fault::ContactMemory:
+        return "Physics contact allocation failed; reset physics to resume";
+    case Fault::EventMemory:
+        return "Physics event allocation failed; reset physics to resume";
+    case Fault::NativeCapacity:
+        return "Jolt simulation capacity exceeded; reset physics to resume";
+    case Fault::NativeAdmission:
+        return "Jolt native pool admission failed before update; reset physics to retry";
+    case Fault::ScratchMemory:
+        return "Physics scratch admission failed before native update; reset physics to retry";
+    default:
+        return "";
+    }
+}
+#ifdef LEGACY_PHYSICS_FAULT_INJECTION
+void Physics::failNextAllocation(AllocationSite site) noexcept {
+    allocationFaults.fetch_or(1u << static_cast<unsigned>(site), std::memory_order_relaxed);
+}
+#endif
 void Physics::reset() {
-    const auto root = impl_->assets.root;
-    impl_ = std::make_unique<Impl>();
+    // Native Update has returned/joined before this owner-thread API is called.
+    // Reuse initialized native pools/jobs: constructing a second Impl during
+    // pressure required old+new baseline memory and could fail unnecessarily.
+    for (auto& entry : impl_->bodies) {
+        impl_->release(entry.second);
+    }
+    impl_->bodies.clear();
+    impl_->contacts.live.clear();
+    impl_->contacts.removed.clear();
+    impl_->contacts.allocationFailed.store(false, std::memory_order_release);
+    impl_->pairs.clear();
+    decltype(impl_->waterScratch){}.swap(impl_->waterScratch);
+    impl_->accumulated = 0;
+    impl_->waterTime = 0;
+    impl_->needsWake_ = false;
     Environment::waterTime = 0;
-    impl_->assets.root = root;
     triggerEvents.clear();
     collisionEvents.clear();
+    if (fault_ == Fault::ScratchMemory) {
+        impl_->allocator.reset(); // permit a larger retry without overlapping arenas
+    }
+    fault_ = Fault::None;
 }
 void Physics::setAssetRoot(const std::filesystem::path& root) {
     if (impl_->assets.root != root) {
         impl_->assets.root = root;
+        impl_->assets.runtimeFiles = RuntimeFiles::find(root);
         for (auto& entry : impl_->bodies) {
             if (entry.second.box.shape == ColliderShape::Mesh) {
                 impl_->release(entry.second);
@@ -898,18 +1043,64 @@ void Physics::setAssetRoot(const std::filesystem::path& root) {
     }
 }
 void Physics::update(World& world, float seconds, const std::function<void(float)>& beforeStep) {
-    auto& impl = *impl_;
-    auto& api = impl.system.GetBodyInterface();
     collisionEvents.clear();
     triggerEvents.clear();
-    impl.sync(world);
+    if (fault_ != Fault::None) {
+        return;
+    }
+    auto& impl = *impl_;
+    auto& api = impl.system.GetBodyInterface();
+    try {
+        impl.sync(world);
+    } catch (const std::bad_alloc&) {
+        fault_ = Fault::NativeAdmission;
+        return;
+    }
     if (std::isfinite(seconds) && seconds > 0) {
         impl.accumulated += std::min(seconds, kLongestFrameSeconds);
     }
     while (impl.accumulated >= kStepSeconds) {
+        auto admitScratch = [&]() {
+            const auto required = impl.system.LegacyGetUpdateScratchSize();
+            if (!required) {
+                fault_ = Fault::NativeAdmission; // unsupported native configuration
+                return false;
+            }
+            if (impl.allocator && impl.allocator->GetSize() >= required) {
+                return true;
+            }
+            try {
+                auto next = std::make_unique<JPH::TempAllocatorImpl>(required);
+                impl.allocator.swap(next);
+            } catch (const std::bad_alloc&) {
+                fault_ = Fault::ScratchMemory;
+                return false;
+            }
+            return true;
+        };
+        if (!admitScratch()) {
+            return;
+        }
         if (beforeStep) {
             beforeStep(kStepSeconds);
-            impl.sync(world);
+            try {
+                impl.sync(world);
+            } catch (const std::bad_alloc&) {
+                fault_ = Fault::NativeAdmission;
+                return;
+            }
+        }
+        if (!admitScratch()) {
+            return;
+        }
+        try {
+            impl.jobs.LegacyReserveJobs();
+            impl.system.LegacyReserveUpdate();
+        } catch (const std::bad_alloc&) {
+            // The fork admits lazy job/node pages and reusable tree buffers
+            // before native Update can lock bodies or launch worker jobs.
+            fault_ = Fault::NativeAdmission;
+            return;
         }
         const bool hasFloaters =
             std::any_of(impl.bodies.begin(), impl.bodies.end(), [](const auto& entry) {
@@ -917,7 +1108,11 @@ void Physics::update(World& world, float seconds, const std::function<void(float
                 return b.motion == JPH::EMotionType::Dynamic && b.rigid.floatOnRivers &&
                        b.rigid.useGravity;
             });
-        const auto water = hasFloaters ? impl.waterPatches(world) : std::vector<Impl::WaterPatch>{};
+        impl.waterScratch.clear();
+        if (hasFloaters) {
+            impl.waterPatches(world);
+        }
+        const auto& water = impl.waterScratch;
         impl.waterTime += kStepSeconds;
         Environment::waterTime = impl.waterTime;
         for (auto& entry : impl.bodies) {
@@ -995,8 +1190,7 @@ void Physics::update(World& world, float seconds, const std::function<void(float
                 bool hold = false, rear = false;
                 int wheel = 0;
             };
-            std::vector<TireContact> tires;
-            tires.reserve(4);
+            FixedDrawBuffer<TireContact, 4> tires;
             auto inverseMassAt = [&](JPH::BodyID id, float inverseMass, Vec3 point, Vec3 axis) {
                 const auto arm = jvec(point) - JPH::Vec3(api.GetCenterOfMassPosition(id));
                 const auto torque = arm.Cross(jvec(axis));
@@ -1134,9 +1328,34 @@ void Physics::update(World& world, float seconds, const std::function<void(float
                 }
             }
         });
-        const auto error = impl.system.Update(kStepSeconds, 1, &impl.allocator, &impl.jobs);
-        if (error != JPH::EPhysicsUpdateError::None) {
-            std::fprintf(stderr, "Jolt update capacity error: %u\n", unsigned(error));
+        // Do NOT add a catch-and-continue around native Update: Jolt 5.3
+        // manually locks its world across allocations and cannot safely unwind
+        // arbitrary exception. The fork pre-admits pools/tree buffers and our
+        // bounded arena cannot fall back to malloc. Collector/contact failures
+        // are contained inside their dependency-preserving native boundaries.
+        const auto error = impl.system.Update(kStepSeconds, 1, impl.allocator.get(), &impl.jobs);
+        if (impl.contacts.allocationFailed.load(std::memory_order_acquire)) {
+            fault_ = Fault::ContactMemory;
+        } else if ((error & JPH::EPhysicsUpdateError::LegacyOutOfMemory) !=
+                   JPH::EPhysicsUpdateError::None) {
+            fault_ = Fault::NativeAdmission;
+        } else if (error != JPH::EPhysicsUpdateError::None) {
+            fault_ = Fault::NativeCapacity;
+        } else {
+            try {
+                impl.events(triggerEvents, collisionEvents);
+            } catch (const std::bad_alloc&) {
+                fault_ = Fault::EventMemory;
+            }
+        }
+        if (fault_ != Fault::None) {
+            // Jolt has joined all jobs; do not publish a partial event stream or
+            // copy this step's native poses/velocities into the ECS. Do not try
+            // to continue a contact history that lost allocation-dependent data.
+            triggerEvents.clear();
+            collisionEvents.clear();
+            std::fprintf(stderr, "%s\n", faultMessage());
+            return;
         }
         for (auto& entry : impl.bodies) {
             auto& body = entry.second;
@@ -1161,7 +1380,6 @@ void Physics::update(World& world, float seconds, const std::function<void(float
                 output.angularVelocity = body.rigid.angularVelocity;
             }
         }
-        impl.events(triggerEvents, collisionEvents);
         impl.accumulated -= kStepSeconds;
     }
     const float blend = impl.accumulated / kStepSeconds;
@@ -1184,6 +1402,9 @@ std::vector<RayHit> Physics::raycastAll(const Ray& ray,
                                         float distance,
                                         const std::function<bool(Entity)>& filter) const {
     std::vector<RayHit> hits;
+    if (fault_ != Fault::None) {
+        return hits;
+    }
     const auto direction = normalize(ray.direction);
     if (!isUsable(ray.origin) || !isUsable(direction) || direction == Vec3{} ||
         !std::isfinite(distance) || distance <= 0) {
@@ -1226,16 +1447,65 @@ bool Physics::raycast(const Ray& ray,
                       float distance,
                       RayHit& hit,
                       const std::function<bool(Entity)>& filter) const {
-    const auto hits = raycastAll(ray, distance, filter);
-    if (hits.empty()) {
+    if (fault_ != Fault::None) {
         return false;
     }
-    hit = hits.front();
-    return true;
+    const auto direction = normalize(ray.direction);
+    if (!isUsable(ray.origin) || !isUsable(direction) || direction == Vec3{} ||
+        !std::isfinite(distance) || distance <= 0) {
+        return false;
+    }
+    distance = std::min(distance, kLargestNumber);
+    // Grounding, controllers and each vehicle tire only need one accepted hit.
+    // Narrow directly while traversing instead of allocating/sorting all hits
+    // and a deduplication set on every such query.
+    struct ClosestFiltered : JPH::CastRayCollector {
+        const JPH::PhysicsSystem& system;
+        const std::function<bool(Entity)>& filter;
+        Vec3 origin, direction;
+        float distance;
+        RayHit result{};
+        bool found = false;
+        ClosestFiltered(const JPH::PhysicsSystem& s,
+                        const std::function<bool(Entity)>& f,
+                        Vec3 o,
+                        Vec3 d,
+                        float length)
+            : system(s), filter(f), origin(o), direction(d), distance(length) {}
+        void AddHit(const JPH::RayCastResult& candidate) override {
+            JPH::BodyLockRead lock(system.GetBodyLockInterface(), candidate.mBodyID);
+            if (!lock.Succeeded()) {
+                return;
+            }
+            const auto entity = Impl::Contacts::entity(lock.GetBody().GetUserData());
+            if (filter && !filter(entity)) {
+                return;
+            }
+            const auto point = origin + direction * (distance * candidate.mFraction);
+            result = {
+                entity,
+                point,
+                vec(lock.GetBody().GetWorldSpaceSurfaceNormal(candidate.mSubShapeID2, jvec(point))),
+                distance * candidate.mFraction};
+            found = true;
+            UpdateEarlyOutFraction(candidate.mFraction);
+        }
+    } collector(impl_->system, filter, ray.origin, direction, distance);
+    JPH::RayCastSettings settings;
+    settings.mTreatConvexAsSolid = false;
+    impl_->system.GetNarrowPhaseQuery().CastRay(
+        JPH::RRayCast(jvec(ray.origin), jvec(direction * distance)), settings, collector);
+    if (collector.found) {
+        hit = collector.result;
+    }
+    return collector.found;
 }
 std::vector<RayHit>
 Physics::overlapSphere(Vec3 origin, float radius, const std::function<bool(Entity)>& filter) const {
     std::vector<RayHit> hits;
+    if (fault_ != Fault::None) {
+        return hits;
+    }
     if (!isUsable(origin) || !std::isfinite(radius) || radius <= 0 || radius > kLargestNumber) {
         return hits;
     }
@@ -1271,6 +1541,9 @@ Physics::overlapSphere(Vec3 origin, float radius, const std::function<bool(Entit
     return hits;
 }
 bool Physics::checkBox(Vec3 center, Vec3 size) const {
+    if (fault_ != Fault::None) {
+        return true; // unavailable space queries fail closed
+    }
     if (!isUsable(center) || !isUsable(size)) {
         return false;
     }
@@ -1294,6 +1567,9 @@ bool Physics::sphereCast(const Ray& ray,
                          float radius,
                          RayHit& hit,
                          const std::function<bool(Entity)>& filter) const {
+    if (fault_ != Fault::None) {
+        return false;
+    }
     if (!isUsable(ray.origin) || !isUsable(ray.direction) || !std::isfinite(radius) ||
         radius <= 0 || !std::isfinite(distance) || distance <= 0) {
         return false;

@@ -156,12 +156,14 @@ inline LevelSystem::Transition preloadBeforePlay(const AssetManager& assets,
                                                  GLuint editorSnapshot = 0,
                                                  bool showLoading = true) {
     SDL_Log("Play preload: preparing scene assets");
-    auto job = WorkerPool::shared().submit([assets, meshes, scene = std::move(scene)]() mutable {
-        return LevelSystem::prepare(assets, meshes, "", std::move(scene));
-    });
-    if (!job) {
-        throw std::runtime_error("Preload worker queue is full");
-    }
+    // Keep the scene input stable across transient worker/staging retries.
+    auto source = std::make_shared<const std::string>(std::move(scene));
+    auto submit = [assets, meshes, source] {
+        return WorkerPool::shared().submit(
+            [assets, meshes, source] { return LevelSystem::prepare(assets, meshes, "", *source); });
+    };
+    auto job = submit();
+    auto retryAt = std::chrono::steady_clock::time_point{};
     std::optional<LevelSystem::Transition> prepared;
     SDL_Log("Play preload: initializing loading overlay");
     // Project opens retain the launcher/previous editor until atomic publication.
@@ -172,6 +174,8 @@ inline LevelSystem::Transition preloadBeforePlay(const AssetManager& assets,
     }
     const auto started = SDL_GetTicks();
     for (;;) {
+        // This isolated loading loop owns its own presentation/work step.
+        renderer.beginFrame();
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
@@ -179,10 +183,27 @@ inline LevelSystem::Transition preloadBeforePlay(const AssetManager& assets,
                 throw std::runtime_error("Loading cancelled by window close");
             }
         }
-        if (!prepared && job->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            prepared = job->get();
-            SDL_Log("Play preload: scene prepared (%zu dependencies); uploading GPU assets",
-                    prepared->assets.size());
+        const auto now = std::chrono::steady_clock::now();
+        if (!prepared && !job && now >= retryAt) {
+            job = submit();
+            if (!job) {
+                retryAt = now + std::chrono::milliseconds(25);
+            }
+        }
+        if (!prepared && job &&
+            job->wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            try {
+                prepared = job->get();
+                job.reset();
+                SDL_Log("Play preload: scene prepared (%zu dependencies); uploading GPU assets",
+                        prepared->assets.size());
+            } catch (const ResourceBudget::Deferred&) {
+                job.reset();
+                retryAt = now + std::chrono::milliseconds(25);
+            }
+        }
+        if (prepared) {
+            renderer.prepareParticles(prepared->level->world);
         }
         if (prepared && renderer.preloadAssets(prepared->assets)) {
             SDL_Log("Play preload: assets ready; closing loading overlay");
