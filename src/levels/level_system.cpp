@@ -89,6 +89,16 @@ void LevelSystem::setRoot(const std::filesystem::path& root) {
         if (!current.empty() && std::find(names.begin(), names.end(), current) == names.end()) {
             throw std::runtime_error("Unknown current level");
         }
+        // Missing scene files are stale registry entries, not a broken project.
+        names.erase(std::remove_if(names.begin(),
+                                   names.end(),
+                                   [&](const std::string& name) {
+                                       return ProjectIO::missingAsset(assets_, path(name));
+                                   }),
+                    names.end());
+        if (std::find(names.begin(), names.end(), current) == names.end()) {
+            current.clear();
+        }
         names_ = std::move(names);
         current_ = std::move(current);
     } catch (const std::exception& e) {
@@ -310,7 +320,8 @@ LevelSystem::Transition LevelSystem::prepare(AssetManager assets,
     Transition result;
     result.name = std::move(name);
     result.level = std::make_unique<ProjectIO::Loaded>();
-    ProjectIO::decode(bytes, *result.level, meshes);
+    ProjectIO::decodeForLoad(bytes, *result.level, meshes);
+    ProjectIO::pruneMissingAssets(result.level->world, assets);
     Prefabs::validateLinks(assets, result.level->world, meshes);
     result.level->world.each<Terrain>([&](Entity, Terrain& t) {
         if (!t.asset.empty()) {

@@ -545,11 +545,19 @@ void main(){
             root_ = assets.root;
         }
         bool any = false;
+        bool needsLayeredRendering = false;
         world.eachReadOnly<Terrain>([&](Entity e, const Terrain& t) {
             if (t.data) {
                 textures_.retainTexture(t.data->lightmapLease, t.data->lightmap, true);
                 static const std::string none;
                 for (const auto& layer : t.data->layers) {
+                    // The current CDLOD shader only shades height colors. Route
+                    // authored layers through the textured/splat renderer instead.
+                    if (isActive(world, e)) {
+                        needsLayeredRendering |= !layer.texture.empty() ||
+                                                 !layer.normalMap.empty() ||
+                                                 !layer.material.empty();
+                    }
                     if (layer.material.empty()) {
                         layer.materialLease.reset();
                     } else {
@@ -569,7 +577,7 @@ void main(){
             }
             any |= bool(t.data) && isActive(world, e);
         });
-        if (cdlodEnabled) {
+        if (cdlodEnabled && !needsLayeredRendering) {
             drawCdlod(world, assets, vp, eye, lights);
             return;
         }

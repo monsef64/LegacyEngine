@@ -449,6 +449,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     return false;
                 }
             }
+            ProjectIO::pruneMissingAssets(loadedWorld, assets);
             renderingSettings.load(assets);
             TextureQuality::lifecycle(false);
             renderer.setAssetRoot(assets.root);
