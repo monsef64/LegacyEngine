@@ -92,10 +92,21 @@ def build(output, revision='main'):
                     link = 'https://github.com/monsef64/LegacyEngine/blob/' + quote(revision, safe='') + '/' + url.path[3:]
                     if url.fragment:
                         link += '#' + url.fragment
-                elif url.path.endswith('.md'):
+                elif url.path in seen:
                     link = url.path[:-3] + '.html'
                     if url.fragment:
                         link += '#' + url.fragment
+                elif url.path and url.path not in {'style.css', 'screenshot.png', 'LICENSE'}:
+                    # Only navigation pages and explicitly copied assets exist in
+                    # the offline bundle. Link other existing documentation
+                    # sources (manual pages, examples, etc.) to the repository.
+                    source = (SOURCE / unquote(url.path)).resolve()
+                    if source.is_relative_to(SOURCE) and source.is_file():
+                        link = ('https://github.com/monsef64/LegacyEngine/blob/'
+                                + quote(revision, safe='') + '/docs/'
+                                + quote(source.relative_to(SOURCE).as_posix(), safe='/'))
+                        if url.fragment:
+                            link += '#' + url.fragment
             return match.group(1) + esc(link, quote=True) + match.group(3)
 
         content = re.sub(r'(\b(?:href|src)=")([^"]*)(")', rewrite, content)
