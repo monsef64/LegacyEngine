@@ -1,5 +1,7 @@
 #pragma once
 #include "core/math.hpp"
+#include "memory/resource_lease.hpp"
+#include "particles/particle_storage.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -22,12 +24,19 @@ struct ParticleSettings {
     float frameRate = 0;
     std::string texture; // empty uses bundled sprite; otherwise project-relative image
 };
-struct Particle {
-    Vec3 position, velocity;
-    float age = 0, lifetime = 1, size = 1, rotation = 0;
-};
 struct ParticleSystem : ParticleSettings {
-    std::vector<Particle> particles;
+    ParticleStorage particles;
+    mutable LowMemory::ResourceLease textureLease;
+    std::size_t runtimeStorageBytes() const noexcept {
+        return particles.storageBytes();
+    }
+    void prepareStorage() {
+        particles.prepare(std::size_t(std::clamp(maxParticles, 1, 10000)));
+    }
+    void applySettings(const ParticleSettings& settings) {
+        particles.prepare(std::size_t(std::clamp(settings.maxParticles, 1, 10000)));
+        static_cast<ParticleSettings&>(*this) = settings;
+    }
     bool started = false, playing = false, paused = false, emitting = false, preview = false,
          burstFired = false;
     float time = 0, accumulator = 0;
@@ -168,7 +177,7 @@ inline void applyParticlePreset(ParticleSystem& system, int preset) {
         s.drag = 2;
         s.angularVelocity = 100;
     }
-    static_cast<ParticleSettings&>(system) = s;
+    system.applySettings(s);
     system.clear();
     system.started = false;
     system.playing = false;

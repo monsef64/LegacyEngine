@@ -18,23 +18,31 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                                                 std::set<std::string>* packedMembers = nullptr) {
     std::map<std::string, std::filesystem::path> inventory;
     std::set<std::string> linkedDirectories;
-    for (auto it = std::filesystem::recursive_directory_iterator(assets.root);
-         it != std::filesystem::recursive_directory_iterator();
-         ++it) {
-        if (it->is_directory() &&
-            (it->path().filename() == ".cache" || it->path().filename() == ".git")) {
-            it.disable_recursion_pending();
-            continue;
+    if (auto runtime = assets.runtimeBacking()) {
+        // Inventory is manifest-backed; listing must not force extraction of
+        // unrelated levels or assets before dependency traversal begins.
+        for (const auto& name : runtime->inventory()) {
+            inventory.emplace(name, assets.root / name);
         }
-        if (it->is_symlink() && it->is_directory()) {
-            linkedDirectories.insert(it->path().lexically_relative(assets.root).generic_string() +
-                                     "/");
-        }
-        if (it->is_regular_file() || it->is_symlink()) {
-            auto key = it->path().lexically_relative(assets.root).generic_string();
-            inventory.emplace(key, it->path());
-            if (inventory.size() > 100000) {
-                throw std::runtime_error("Asset inventory exceeds 100000 files");
+    } else {
+        for (auto it = std::filesystem::recursive_directory_iterator(assets.root);
+             it != std::filesystem::recursive_directory_iterator();
+             ++it) {
+            if (it->is_directory() &&
+                (it->path().filename() == ".cache" || it->path().filename() == ".git")) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if (it->is_symlink() && it->is_directory()) {
+                linkedDirectories.insert(
+                    it->path().lexically_relative(assets.root).generic_string() + "/");
+            }
+            if (it->is_regular_file() || it->is_symlink()) {
+                auto key = it->path().lexically_relative(assets.root).generic_string();
+                inventory.emplace(key, it->path());
+                if (inventory.size() > 100000) {
+                    throw std::runtime_error("Asset inventory exceeds 100000 files");
+                }
             }
         }
     }

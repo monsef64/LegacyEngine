@@ -18,7 +18,7 @@ geometry(World& world, Entity e, const AssetManager& assets, bool refine = true)
     const auto& w = world.get<Water>(e);
     const auto* renderer = world.tryGet<MeshRenderer>(e);
     const auto path = !w.mesh.empty() ? w.mesh : renderer ? renderer->model : std::string{};
-    const unsigned primitive = renderer ? renderer->mesh.id : 1;
+    const unsigned primitive = renderer ? renderer->mesh.index() : 1;
     const auto key =
         (path.empty() ? "@" + std::to_string(primitive) : path) + (refine ? "#render" : "#surface");
     auto it = cache.find(key);

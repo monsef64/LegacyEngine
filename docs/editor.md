@@ -1090,3 +1090,202 @@ preload iterations. Existing project-open operations that suppress the overlay
 continue to retain the launcher/editor rather than flashing a loading frame.
 Asset preparation and GPU upload scheduling are unchanged, so a long synchronous
 upload can still pause the animation. Desktop visual verification remains pending.
+
+### Low-memory core
+
+The Profiler includes **Low-memory core (adopted allocations only)** for the new
+fixed-capacity arena/pool/cache APIs, configured by optional
+`config/memory-budget.ini`. Its accounting is separate from legacy caches and
+process RSS. See [ownership, complete source files and RAM measurement checklist](manual/low-memory.md).
+Live Entity handles are now 32-bit and material texture GPU ownership uses the new
+cache. Particle simulation uses fixed-capacity tracked SoA buffers; ECS component
+values now use reusable tracked pages with 16-bit sparse indices. Most resource
+loaders and automatic bounded gameplay reservation still need migration;
+a 100–200 MiB whole-process footprint has not been established. A World supports
+65,535 entity slots (including retired slots); saved JSON/project formats remain
+unchanged, but all engine modules must be rebuilt for the compact Entity ABI.
+
+Particle buffers are prepared on component attachment and explicit settings edits,
+not grown by simulation. The Particles budget includes reserved capacity and Undo/
+Play snapshot copies, so reduce emitter maxParticles or adjust the optional config
+if an allocation is rejected. Direct C++ settings edits require prepareStorage();
+normal Inspector/Lua settings paths do this automatically. Particle rendering is
+warmed during preload and uses fixed-capacity tracked CPU staging after init.
+
+ECS pages and entity metadata appear under the Entities budget (default 24 MiB,
+including staged/Undo Worlds). Engine C++ APIs reserveEntities/reserveComponents
+and sealStorage support bounded mutation; normal editor/player Worlds remain
+unsealed so existing dynamic spawning is not silently disabled. The aggregate
+tracked ceiling remains 96 MiB even when subsystem ceilings sum above that value.
+
+The main renderer now owns mesh VBO/EBO/VAO objects and lit/unlit linked programs
+through a fixed-capacity reference-counted GL cache. Mesh metadata allocations
+appear under Meshes; shared ownership metadata appears under Core. These are not
+whole-process RAM or exact driver VRAM counters. Public mesh handles now include
+generation checks and reuse retired slots safely; they are still borrowed, not
+per-consumer strong asset references. Material cache nodes are tracked with LRU
+replacement; nested strings and other shader/effect objects still need migration. Real GPU rendering validation remains pending.
+
+Main-renderer async mesh/texture upload allowances now reset once per application
+frame, shared across Scene/Game view draws. New runtime assets can remain pending
+while loading; mesh GL deletions drain in bounded batches. This does not yet bound
+all terrain/effect uploads or CPU/driver work. Mutation-safe ECS iteration reuses
+Frame-tagged per-thread scratch after warming; C++ callers can explicitly reserve
+and seal it. Level publication reserves decoded pool headroom, but leaves dynamic
+types unsealed for compatibility.
+
+New exports use authenticated LZ4 chunks, defaulting new export settings to 1 MiB.
+Existing export chunk choices and old raw/Zstandard packages remain supported.
+The player maps encrypted input and releases exhausted decode chunks before the
+next; assets still materialize to private runtime files. Full process-memory and
+real-GPU validation remain pending.
+
+Shared cache-pressure reclamation is now capped at eight logical callbacks per
+application/loading frame across model, material-texture, audio and animation
+caches, including own-cache recovery. The low-memory profiler shows used/remaining
+callbacks. Models/textures/asynchronous animation clips retain decoded queue
+results when deferred; audio voices retry instead of stopping on backpressure. This cap
+is not a byte/time limit and does not cover every explicit unload/effect cache.
+
+Resolved mesh components now carry runtime-only GL ownership leases. Copying a
+bound component into duplication/Undo retains its mesh objects; ordinary pressure
+eviction skips those leased mesh entries. Late snapshot destruction after renderer
+shutdown is safe through an invalidated lifetime domain. Raw MeshHandle is still
+a borrow: custom C++ callers can use retainMesh/assignMesh for immediate binding,
+while direct component assignments bind on the next renderer draw. Materials,
+CPU model records, other shader/effect objects and level-root lifetimes are not
+fully covered. See docs/manual/low-memory.md for the staged ownership limitations.
+
+Resolved mesh components additionally retain immutable CPU material/model records,
+main lit/unlit programs, and resident diffuse/normal/lightmap texture variants.
+Undo copies retain these ownership fields; normal cache pressure skips retained
+resources. Material hot reload publishes a new version instead of mutating old
+snapshot data. Explicit GPU cache teardown invalidates lifetime domains so late
+snapshot cleanup stays safe. Raw edits before resolution, auxiliary effect caches,
+and immediate whole-engine last-consumer unloading remain outside this pass.
+
+Auxiliary texture consumers now retain runtime owners too: particles, decals,
+light shafts, terrain layers/lightmaps/materials, foliage and spotlight cookies.
+Foliage prototypes retain shared geometry bundles and skybox components retain
+cache-owned textures/programs/VAOs. Runtime lease copy/release is synchronized for
+independent worker captures and late cleanup; actual GL work stays on the render
+thread. Concurrent access to the same mutable component/World is still unsupported.
+Borrowed raw handles require explicit owner retention; cached warm resources still
+use pressure eviction rather than unconditional last-component-release unloading.
+
+The chosen [asset ownership policy](asset-ownership.md) uses bounded warm caching.
+Public asset edits reconcile on the next renderer synchronization, including
+inactive/culled selections; custom C++ code can use assignMesh/assignModel/
+assignMaterial for explicit assignment boundaries. Immediate unloading on every
+last-component release is intentionally not the selected cache policy.
+
+The low-memory panel now includes shared streaming operation/byte/time counters,
+allowances, deferrals and atomic-oversized work. See
+[streaming admission](streaming-budget.md) for its cooperative (not hard realtime)
+limits. First-use assets can remain pending instead of blocking the editor while
+a worker decodes; runtime fallbacks remain until publication is admitted.
+
+World component pages now use [level-root arenas](level-roots.md). Play saves an
+independent checkpoint root and Stop transfers it back without making a third
+ECS copy. The low-memory panel exposes the live root's usage and loaded sample.
+Nested payloads retain their existing owners; these numbers are not whole-scene
+RAM. A failed full World restore now leaves the target intact.
+
+Additional level-memory accounting now includes terrain's shared payload arrays,
+script-field map nodes and VM allocator blocks (Scripts tag). ECS entity/index
+metadata is root-backed too. Terrain snapshots preserve shared data through level
+unload; their memory is released only after the last owner goes away. General
+component strings and third-party physics allocations are not yet fully tracked.
+
+Physics diagnostics now include custom-allocator-enabled Jolt heap/scratch/fallback
+blocks and tracked native body/contact nodes. The default Physics tag ceiling is
+32 MiB within the aggregate tracked limit. This is not proof of graceful recovery
+from physics budget exhaustion; see [level memory coverage](level-roots.md).
+
+Normal device mixing now reuses bounded envelope slots and retained sample/mix
+scratch. Explicit render-by-value and oversized offline render calls remain
+allocation-capable. Cache accounting includes retained mixer backing. Full Linux
+configuration is still blocked by the dependency SDK download; Windows/GPU runs
+are not established by the manual null-device checks.
+
+The low-memory budget table now includes shared image Staging reservations
+(default 64 MiB, subject to the aggregate limit). Texture/skybox jobs can defer
+under pressure or report a terminal size error when a single image job cannot
+fit. Known image buffers are covered; internal decoder workspace and non-image
+staging remain outside this ceiling. See [streaming admission](streaming-budget.md).
+
+Asynchronous runtime audio clip output now shares the Staging budget with image
+jobs and retains its reservation until resident-cache publication. Explicit and
+level-preload vector decode paths are not yet migrated; internal decoder workspace
+is not included. Long audio keeps the existing streamed-window path.
+
+Level audio preparation now carries PCM staging reservations through transition
+publication. Temporary preparation pressure retries with a 25 ms backoff and the
+original loading deadline; it does not immediately discard the active scene.
+An own-job PCM set that cannot fit reports a size error. Full transition runtime
+and mixed PCM/image working-set progress still need validation.
+
+Animation resident-memory reporting now avoids its former per-report temporary
+set allocation. Runtime clip publication participates in shared streaming
+admission; explicit preloaded clip-bank handoff remains bulk. Pose, command and
+decoder staging allocations are separate unfinished work.
+
+Compressed JSON/CBOR input and expanded byte buffers now share the Staging budget.
+Oversized input is rejected before buffer allocation; model/animation worker
+pressure can retry rather than repeatedly reading an invalid future. Parsed DOMs
+and internal parser/codec workspace are not included. Built-in seekable asset
+streams are supported; non-seekable compressed streams are explicitly rejected.
+
+The Meshes budget now includes persistent model/skeleton and animation track/key
+arrays, including copied animation-editor key data and shared skeleton allocation
+blocks. Immutable skeleton owners can survive level unload; weak caches retain
+counted shared blocks until released. Strings and evaluated poses are not covered
+by this array migration. The default Meshes ceiling remains 16 MiB.
+
+Meshes accounting now also includes CPU mesh vertices, indexing/hash scratch and
+prepared skin upload streams. Large source/index/skin overlaps may require raising
+the configured Meshes ceiling (default 16 MiB); there is no untracked fallback.
+This accounts CPU backing, not GPU driver storage, and does not establish complete
+native pressure recovery or no-allocation rendering.
+
+Skeleton evaluation has reusable caller-owned TRS/mask/output workspace APIs.
+GPU skinning reuses its evaluation and palette scratch, with retained capacities
+reported and cleared on teardown. Per-draw pose-map/results and several other
+rendering temporaries still allocate; no-allocation rendering is not established.
+
+JSON DOM object/array/value and binary backing now uses a configurable Documents
+budget (32 MiB default), subject to the shared total. Live documents/copies can now
+reject on that ceiling. std::string character buffers remain outside it. Compressed
+asset zlib/Zstandard contexts use tracked Staging callbacks; workspace failure is
+not guaranteed to be retried automatically. SIMD parser and source-importer
+workspace are still not fully covered.
+
+Native script console text and container backing, scene-query/entry arrays,
+task-list nodes and event queue/registry arrays now share the Scripts budget with
+Lua blocks. Event name/value and task callback strings still need coverage.
+Transcript allocation failure drops the line; event queue admission failure
+returns false. Full live native-binding pressure behavior remains unverified.
+
+Retained queued-event string arguments/names, listener names and task callback
+names now use tracked Scripts character backing. Public producer temporaries
+remain separate. The SIMD JSON parser now reserves a conservative workspace
+envelope under Staging, with explicit capacity/depth. At the default ceiling,
+roughly 4 MiB JSON input can exceed workspace admission even though the file-format
+limit is larger; call-site retry and importer/string coverage remain incomplete.
+
+Asset CBOR/compression output and terrain/collider/LOD-authoring CPU arrays now use
+tracked backing. These share Documents/Meshes limits with retained data, so authoring
+operations may reject large overlap sooner. Serializer/native importer workspace
+and operation-level pressure recovery are still incomplete.
+
+Ordinary JSON file reads now measure and bound input before allocating a tracked
+Staging byte buffer. Input and SIMD workspace overlap is checked together; a known
+impossible working set rejects before read allocation. Changed/truncated reads
+reject. This helper requires seekable input and does not account retained JSON
+character buffers or all native I/O overhead.
+
+Engine-owned source-import lookup/generated-document tables and image/weight
+buffers now use Documents backing. Texture reads enforce packed-image limits
+before allocation, including embedded stream output. A real OBJ/material/texture
+manual passed tracked cleanup and Documents exhaustion; Assimp's own internal
+allocations and metadata character buffers are still not covered.

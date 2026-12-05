@@ -7,7 +7,7 @@ namespace GameExport {
 struct Settings {
     std::string name, company, version, description, copyright, icon, output, player;
     std::string startLevel;
-    unsigned chunkMiB = 16;
+    unsigned chunkMiB = 1;
     bool debugMode = false;
 };
 void validate(const Settings& settings);
@@ -19,12 +19,14 @@ void build(const Settings& settings,
 struct Mounted {
     std::filesystem::path root;
     Json metadata;
+    std::shared_ptr<const RuntimeFiles> files;
     Mounted() = default;
     Mounted(const Mounted&) = delete;
     Mounted& operator=(const Mounted&) = delete;
     ~Mounted();
 };
-// Authenticates every chunk before materializing bounded runtime files in a
-// private temporary directory. Plaintext is removed on normal shutdown.
+// Authenticate the manifest and bootstrap native project/engine files. Assets
+// are authenticated/decompressed on demand through files, in bounded chunks.
+// Private plaintext files survive outstanding worker copies and are then removed.
 void mount(const std::filesystem::path& executable, Mounted& mounted);
 } // namespace GameExport

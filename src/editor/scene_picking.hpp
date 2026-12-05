@@ -133,7 +133,7 @@ inline Entity pick(
                 if (!mesh->model.empty()) {
                     data = loadModelAsset(assets, mesh->model);
                 } else {
-                    switch (mesh->mesh.id) {
+                    switch (mesh->mesh.index()) {
                     case 1:
                         data = makePlane(16, 16);
                         break;

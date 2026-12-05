@@ -14,14 +14,14 @@ struct AnimationKey {
 };
 struct AnimationTrack {
     std::string target, property = "Transform.position";
-    std::vector<AnimationKey> keys;
+    ModelOwnedArray<AnimationKey> keys;
 };
 
 struct AnimationClip {
     std::string model;
     int modelAnimation = -1;
     float duration = 1;
-    std::vector<AnimationTrack> tracks;
+    ModelOwnedArray<AnimationTrack> tracks;
     std::shared_ptr<const SkeletonPose> skeleton; // Runtime-only, geometry-free fade metadata.
 };
 inline bool animationAsset(const std::string& path) {
@@ -73,6 +73,7 @@ inline AnimationClip decodeAnimationClip(const Json& doc) {
     if (!tracks.is_array() || tracks.size() > 64) {
         throw std::runtime_error("Animation supports at most 64 tracks");
     }
+    clip.tracks.reserve(tracks.size());
     std::size_t total = 0;
     std::set<std::pair<std::string, std::string>> seen;
     for (const auto& data : tracks) {
@@ -90,6 +91,7 @@ inline AnimationClip decodeAnimationClip(const Json& doc) {
         if (!keys.is_array() || keys.size() > 4096 || (total += keys.size()) > 16384) {
             throw std::runtime_error("Animation key limit exceeded");
         }
+        track.keys.reserve(keys.size());
         float previous = -1;
         for (const auto& item : keys) {
             AnimationKey key;
@@ -166,7 +168,7 @@ animationSkeletonMetadata(const std::filesystem::path& file, const Json& doc) {
             }
         }
     }
-    auto result = std::make_shared<const SkeletonPose>(doc);
+    auto result = makeSkeletonPose(doc);
     std::lock_guard<std::mutex> guard(mutex);
     auto found = cache.find(file);
     if (found != cache.end() && found->second.stamp == stamp && found->second.size == size) {

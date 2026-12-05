@@ -1,6 +1,7 @@
 #pragma once
 #include "../../third_party/stb/stb_image.h"
 #include "core/hierarchy.hpp"
+#include "memory/tracked_allocator.hpp"
 #include "rendering/material_textures.hpp"
 #include "rendering/shader_data.hpp"
 #include <array>
@@ -19,7 +20,8 @@ class ParticleRenderer {
         Vec3 color;
         float alpha, frame;
     };
-    std::vector<Instance> instances_;
+    std::vector<Instance, LowMemory::TrackedAllocator<Instance, LowMemory::Tag::Particles>>
+        instances_;
     std::string error_;
     bool attempted_ = false;
     static GLuint shader(GLenum type, const char* source) {
@@ -40,6 +42,7 @@ class ParticleRenderer {
         attempted_ = true;
         GLuint vertex = 0, fragment = 0;
         try {
+            instances_.reserve(10000); // max per emitter; explicit renderer initialization
             vertex = shader(GL_VERTEX_SHADER, loadShaderData("particles.vert").c_str());
             fragment = shader(GL_FRAGMENT_SHADER, loadShaderData("particles.frag").c_str());
             program_ = glCreateProgram();
@@ -122,7 +125,18 @@ class ParticleRenderer {
     }
 
   public:
+    void prepare(const World& world) {
+        if (attempted_) {
+            return;
+        }
+        bool any = false;
+        world.eachReadOnly<ParticleSystem>([&](Entity, const ParticleSystem&) { any = true; });
+        if (any) {
+            init();
+        }
+    }
     void shutdown() {
+        decltype(instances_){}.swap(instances_);
         textures_.clear();
         if (program_) {
             glDeleteProgram(program_);
@@ -139,16 +153,18 @@ class ParticleRenderer {
         attempted_ = false;
     }
     void draw(World& world, const AssetManager& assets, const Mat4& vp, Vec3 eye, bool editorView) {
+        if (root_ != assets.root) {
+            textures_.clear();
+            root_ = assets.root;
+        }
+
         bool any = false;
         world.eachReadOnly<ParticleSystem>([&](Entity e, const ParticleSystem& s) {
+            textures_.retainTexture(s.textureLease, s.texture);
             any |= !s.particles.empty() && (!s.preview || editorView) && isActive(world, e);
         });
         if (!any) {
             return;
-        }
-        if (root_ != assets.root) {
-            textures_.clear();
-            root_ = assets.root;
         }
         GLint active = 0, binding = 0;
         glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
@@ -200,7 +216,7 @@ class ParticleRenderer {
             }
             instances_.clear();
             const auto count = std::min(remaining, s.particles.size());
-            instances_.reserve(count);
+            // Capacity was reserved once at init; never grow staging during draw.
             const float scale =
                 std::max({std::abs(t.scale.x), std::abs(t.scale.y), std::abs(t.scale.z)});
             for (std::size_t i = 0; i < count; ++i) {
@@ -235,6 +251,7 @@ class ParticleRenderer {
             }
             auto texture = s.texture.empty() ? sprites_[std::clamp(s.sprite, 0, 2)]
                                              : textures_.get(assets, s.texture, error_);
+            textures_.retainTexture(s.textureLease, s.texture);
             if (!texture) {
                 texture = sprites_[std::clamp(s.sprite, 0, 2)];
             }

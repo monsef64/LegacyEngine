@@ -469,7 +469,7 @@ class Editor {
                 if (ImGui::Button("Replace with flat terrain")) {
                     finish(world, selected, history);
                     history.commit(world, selected);
-                    auto d = std::make_shared<Data>();
+                    auto d = makeData();
                     d->resolution = (1 << (resolution_ + 6)) + 1;
                     d->size = size_;
                     d->heights.assign(d->resolution * d->resolution, 0);

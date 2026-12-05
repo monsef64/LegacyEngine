@@ -111,9 +111,20 @@ void main(){
         attempted_ = false;
     }
     void draw(World& world, const AssetManager& assets, const Mat4& vp, Vec3 eye) {
+        if (root_ != assets.root) {
+            textures_.clear();
+            root_ = assets.root;
+        }
+
         bool any = false;
-        world.eachReadOnly<LightShafts>(
-            [&](Entity e, const LightShafts& s) { any |= s.enabled && isActive(world, e); });
+        world.eachReadOnly<LightShafts>([&](Entity e, const LightShafts& s) {
+            if (s.useBakedTexture) {
+                textures_.retainTexture(s.textureLease, s.texture);
+            } else {
+                s.textureLease = {};
+            }
+            any |= s.enabled && isActive(world, e);
+        });
         if (!any) {
             return;
         }
@@ -132,10 +143,6 @@ void main(){
                    depth = glIsEnabled(GL_DEPTH_TEST);
         GLboolean write;
         glGetBooleanv(GL_DEPTH_WRITEMASK, &write);
-        if (root_ != assets.root) {
-            textures_.clear();
-            root_ = assets.root;
-        }
         textures_.beginFrame();
         if (!attempted_) {
             init();
@@ -178,6 +185,11 @@ void main(){
                     GLuint texture = s.useBakedTexture && !s.texture.empty()
                                          ? textures_.get(assets, s.texture, error_)
                                          : 0;
+                    if (s.useBakedTexture) {
+                        textures_.retainTexture(s.textureLease, s.texture);
+                    } else {
+                        s.textureLease = {};
+                    }
                     glBindTexture(GL_TEXTURE_2D, texture);
                     glUniform1i(baked_, texture != 0);
                     glUniform3f(shape_, s.falloff, s.streaks, s.fade);

@@ -1,5 +1,6 @@
 #pragma once
 #include "materials/material.hpp"
+#include "memory/resource_lease.hpp"
 #include <array>
 struct Skybox {
     int type = 0; // 0 six textures, 1 HDR equirectangular panorama
@@ -10,6 +11,28 @@ struct Skybox {
     float environmentIntensity = 1;
     std::string right, left, top, bottom, front, back, hdr; // Legacy faces remain readable.
     std::string cubemap;
+    mutable LowMemory::ResourceLease assetLease;
+    // Runtime selection stamp. String storage changes only on asset edits, not per frame.
+    mutable std::array<std::string, 8> ownedSelection;
+    mutable int ownedType = -1;
+    mutable bool ownedCompression = true;
+    void reconcileAssetSelection() const {
+        const std::array<const std::string*, 8> paths{
+            &right, &left, &top, &bottom, &front, &back, &hdr, &cubemap};
+        bool changed = ownedType != type || ownedCompression != hdrCompression;
+        for (unsigned i = 0; i < paths.size(); ++i) {
+            changed |= ownedSelection[i] != *paths[i];
+        }
+        if (!changed) {
+            return;
+        }
+        assetLease = {};
+        for (unsigned i = 0; i < paths.size(); ++i) {
+            ownedSelection[i] = *paths[i];
+        }
+        ownedType = type;
+        ownedCompression = hdrCompression;
+    }
 };
 inline bool skyboxHDRPath(const std::string& path) {
     if (!materialPathValid(path)) {
@@ -18,11 +41,7 @@ inline bool skyboxHDRPath(const std::string& path) {
     if (path.empty()) {
         return true;
     }
-    auto ext = std::filesystem::path(path).extension().string();
-    for (auto& c : ext) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return ext == ".hdr";
+    return materialExtensionEquals(path, ".hdr");
 }
 inline bool validSkybox(const Skybox& s) {
     auto color = [](float v) { return std::isfinite(v) && v >= 0 && v <= 100; };
@@ -33,7 +52,7 @@ inline bool validSkybox(const Skybox& s) {
     if (s.type < 0 || s.type > 1 || !color(s.color.x) || !color(s.color.y) || !color(s.color.z) ||
         !skyboxHDRPath(s.hdr) ||
         (!s.cubemap.empty() && (!materialPathValid(s.cubemap) ||
-                                std::filesystem::path(s.cubemap).extension() != ".cubemap"))) {
+                                !materialExtensionEquals(s.cubemap, ".cubemap", false)))) {
         return false;
     }
     for (const auto* path : {&s.right, &s.left, &s.top, &s.bottom, &s.front, &s.back}) {

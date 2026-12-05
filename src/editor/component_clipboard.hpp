@@ -58,7 +58,13 @@ class ComponentClipboard {
             if constexpr (std::is_base_of_v<LightSettings, T>) {
                 detachLightBake(world, world.get<T>(entity));
             }
-            world.get<T>(entity) = *value;
+            if constexpr (std::is_same_v<T, ParticleSystem>) {
+                auto copy = *value;
+                copy.prepareStorage();
+                world.get<T>(entity) = std::move(copy);
+            } else {
+                world.get<T>(entity) = *value;
+            }
             if constexpr (std::is_base_of_v<LightSettings, T>) {
                 world.get<T>(entity).bake.clear();
             }

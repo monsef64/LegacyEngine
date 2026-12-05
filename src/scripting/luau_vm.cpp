@@ -1,4 +1,5 @@
 #include "scripting/luau_vm.hpp"
+#include "memory/tracked_allocator.hpp"
 #include "scripting/luau_platform.hpp"
 #include "scripting/luau_scene.hpp"
 
@@ -13,14 +14,14 @@ void* LuauVM::allocate(void* user, void* pointer, std::size_t oldSize, std::size
         oldSize = 0; // Lua uses oldSize as a type tag for new allocations.
     }
     if (newSize == 0) {
-        std::free(pointer);
+        LowMemory::trackedReallocate(LowMemory::Tag::Scripts, pointer, oldSize, 0);
         self.allocated_ -= oldSize;
         return nullptr;
     }
     if (newSize > memoryLimit || self.allocated_ - oldSize > memoryLimit - newSize) {
         return nullptr;
     }
-    void* result = std::realloc(pointer, newSize);
+    void* result = LowMemory::trackedReallocate(LowMemory::Tag::Scripts, pointer, oldSize, newSize);
     if (result) {
         self.allocated_ = self.allocated_ - oldSize + newSize;
     }
@@ -37,12 +38,12 @@ LuauVM::~LuauVM() {
     }
 }
 
-void LuauVM::append(Kind kind, std::string_view text) {
+void LuauVM::append(Kind kind, std::string_view text) try {
     if (lines_.size() >= maxLines) {
         lines_.pop_front();
     }
     // Bound the host transcript as well as Lua's own memory.
-    std::string message;
+    ScriptText message;
     message.append(text.substr(0, maxLineBytes));
     if (text.size() > maxLineBytes) {
         message += " [truncated]";
@@ -55,6 +56,10 @@ void LuauVM::append(Kind kind, std::string_view text) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Luau: %s", message.c_str());
     }
     lines_.push_back({kind, std::move(message)});
+} catch (const std::bad_alloc&) {
+    // Diagnostics must not recursively fail or unwind a Lua callback when the
+    // native transcript shares a full Scripts budget with the VM.
+    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Luau transcript dropped: Scripts budget exhausted");
 }
 
 void LuauVM::reset() {
@@ -379,7 +384,7 @@ void LuauVM::objectEvent(Entity entity, const char* name, Entity other, bool col
 #include "assets/assets.hpp"
 #include <cmath>
 #include <cstring>
-std::vector<LuauVM*> LuauVM::namedScripts_;
+ScriptArray<LuauVM*> LuauVM::namedScripts_;
 namespace {
 struct ScriptScalar {
     int type = LUA_TNIL;

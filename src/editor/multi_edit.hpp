@@ -176,6 +176,9 @@ LEGACY_BATCH_NOINLINE void field(World& world,
                 if (!valid(copy)) {
                     throw std::runtime_error("Value violates component constraints");
                 }
+                if constexpr (std::is_same_v<C, ParticleSystem>) {
+                    copy.prepareStorage();
+                }
                 updates.emplace_back(e, std::move(copy));
             }
             for (auto& [e, copy] : updates) {

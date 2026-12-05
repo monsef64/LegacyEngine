@@ -6,8 +6,13 @@ struct Vertex {
     Vec3 position, normal;
     std::array<float, 4> weights;
 };
-inline std::vector<Vertex> chunk(const Data& d, int cx, int cz, int step) {
-    std::vector<Vertex> out;
+inline MeshOwnedArray<Vertex> chunk(const Data& d, int cx, int cz, int step) {
+    MeshOwnedArray<Vertex> out;
+    if (step <= 0 || step > chunkCells || chunkCells % step != 0) {
+        throw std::invalid_argument("Invalid terrain chunk step");
+    }
+    const auto cells = std::size_t(chunkCells / step);
+    out.reserve(cells * cells * 6);
     auto vertex = [&](int x, int z) {
         return Vertex{point(d, x, z), normal(d, x, z), d.weights[z * d.resolution + x]};
     };
@@ -27,8 +32,8 @@ inline std::vector<Vertex> chunk(const Data& d, int cx, int cz, int step) {
     }
     return out;
 }
-inline std::vector<Vec3> collision(const Data& d) {
-    std::vector<Vec3> mesh;
+inline MeshOwnedArray<Vec3> collision(const Data& d) {
+    MeshOwnedArray<Vec3> mesh;
     mesh.reserve(std::size_t(d.resolution - 1) * (d.resolution - 1) * 6);
     for (int z = 0; z < d.resolution - 1; ++z) {
         for (int x = 0; x < d.resolution - 1; ++x) {

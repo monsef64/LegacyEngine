@@ -1,5 +1,6 @@
 #pragma once
 #include "core/math.hpp"
+#include "memory/resource_lease.hpp"
 #include <cctype>
 #include <cmath>
 #include <filesystem>
@@ -23,6 +24,7 @@ struct LightSettings {
     float shadowDistance = 50;              // directional coverage half extent around the view
     int shadowQuality = 3;                  // 0 Off, 1 Low (256), 2 Medium (512), 3 High (1024)
     float shadowBias = .0015f;              // normalized depth bias
+    mutable LowMemory::ResourceLease cookieLease;
 };
 struct DirectionalLight : LightSettings {};
 struct PointLight : LightSettings {};

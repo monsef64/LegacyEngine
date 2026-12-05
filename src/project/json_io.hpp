@@ -1,15 +1,30 @@
 #pragma once
 #include "../../third_party/json/json.hpp"
 #include "assets/subasset.hpp"
+#include "memory/tracked_allocator.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <set>
 #include <vector>
-using Json = nlohmann::json;
+template <class T> using JsonAllocator = LowMemory::TrackedAllocator<T, LowMemory::Tag::Documents>;
+// Keep std::string at the API boundary; object/array/value and binary backing
+// uses the shared document budget. Character buffers require separate coverage.
+using Json = nlohmann::basic_json<std::map,
+                                  std::vector,
+                                  std::string,
+                                  bool,
+                                  std::int64_t,
+                                  std::uint64_t,
+                                  double,
+                                  JsonAllocator,
+                                  nlohmann::adl_serializer,
+                                  std::vector<std::uint8_t, JsonAllocator<std::uint8_t>>>;
 // SIMD-accelerated parsing; serialization and the editable DOM retain Json.
 Json parseJson(const std::string& text, std::size_t limit = 16 * 1024 * 1024);
+// Bounded seekable text input with charged input/parser overlap.
+Json readJsonText(std::istream& stream, std::size_t limit);
 Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard = false);
 // Shared immutable container snapshot avoids decompressing/parsing the complete
 // model for each embedded material, image, animation and mesh request.
@@ -21,7 +36,13 @@ void invalidateModelContainer();
 // Drop only the optional retained DOM; outstanding immutable readers remain valid.
 void releaseModelContainerCache();
 // Level 22 with bounded match tables/window and no worker multiplication.
-std::vector<unsigned char> compressAssetZstd(const void* data, std::size_t size);
+using DocumentBytes = std::vector<unsigned char, JsonAllocator<unsigned char>>;
+template <class T> using DocumentArray = std::vector<T, JsonAllocator<T>>;
+template <class Key, class Value>
+using DocumentMap =
+    std::map<Key, Value, std::less<Key>, JsonAllocator<std::pair<const Key, Value>>>;
+
+DocumentBytes compressAssetZstd(const void* data, std::size_t size);
 void writeAssetDocument(std::ostream& out, const Json& document);
 inline Json readJsonFile(const std::filesystem::path& path,
                          std::size_t limit,
@@ -56,7 +77,7 @@ inline Json readJsonFile(const std::filesystem::path& path,
     }
     in.clear();
     in.seekg(0);
-    return parseJson({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()}, limit);
+    return readJsonText(in, limit);
 }
 // Encoded image bytes from a regular asset or a bounded packed model member.
 inline std::vector<unsigned char> readAssetBytes(const std::filesystem::path& path,

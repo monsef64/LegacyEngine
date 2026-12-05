@@ -1,3 +1,4 @@
+#include "core/frame_id_set.hpp"
 // The components the engine itself understands. Attach them to entities with
 // World::add() (see ecs.hpp) and change their values whenever you like: the
 // renderer and the physics pick the changes up on the next frame.
@@ -21,6 +22,8 @@
 #include "gameplay/tps_camera.hpp"
 #include "lighting/light.hpp"
 #include "materials/material.hpp"
+#include "memory/resource_lease.hpp"
+#include "models/model_ownership.hpp"
 #include "navigation/navmesh_agent.hpp"
 #include "navigation/navmesh_obstacle.hpp"
 #include "particles/particle_system.hpp"
@@ -65,6 +68,12 @@ struct MeshRenderer {
     std::string lightmap; // generated direct-light atlas, square-root RGB encoded in TGA
     int lightmapGrid = 0; // automatically generated per-triangle UV chart grid
     bool castShadow = true;
+    // Runtime-only, copied by ECS/Undo. Serialized mesh/material assignments stay unchanged.
+    LowMemory::ResourceLease meshLease;
+    LowMemory::ResourceLease shaderLease;
+    mutable LowMemory::ResourceLease textureLease; // render-thread resident variants
+    std::shared_ptr<const MaterialProperties> materialLease;
+    std::shared_ptr<const ModelAssetOwnership> modelLease;
 };
 
 enum class ColliderShape { Box, Sphere, Capsule, Cone, Mesh };
@@ -119,7 +128,12 @@ using ScriptField = std::variant<bool, int, float, std::string, Vec3, ScriptRefe
 struct LuauScript {
     std::string path;
     bool enabled = true;
-    std::map<std::string, ScriptField> fields;
+    using FieldNode = std::pair<const std::string, ScriptField>;
+    std::map<std::string,
+             ScriptField,
+             std::less<std::string>,
+             LowMemory::TrackedAllocator<FieldNode, LowMemory::Tag::Level>>
+        fields;
 };
 
 struct EditorComponentPayload {
@@ -151,7 +165,7 @@ struct Parent {
 namespace RenderVisibility {
 using Bounds = std::function<bool(Entity, const Transform&, Vec3, Vec3)>;
 inline thread_local const World* world = nullptr;
-inline thread_local const std::unordered_set<std::uint64_t>* hidden = nullptr;
+inline thread_local const FrameIdSet* hidden = nullptr;
 inline thread_local const Bounds* bounds = nullptr;
 inline std::uint64_t key(Entity e) {
     return (std::uint64_t(e.generation) << 32) | e.index;
@@ -161,9 +175,9 @@ inline bool visible(const World& w, Entity e, const Transform& t, Vec3 low, Vec3
 }
 struct Scope {
     const World* oldWorld = world;
-    const std::unordered_set<std::uint64_t>* oldHidden = hidden;
+    const FrameIdSet* oldHidden = hidden;
     const Bounds* oldBounds = bounds;
-    Scope(const World* w, const std::unordered_set<std::uint64_t>* h, const Bounds* b) {
+    Scope(const World* w, const FrameIdSet* h, const Bounds* b) {
         world = w;
         hidden = h;
         bounds = b;

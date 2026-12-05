@@ -1,42 +1,152 @@
 #include "rendering/material_textures.hpp"
+#include "core/streaming_budget.hpp"
 #include "core/worker_pool.hpp"
 #include "materials/material.hpp"
+#include "memory/tracked_allocator.hpp"
 #include "project/json_io.hpp"
 #include "rendering/texture_quality.hpp"
+#include "rendering/texture_upload.hpp"
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 #include <memory>
 #include <stb_image.h>
+// Existing path/hot-reload lookup stays compatible; GPU ownership is now the
+// fixed-capacity reference-counted low-memory cache. Never free borrowed GLuints.
+struct MaterialTextureCache::GpuOwnership {
+    LowMemory::Arena scratch{LowMemory::coreBudget(), LowMemory::Tag::Core, 64};
+    static LowMemory::LoadResult
+    unusedLoad(void*, LowMemory::ResourceKey, LowMemory::Payload&, LowMemory::Arena&) noexcept {
+        return LowMemory::LoadResult::Failed;
+    }
+    static void destroy(void*, LowMemory::ResourceKey, LowMemory::Payload& payload) noexcept {
+        auto texture = static_cast<GLuint>(payload.object);
+        if (texture && SDL_GL_GetCurrentContext()) {
+            glDeleteTextures(1, &texture);
+        }
+        payload = {};
+    }
+    LowMemory::ResourceCache cache{LowMemory::coreBudget(), scratch, 128, unusedLoad, destroy};
+    std::uint32_t serial = 0;
+    std::shared_ptr<LowMemory::LeaseDomain> domain;
+    ~GpuOwnership() {
+        if (domain) {
+            domain->invalidate();
+        }
+    }
+};
+MaterialTextureCache::MaterialTextureCache() = default;
+MaterialTextureCache::~MaterialTextureCache() {
+    clear();
+}
+void MaterialTextureCache::releaseGpu(Entry& entry) noexcept {
+    if (ownership_ && entry.ownership) {
+        ownership_->cache.release(entry.ownership);
+        // One retired entry, at most one GL delete. Active path entries stay pinned.
+        ownership_->cache.pump(1);
+    }
+    entry.ownership = {};
+    entry.texture = 0;
+}
+void MaterialTextureCache::retainTexture(LowMemory::ResourceLease& lease,
+                                         const std::string& path,
+                                         bool fullResolution,
+                                         bool allowCompression) {
+    if (!ownership_ || path.empty()) {
+        lease = {};
+        return;
+    }
+    const auto it = entries_.find(MaterialTextureDetail::KeyView{path,
+                                                                 fullResolution     ? "|full"
+                                                                 : allowCompression ? "|scaled"
+                                                                                    : "|raw"});
+    if (it == entries_.end()) {
+        lease = {};
+        return;
+    }
+    auto& domain = ownership_->domain;
+    const auto h = it->second.ownership;
+    if (lease.matches(domain, h.value)) {
+        return;
+    }
+    if (!domain) {
+        domain = std::allocate_shared<LowMemory::LeaseDomain>(
+            LowMemory::TrackedAllocator<LowMemory::LeaseDomain, LowMemory::Tag::Core>{});
+        domain->cache = &ownership_->cache;
+    }
+    lease = LowMemory::ResourceLease(domain, {h, {}, {}, {}}, h.value);
+}
+void MaterialTextureCache::retainMaterial(LowMemory::ResourceLease& lease,
+                                          const std::string& diffuse,
+                                          const std::string& normal,
+                                          const std::string& lightmap,
+                                          const std::string& indirect) {
+    if (!ownership_) {
+        lease = {};
+        return;
+    }
+    auto find = [&](const std::string& path, const char* suffix) {
+        const auto it = entries_.find(MaterialTextureDetail::KeyView{path, suffix});
+        return it == entries_.end() ? LowMemory::Handle{} : it->second.ownership;
+    };
+    const std::array<LowMemory::Handle, 4> handles = {find(diffuse, "|scaled"),
+                                                      find(normal, "|raw"),
+                                                      find(lightmap, "|full"),
+                                                      find(indirect, "|full")};
+    if (!handles[0] && !handles[1] && !handles[2] && !handles[3]) {
+        lease = {};
+        return;
+    }
+    auto& domain = ownership_->domain;
+    if (lease.matchesHandles(domain, handles)) {
+        return;
+    }
+    if (!domain) {
+        domain = std::allocate_shared<LowMemory::LeaseDomain>(
+            LowMemory::TrackedAllocator<LowMemory::LeaseDomain, LowMemory::Tag::Core>{});
+        domain->cache = &ownership_->cache;
+    }
+    lease = LowMemory::ResourceLease(domain, handles, 0);
+}
 ResourceBudget::Usage MaterialTextureCache::trimBudget() {
     // A texture used in the current cache frame (including preload working sets)
     // cannot disappear underneath a draw packet.
     auto oldest = entries_.end();
     for (auto it = entries_.begin(); it != entries_.end(); ++it) {
         if (it->second.used != frame_ &&
+            (!ownership_ || ownership_->cache.references(it->second.ownership) <= 1) &&
             (oldest == entries_.end() || it->second.used < oldest->second.used)) {
             oldest = it;
         }
     }
     if (oldest != entries_.end() && SDL_GL_GetCurrentContext()) {
-        glDeleteTextures(1, &oldest->second.texture);
+        releaseGpu(oldest->second);
         bytes_ -= oldest->second.bytes;
         entries_.erase(oldest);
     }
     return {0, bytes_};
 }
+void MaterialTextureCache::cancelPendingGpu(LowMemory::PendingResource<Decoded>& pending) noexcept {
+    auto* image = pending.retained();
+    if (image && image->partialTexture) {
+        glDeleteTextures(1, &image->partialTexture);
+        bytes_ -= image->partialBytes;
+        image->partialTexture = 0;
+        image->partialBytes = 0;
+    }
+}
 void MaterialTextureCache::clear() {
     // packaged-task futures do not wait on abandoned CPU jobs. Jobs capture only
     // path/root/value snapshots, so a project switch cannot publish stale data.
+    for (auto& entry : pending_) {
+        cancelPendingGpu(entry.second);
+    }
     pending_.clear();
     waiting_ = false;
-    if (SDL_GL_GetCurrentContext()) {
-        for (auto& p : entries_) {
-            if (p.second.texture) {
-                glDeleteTextures(1, &p.second.texture);
-            }
-        }
+    for (auto& p : entries_) {
+        releaseGpu(p.second);
     }
     entries_.clear();
+    ownership_.reset();
     failures_.clear();
     bytes_ = 0;
     budget_.report({});
@@ -55,6 +165,17 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
     if (path.empty()) {
         return 0;
     }
+    const MaterialTextureDetail::KeyView view{path,
+                                              fullResolution     ? "|full"
+                                              : allowCompression ? "|scaled"
+                                                                 : "|raw"};
+    const auto cached = entries_.find(view);
+    const auto lookupTime = std::chrono::steady_clock::now();
+    if (cached != entries_.end() && lookupTime - cached->second.checked < std::chrono::seconds(1) &&
+        pending_.find(view) == pending_.end() && failures_.find(view) == failures_.end()) {
+        cached->second.used = frame_;
+        return cached->second.texture;
+    }
     const std::string cacheKey = path + (fullResolution     ? "|full"
                                          : allowCompression ? "|scaled"
                                                             : "|raw");
@@ -72,23 +193,19 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
     try {
         auto pending = pending_.find(cacheKey);
         if (pending != pending_.end()) {
-            if (waitForReady && found == entries_.end()) {
-                pending->second.wait();
-            }
             if (pending->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready ||
                 (!waitForReady && uploads_ >= 1)) {
                 waiting_ = true;
                 return resident();
             }
-            // Erase before get: a failed future is consumed once, never polled again.
-            auto future = std::move(pending->second);
-            pending_.erase(pending);
-            auto image = future.get();
+            auto& image = pending->second.get();
             if (image.unchanged && found != entries_.end()) {
                 found->second.checked = now;
+                pending_.erase(cacheKey);
                 return resident();
             }
-            if (image.pixels.empty()) {
+            if (!image.pixels) {
+                pending_.erase(cacheKey);
                 return resident();
             }
             std::size_t cost = 0;
@@ -99,73 +216,135 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                     break;
                 }
             }
-            if (found != entries_.end()) {
-                if (found->second.texture) {
-                    glDeleteTextures(1, &found->second.texture);
+            TextureCopyRegion region;
+            BlockTextureCopyRegion blockRegion;
+            if (image.partialTexture) {
+                if (image.blockCompressed) {
+                    blockRegion = blockTextureCopyRegion(image.upload, image.width, image.height);
+                } else {
+                    region = textureCopyRegion(image.upload, image.width, image.height);
                 }
-                bytes_ -= found->second.bytes;
-                entries_.erase(found);
-                found = entries_.end();
             }
-            while (bytes_ + cost > 128 * 1024 * 1024 || entries_.size() >= 128) {
-                auto oldest = entries_.end();
-                for (auto it = entries_.begin(); it != entries_.end(); ++it) {
-                    if (it->second.used != frame_ &&
-                        (oldest == entries_.end() || it->second.used < oldest->second.used)) {
-                        oldest = it;
-                    }
+            Streaming::Work streamWork(image.blockCompressed ? blockRegion.chargeBytes
+                                                             : region.bytes);
+            const auto additional = image.partialTexture ? 0 : cost;
+            while (bytes_ + additional > 128 * 1024 * 1024 ||
+                   (found == entries_.end() && entries_.size() >= 128)) {
+                const auto before = bytes_;
+                if (budget_.reclaim().gpu >= before) {
+                    throw std::runtime_error("Material texture cache active set exceeds budget");
                 }
-                if (oldest == entries_.end()) {
-                    throw std::runtime_error("Material texture cache exceeds 128 MiB/frame budget");
-                }
-                glDeleteTextures(1, &oldest->second.texture);
-                bytes_ -= oldest->second.bytes;
-                entries_.erase(oldest);
             }
             for (;;) {
                 const auto before = bytes_;
                 budget_.report({0, before});
                 try {
-                    budget_.admit({0, before + cost});
+                    budget_.admit({0, before + additional});
                     break;
+                } catch (const ResourceBudget::Deferred&) {
+                    throw;
                 } catch (const std::runtime_error&) {
-                    if (trimBudget().gpu >= before) {
+                    if (budget_.reclaim().gpu >= before) {
                         throw;
                     }
                 }
             }
+            if (!ownership_) {
+                ownership_ = std::make_unique<GpuOwnership>();
+            }
             Entry entry;
+            // Exception-safe handoff: upload failures or map allocation failures
+            // destroy only this new texture, never leave an orphaned GPU handle.
+            struct UploadGuard {
+                MaterialTextureCache* owner;
+                Entry& entry;
+                bool published = false;
+                ~UploadGuard() {
+                    if (!published) {
+                        if (entry.ownership) {
+                            owner->releaseGpu(entry);
+                        } else if (entry.texture) {
+                            glDeleteTextures(1, &entry.texture);
+                        }
+                    }
+                }
+            } guard{this, entry};
+            if (image.partialTexture) {
+                entry.texture = image.partialTexture;
+                guard.published = true; // pending result owns this partial texture
+            }
             entry.generation = ++generation_;
             entry.bytes = cost;
             entry.used = frame_;
             entry.checked = now;
             entry.stamp = image.stamp;
             entry.size = image.size;
-            glGenTextures(1, &entry.texture);
-            glBindTexture(GL_TEXTURE_2D, entry.texture);
-            // Only use an explicitly advertised block format; unsupported drivers
-            // retain RGBA8. Never apply lossy BC3 to normal/data maps.
-            constexpr GLint bc3 = 0x83F3; // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
             bool supported = false;
-            if (compression_ && allowCompression && !fullResolution && image.width >= 4 &&
-                image.height >= 4) {
-                GLint count = 0;
-                glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &count);
-                if (count > 0 && count < 4096) {
-                    std::vector<GLint> formats(count);
-                    glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS, formats.data());
-                    supported = std::find(formats.begin(), formats.end(), bc3) != formats.end();
+            if (!image.partialTexture) {
+                glGenTextures(1, &entry.texture);
+                glBindTexture(GL_TEXTURE_2D, entry.texture);
+                // Only use an explicitly advertised block format; unsupported drivers
+                // retain RGBA8. Never apply lossy BC3 to normal/data maps.
+                constexpr GLint bc3 = 0x83F3; // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+                if (compression_ && allowCompression && !fullResolution && image.width >= 4 &&
+                    image.height >= 4 && image.width % 4 == 0 && image.height % 4 == 0) {
+                    GLint count = 0;
+                    glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &count);
+                    if (count > 0 && count < 4096) {
+                        std::vector<GLint> formats(count);
+                        glGetIntegerv(GL_COMPRESSED_TEXTURE_FORMATS, formats.data());
+                        supported = std::find(formats.begin(), formats.end(), bc3) != formats.end();
+                    }
+                }
+                glTexImage2D(GL_TEXTURE_2D,
+                             0,
+                             supported ? bc3 : GL_RGBA8,
+                             image.width,
+                             image.height,
+                             0,
+                             GL_RGBA,
+                             GL_UNSIGNED_BYTE,
+                             nullptr);
+                if (glGetError() != GL_NO_ERROR) {
+                    throw std::runtime_error("Texture allocation failed");
+                }
+                image.blockCompressed = supported;
+                {
+                    image.partialTexture = entry.texture;
+                    image.partialBytes = cost;
+                    bytes_ += cost;
+                    guard.published = true;
+                    budget_.report({0, bytes_});
+                    ++uploads_;
+                    waiting_ = true;
+                    return resident(); // allocation-only attempt; operations=1 progresses
                 }
             }
-            glTexImage2D(GL_TEXTURE_2D,
-                         0,
-                         supported ? bc3 : GL_RGBA8,
-                         image.width,
-                         image.height,
-                         0,
-                         GL_RGBA,
-                         GL_UNSIGNED_BYTE,
-                         image.pixels.data());
+            {
+                ++uploads_;
+                const bool complete = image.blockCompressed
+                                          ? copyBlockTextureRegion(image.upload,
+                                                                   entry.texture,
+                                                                   image.pixels.get(),
+                                                                   image.width,
+                                                                   image.height,
+                                                                   blockRegion)
+                                          : copyTextureRegion(image.upload,
+                                                              entry.texture,
+                                                              image.pixels.get(),
+                                                              image.width,
+                                                              image.height,
+                                                              region);
+                if (!complete) {
+                    waiting_ = true;
+                    return resident();
+                }
+                bytes_ -= image.partialBytes;
+                image.partialTexture = 0;
+                image.partialBytes = 0;
+                guard.published = false; // entry now owns the completed texture
+            }
+            image.pixels.reset(); // upload consumes the CPU copy, before mip generation
             glGenerateMipmap(GL_TEXTURE_2D);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -187,22 +366,38 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                     break;
                 }
             }
+            if (glGetError() != GL_NO_ERROR) {
+                throw std::runtime_error("Texture mip generation/storage query failed");
+            }
+            entry.ownership =
+                ownership_->cache.adopt({++ownership_->serial, LowMemory::ResourceKind::Texture},
+                                        {entry.texture, 0, entry.bytes});
+            if (!entry.ownership) {
+                throw std::runtime_error("Texture ownership pool exhausted");
+            }
+            if (found != entries_.end()) {
+                releaseGpu(found->second);
+                bytes_ -= found->second.bytes;
+                entries_.erase(found);
+                found = entries_.end();
+            }
+            entries_[cacheKey] = entry;
+            guard.published = true;
             bytes_ += entry.bytes;
             budget_.report({0, bytes_});
-            entries_[cacheKey] = entry;
             Diagnostics::record("texture.ready", [&] {
                 return path + " size=" + std::to_string(image.width) + "x" +
                        std::to_string(image.height) + " gpu_bytes=" + std::to_string(entry.bytes) +
-                       " bc3_requested=" + std::to_string(supported);
+                       " bc3_requested=" + std::to_string(image.blockCompressed);
             });
-            ++uploads_;
             failures_.erase(cacheKey);
+            pending_.erase(cacheKey);
             return entry.texture;
         }
         if (found != entries_.end() && now - found->second.checked < std::chrono::seconds(1)) {
             return resident();
         }
-        if (!waitForReady && pending_.size() >= 2) {
+        if (pending_.size() >= 2 || stagingRetryFrame_ == frame_) {
             waiting_ = true;
             return resident();
         }
@@ -225,6 +420,9 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             if (!result.size || (!embeddedAsset(path) && result.size > 32 * 1024 * 1024)) {
                 throw std::runtime_error("Material texture exceeds 32 MiB or is empty");
             }
+            LowMemory::StagingReservation encodedStaging;
+            encodedStaging.reserve(embeddedAsset(path) ? 32u * 1024 * 1024
+                                                       : std::size_t(result.size));
             auto encoded = readAssetBytes(file, 32 * 1024 * 1024);
             int channels = 0;
             if (!stbi_info_from_memory(encoded.data(),
@@ -236,6 +434,13 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                 result.height > 4096) {
                 throw std::runtime_error("Material texture requires at most 4096 x 4096 pixels");
             }
+            const auto rgbaBytes = std::size_t(result.width) * result.height * 4;
+            // Full decode plus first reduced image is the largest filter overlap.
+            const auto reducedBytes = mipReduction > 0 && (result.width > 1 || result.height > 1)
+                                          ? std::size_t(std::max(1, result.width / 2)) *
+                                                std::max(1, result.height / 2) * 4
+                                          : 0;
+            result.staging.reserve(rgbaBytes + reducedBytes, encodedStaging.bytes());
             std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
                 stbi_load_from_memory(encoded.data(),
                                       int(encoded.size()),
@@ -253,12 +458,18 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                                  pixels.get() + (y + 1) * row,
                                  pixels.get() + (result.height - y - 1) * row);
             }
-            result.pixels.assign(pixels.get(), pixels.get() + row * result.height);
+            result.pixels = std::move(pixels); // no full-resolution RGBA duplicate
+            decltype(encoded){}.swap(encoded); // no longer needed during filtering
+            encodedStaging.reset();
             // Box-filter on the worker, reducing both upload cost and residency.
             for (int mip = 0; mip < mipReduction && (result.width > 1 || result.height > 1);
                  ++mip) {
                 const int w = std::max(1, result.width / 2), h = std::max(1, result.height / 2);
-                std::vector<unsigned char> reduced(std::size_t(w) * h * 4);
+                Decoded::Pixels reduced(
+                    static_cast<unsigned char*>(std::malloc(std::size_t(w) * h * 4)), std::free);
+                if (!reduced) {
+                    throw std::bad_alloc();
+                }
                 for (int y = 0; y < h; ++y) {
                     for (int x = 0; x < w; ++x) {
                         for (int c = 0; c < 4; ++c) {
@@ -269,12 +480,12 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                             for (int sy = y * result.height / h; sy < endY; ++sy) {
                                 for (int sx = x * result.width / w; sx < endX; ++sx) {
                                     sum +=
-                                        result
-                                            .pixels[(std::size_t(sy) * result.width + sx) * 4 + c];
+                                        result.pixels
+                                            .get()[(std::size_t(sy) * result.width + sx) * 4 + c];
                                     ++samples;
                                 }
                             }
-                            reduced[(std::size_t(y) * w + x) * 4 + c] =
+                            reduced.get()[(std::size_t(y) * w + x) * 4 + c] =
                                 static_cast<unsigned char>((sum + samples / 2) / samples);
                         }
                     }
@@ -290,29 +501,32 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             return result;
         };
         auto request = WorkerPool::shared().submit(decode);
-        if (!request && waitForReady && found == entries_.end()) {
-            // Imports may fill the bounded pool. Complete this required resource
-            // locally rather than displaying a placeholder or growing the queue.
-            std::packaged_task<Decoded()> task(std::move(decode));
-            request = task.get_future();
-            task();
-        }
         waiting_ = true;
         if (request) {
             pending_.emplace(cacheKey, std::move(*request));
-            // First-use resources are ready before drawing, never revealed as
-            // untextured placeholders. Resident hot-reloads remain asynchronous.
-            if (waitForReady && found == entries_.end()) {
-                return get(assets, path, error, fullResolution, true);
-            }
+        }
+        return resident();
+    } catch (const ResourceBudget::Deferred&) {
+        waiting_ = true;
+        // Publication deferral keeps the payload. A worker admission exception
+        // consumes its future without a result: remove it so a new job can retry.
+        const auto pending = pending_.find(cacheKey);
+        if (pending != pending_.end() && pending->second.consumedWithoutResult()) {
+            pending_.erase(pending);
+            stagingRetryFrame_ = frame_; // no worker requeue churn within this cache frame
         }
         return resident();
     } catch (const std::exception& e) {
+        const auto failed = pending_.find(cacheKey);
+        if (failed != pending_.end()) {
+            cancelPendingGpu(failed->second);
+        }
+        pending_.erase(cacheKey); // failed futures/results must not be polled again
         // Remove deleted/corrupt resources once, not alternating stale IDs/fallback.
         found = entries_.find(cacheKey);
         if (found != entries_.end()) {
             if (found->second.texture) {
-                glDeleteTextures(1, &found->second.texture);
+                releaseGpu(found->second);
             }
             bytes_ -= found->second.bytes;
             entries_.erase(found);

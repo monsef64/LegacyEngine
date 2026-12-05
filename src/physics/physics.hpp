@@ -25,6 +25,24 @@
 
 class Physics {
   public:
+    // Faults are latched at a completed native-step boundary. No partial contact
+    // stream is published; updates and queries stay disabled until reset().
+    enum class Fault {
+        None,
+        ContactMemory,
+        EventMemory,
+        NativeCapacity,
+        ScratchMemory,
+        NativeAdmission
+    };
+    Fault fault() const noexcept {
+        return fault_;
+    }
+    const char* faultMessage() const noexcept;
+#ifdef LEGACY_PHYSICS_FAULT_INJECTION
+    enum class AllocationSite { ContactAdd, ContactRemove, EventPublication };
+    static void failNextAllocation(AllocationSite) noexcept;
+#endif
     struct TriggerEvent {
         Entity receiver, other;
         int phase;
@@ -39,7 +57,9 @@ class Physics {
     Physics();
     ~Physics();
     void setAssetRoot(const std::filesystem::path& root);
-    void reset(); // Discard solver bodies, contacts and accumulated time.
+    // Safe owner-thread reset between updates: discards actors/contacts without
+    // allocating a second native world. Also clears a latched callback fault.
+    void reset();
     Physics(const Physics&) = delete;
     Physics& operator=(const Physics&) = delete;
 
@@ -75,4 +95,5 @@ class Physics {
   private:
     struct Impl; // keeps Jolt out of the rest of the engine
     std::unique_ptr<Impl> impl_;
+    Fault fault_ = Fault::None;
 };

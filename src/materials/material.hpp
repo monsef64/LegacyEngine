@@ -4,6 +4,7 @@
 #include <cmath>
 #include <filesystem>
 #include <string>
+#include <string_view>
 struct MaterialProperties {
     int shader = 0; // 0 Diffuse, 1 Diffuse Bumped, 2 Diffuse Transparent (texture alpha), 3 Diffuse
                     // Reflection, 4 Stochastic Texture Sampling
@@ -22,30 +23,51 @@ enum MaterialOverride : unsigned {
     MaterialSpecular = 64,
     MaterialAlpha = 128
 };
+// Runtime validation must not create temporary filesystem paths/strings.
+// Exported asset names use a portable relative namespace on both platforms.
 inline bool materialPathValid(const std::string& path) {
     if (path.size() > 4096 || path.find('\0') != std::string::npos ||
-        std::filesystem::path(path).is_absolute()) {
+        path.find(':') != std::string::npos ||
+        (!path.empty() && (path.front() == '/' || path.front() == '\\'))) {
         return false;
     }
-    for (const auto& part : std::filesystem::path(path)) {
-        if (part == "..") {
+    const std::string_view view(path);
+    std::size_t begin = 0;
+    while (begin < view.size()) {
+        const auto end = view.find_first_of("/\\", begin);
+        const auto segment = view.substr(begin, end == view.npos ? view.npos : end - begin);
+        if (segment == "..") {
+            return false;
+        }
+        if (end == view.npos) {
+            break;
+        }
+        begin = end + 1;
+    }
+    return true;
+}
+inline bool
+materialExtensionEquals(const std::string& path, std::string_view expected, bool foldCase = true) {
+    const std::string_view view(path);
+    const auto slash = view.find_last_of("/\\");
+    const auto leaf = slash == view.npos ? 0 : slash + 1;
+    const auto dot = view.find_last_of('.');
+    if (dot == view.npos || dot <= leaf || view.size() - dot != expected.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        const auto c = static_cast<unsigned char>(view[dot + i]);
+        if ((foldCase ? std::tolower(c) : c) != expected[i]) {
             return false;
         }
     }
     return true;
 }
 inline bool materialTexturePath(const std::string& path) {
-    if (!materialPathValid(path)) {
-        return false;
-    }
-    if (path.empty()) {
-        return true;
-    }
-    auto ext = std::filesystem::path(path).extension().string();
-    for (auto& c : ext) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga";
+    return materialPathValid(path) &&
+           (path.empty() || materialExtensionEquals(path, ".png") ||
+            materialExtensionEquals(path, ".jpg") || materialExtensionEquals(path, ".jpeg") ||
+            materialExtensionEquals(path, ".bmp") || materialExtensionEquals(path, ".tga"));
 }
 inline bool validMaterial(const MaterialProperties& p) {
     auto color = [](float x) { return std::isfinite(x) && x >= 0 && x <= 100; };

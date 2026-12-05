@@ -31,7 +31,9 @@ inline void step(ParticleSystem& s,
     }
     dt = std::clamp(dt, 0.f, .1f);
     // Stopped non-cleared particles continue draining, but paused ones freeze.
-    for (auto& p : s.particles) {
+    std::size_t survivors = 0;
+    for (std::size_t index = 0; index < s.particles.size(); ++index) {
+        auto p = s.particles[index];
         p.age += dt;
         p.velocity = (p.velocity + s.gravity * dt) * (std::exp(-s.drag * dt));
         const Vec3 next = p.position + p.velocity * dt;
@@ -68,11 +70,12 @@ inline void step(ParticleSystem& s,
             p.position = next;
         }
         p.rotation += radians(s.angularVelocity) * dt;
+        // Stable compaction preserves alpha-blending order and does not allocate.
+        if (p.age < p.lifetime) {
+            s.particles.set(survivors++, p);
+        }
     }
-    s.particles.erase(std::remove_if(s.particles.begin(),
-                                     s.particles.end(),
-                                     [](const Particle& p) { return p.age >= p.lifetime; }),
-                      s.particles.end());
+    s.particles.resize(survivors);
     int count = s.emitRequest;
     s.emitRequest = 0;
     if (s.playing) {
@@ -102,7 +105,8 @@ inline void step(ParticleSystem& s,
             s.playing = false;
         }
     }
-    const std::size_t capacity = std::size_t(std::clamp(s.maxParticles, 1, 10000));
+    const std::size_t capacity =
+        std::min(s.particles.capacity(), std::size_t(std::clamp(s.maxParticles, 1, 10000)));
     if (s.particles.size() > capacity) {
         s.particles.resize(capacity);
     }
@@ -154,25 +158,27 @@ inline void update(World& world,
                    float previewSpeed,
                    const CollisionQuery& query = {}) {
     std::size_t live = 0;
-    world.each<ParticleSystem>([&](Entity, ParticleSystem& s) { live += s.particles.size(); });
+    world.eachMutable<ParticleSystem>(
+        [&](Entity, ParticleSystem& s) { live += s.particles.size(); });
     std::size_t budget = live >= 50000 ? 0 : 50000 - live;
-    world.each<Transform, ParticleSystem>([&](Entity e, const Transform& t, ParticleSystem& s) {
-        if (!playing && !paused && e != preview) {
-            s.clear();
-            s.started = false;
-            s.playing = false;
-            s.paused = false;
-            return;
-        }
-        s.preview = !playing && !paused;
-        if (!isActive(world, e) || paused) {
-            return;
-        }
-        step(s, t, dt * (s.preview ? previewSpeed : 1.f), budget, e, query);
-    });
+    world.eachMutable<Transform, ParticleSystem>(
+        [&](Entity e, const Transform& t, ParticleSystem& s) {
+            if (!playing && !paused && e != preview) {
+                s.clear();
+                s.started = false;
+                s.playing = false;
+                s.paused = false;
+                return;
+            }
+            s.preview = !playing && !paused;
+            if (!isActive(world, e) || paused) {
+                return;
+            }
+            step(s, t, dt * (s.preview ? previewSpeed : 1.f), budget, e, query);
+        });
 }
 inline void reset(World& world) {
-    world.each<ParticleSystem>([](Entity, ParticleSystem& s) {
+    world.eachMutable<ParticleSystem>([](Entity, ParticleSystem& s) {
         s.stop();
         s.started = false;
         s.preview = false;

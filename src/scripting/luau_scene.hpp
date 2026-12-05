@@ -3,6 +3,7 @@
 #include "core/components.hpp"
 #include "core/ecs.hpp"
 #include "scripting/luau_fields.hpp"
+#include "scripting/native_storage.hpp"
 #include <functional>
 #include <list>
 #include <string>
@@ -24,6 +25,7 @@ class LuauScene {
     void setSelf(Entity entity);
     void setAssetRoot(const std::filesystem::path& root) {
         assets_.root = root;
+        assets_.runtimeFiles = RuntimeFiles::find(root);
     }
     void setExports(const std::vector<LegacyExportField>& fields);
     void start();
@@ -48,7 +50,7 @@ class LuauScene {
     struct Task {
         lua_State* thread = nullptr;
         int reference = 0, objectReference = 0;
-        std::string callback;
+        ScriptText callback;
         double seconds = 0;
         Entity audioEntity;
         int audioEvent = -1;
@@ -57,7 +59,7 @@ class LuauScene {
         unsigned sequence = 0;
         Entity owner;
     };
-    std::list<Task> tasks_;
+    ScriptList<Task> tasks_;
     Task* currentTask_ = nullptr;
     Entity selfEntity_;
     void resume(Task& task, int arguments);
@@ -70,8 +72,8 @@ class LuauScene {
     std::string apiError_;
     MeshHandle meshes_[5];
     std::function<void(std::string_view)> error_;
-    std::vector<Entry> entries_;
-    std::vector<Entity> query_;
+    ScriptArray<Entry> entries_;
+    ScriptArray<Entity> query_;
     bool active_ = false, stopping_ = false, started_ = false;
     void pushObject(Entity e, bool owned = false);
     void call(const char* name,

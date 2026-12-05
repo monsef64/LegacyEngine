@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/math.hpp"
+#include "memory/tracked_allocator.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -16,6 +17,9 @@ struct Vertex {
     float u = 0, v = 0;
 };
 
+template <class T>
+using MeshOwnedArray = std::vector<T, LowMemory::TrackedAllocator<T, LowMemory::Tag::Meshes>>;
+
 struct MeshData {
     enum class Topology {
         Triangles, // every three vertices form one triangle, and it is lit
@@ -23,7 +27,7 @@ struct MeshData {
     };
 
     Topology topology = Topology::Triangles;
-    std::vector<Vertex> vertices;
+    MeshOwnedArray<Vertex> vertices;
 };
 
 // Only the side of a triangle on which its vertices run counter-clockwise is
@@ -42,7 +46,20 @@ MeshData makeGrid(int cells, float cellSize);
 // Refers to a mesh held by the Renderer. The default value is "no mesh".
 struct MeshHandle {
     std::uint32_t id = UINT32_MAX;
+    constexpr std::uint16_t index() const noexcept {
+        return std::uint16_t(id);
+    }
+    constexpr std::uint16_t generation() const noexcept {
+        return std::uint16_t(id >> 16);
+    }
+    explicit constexpr operator bool() const noexcept {
+        return id != UINT32_MAX;
+    }
+    static constexpr MeshHandle make(std::uint16_t index, std::uint16_t generation) noexcept {
+        return {std::uint32_t(generation) << 16 | index};
+    }
 };
+static_assert(sizeof(MeshHandle) == 4, "Mesh handles must remain 32 bits");
 
 // Round shapes centred at the origin. Capsule's cylindrical section runs along Y.
 MeshData makeSphere(float radius);
@@ -59,3 +76,20 @@ inline std::vector<Vec3> coneHullVertices() {
     }
     return vertices;
 }
+
+// Slot metadata stays alive after GPU deletion. Exhausted generations retire;
+// generation zero deliberately preserves the historic built-in primitive IDs.
+struct MeshSlotIdentity {
+    std::uint16_t generation = 0;
+    bool retired = false;
+    void invalidate() noexcept {
+        if (generation == UINT16_MAX) {
+            retired = true;
+        } else {
+            ++generation;
+        }
+    }
+    bool matches(MeshHandle h, std::size_t index) const noexcept {
+        return h && !retired && h.index() == index && h.generation() == generation;
+    }
+};

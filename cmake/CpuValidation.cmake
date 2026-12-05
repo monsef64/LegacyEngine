@@ -1,0 +1,38 @@
+# Opt-in manually invoked checks; no CTest registration or runtime dependencies.
+foreach(check chunked-upload buffer-upload texture-upload path-validation allocator-pressure)
+  string(REPLACE "-" "_" target "legacy_validate_${check}")
+  add_executable(${target} EXCLUDE_FROM_ALL docs/manual/${check}.cpp)
+  target_link_libraries(${target} PRIVATE legacy_low_memory glad Threads::Threads)
+endforeach()
+add_executable(legacy_validate_physics EXCLUDE_FROM_ALL
+  docs/manual/physics-runtime.cpp src/physics/physics.cpp src/rendering/mesh.cpp)
+target_link_libraries(legacy_validate_physics PRIVATE legacy_low_memory SDL3::SDL3
+  Jolt glad legacy_models meshoptimizer Threads::Threads)
+add_executable(legacy_validate_physics_oom EXCLUDE_FROM_ALL
+  docs/manual/physics-oom.cpp src/physics/physics.cpp src/rendering/mesh.cpp)
+target_compile_definitions(legacy_validate_physics_oom PRIVATE LEGACY_PHYSICS_FAULT_INJECTION=1)
+target_link_libraries(legacy_validate_physics_oom PRIVATE legacy_low_memory SDL3::SDL3
+  Jolt glad legacy_models meshoptimizer Threads::Threads)
+add_executable(legacy_validate_vfs EXCLUDE_FROM_ALL docs/manual/package-streaming.cpp)
+target_include_directories(legacy_validate_vfs PRIVATE third_party/monocypher)
+target_link_libraries(legacy_validate_vfs PRIVATE legacy_game_export SDL3::SDL3
+  glad libzstd_static legacy_lz4 Threads::Threads)
+add_executable(legacy_validate_export EXCLUDE_FROM_ALL docs/manual/export-runtime.cpp)
+target_link_libraries(legacy_validate_export PRIVATE legacy_game_export SDL3::SDL3 glad)
+add_custom_target(legacy_cpu_validation
+  COMMAND $<TARGET_FILE:legacy_validate_chunked_upload>
+  COMMAND $<TARGET_FILE:legacy_validate_buffer_upload>
+  COMMAND $<TARGET_FILE:legacy_validate_texture_upload>
+  COMMAND $<TARGET_FILE:legacy_validate_path_validation>
+  COMMAND $<TARGET_FILE:legacy_validate_allocator_pressure>
+  COMMAND $<TARGET_FILE:legacy_validate_physics>
+  COMMAND $<TARGET_FILE:legacy_validate_physics_oom>
+  COMMAND $<TARGET_FILE:legacy_validate_vfs>
+  COMMAND $<TARGET_FILE:legacy_validate_export> $<TARGET_FILE:LegacyPlayer> "${CMAKE_SOURCE_DIR}/data"
+  COMMAND "${CMAKE_SOURCE_DIR}/.cache/export-runtime-manual/Output/ExportProbe${CMAKE_EXECUTABLE_SUFFIX}" --validate-package
+  DEPENDS legacy_validate_chunked_upload legacy_validate_buffer_upload
+    legacy_validate_texture_upload legacy_validate_path_validation
+    legacy_validate_allocator_pressure legacy_validate_physics legacy_validate_physics_oom legacy_validate_vfs
+    legacy_validate_export LegacyPlayer
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  USES_TERMINAL)

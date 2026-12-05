@@ -15,20 +15,20 @@ void generateMeshLODs(const AssetManager& assets, const std::string& path) {
     if (mesh.vertices.size() < 24) {
         throw std::runtime_error("Mesh is already too small to simplify");
     }
-    std::vector<unsigned> remap(mesh.vertices.size()), indices(mesh.vertices.size());
+    MeshOwnedArray<unsigned> remap(mesh.vertices.size()), indices(mesh.vertices.size());
     const auto count = meshopt_generateVertexRemap(remap.data(),
                                                    nullptr,
                                                    mesh.vertices.size(),
                                                    mesh.vertices.data(),
                                                    mesh.vertices.size(),
                                                    sizeof(Vertex));
-    std::vector<Vertex> vertices(count);
+    MeshOwnedArray<Vertex> vertices(count);
     meshopt_remapVertexBuffer(
         vertices.data(), mesh.vertices.data(), mesh.vertices.size(), sizeof(Vertex), remap.data());
     meshopt_remapIndexBuffer(indices.data(), nullptr, mesh.vertices.size(), remap.data());
     Json levels = Json::array();
     for (int level = 1; level <= 2; ++level) {
-        std::vector<unsigned> simplified(indices.size());
+        MeshOwnedArray<unsigned> simplified(indices.size());
         const std::size_t target = std::max(
             std::size_t(3), (std::size_t(indices.size() * (level == 1 ? .5 : .2)) / 3) * 3);
         const auto size = meshopt_simplify(simplified.data(),

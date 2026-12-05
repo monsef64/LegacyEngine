@@ -1,7 +1,8 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <condition_variable>
-#include <deque>
+#include <cstddef>
 #include <functional>
 #include <future>
 #include <memory>
@@ -19,7 +20,8 @@ inline unsigned backgroundWorkerCount() {
 class WorkerPool {
     std::mutex mutex_;
     std::condition_variable changed_;
-    std::deque<std::function<void()>> queue_;
+    std::array<std::function<void()>, 32> queue_;
+    std::size_t head_ = 0, queued_ = 0;
     std::vector<std::thread> workers_;
     bool stopping_ = false;
     WorkerPool() {
@@ -30,12 +32,14 @@ class WorkerPool {
                         std::function<void()> job;
                         {
                             std::unique_lock<std::mutex> lock(mutex_);
-                            changed_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
-                            if (stopping_ && queue_.empty()) {
+                            changed_.wait(lock, [this] { return stopping_ || queued_ != 0; });
+                            if (stopping_ && queued_ == 0) {
                                 return;
                             }
-                            job = std::move(queue_.front());
-                            queue_.pop_front();
+                            job = std::move(queue_[head_]);
+                            queue_[head_] = {};
+                            head_ = (head_ + 1) % queue_.size();
+                            --queued_;
                         }
                         job(); // packaged_task captures exceptions in its future.
                     }
@@ -74,14 +78,17 @@ class WorkerPool {
     template <class Function>
     auto submit(Function function) -> std::optional<std::future<std::invoke_result_t<Function>>> {
         using Result = std::invoke_result_t<Function>;
-        auto task = std::make_shared<std::packaged_task<Result()>>(std::move(function));
-        auto future = task->get_future();
+        std::future<Result> future;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (stopping_ || queue_.size() >= 32) {
+            if (stopping_ || queued_ == queue_.size()) {
                 return std::nullopt;
             }
-            queue_.emplace_back([task] { (*task)(); });
+            // Check bounded admission before allocating promise/task storage.
+            auto task = std::make_shared<std::packaged_task<Result()>>(std::move(function));
+            future = task->get_future();
+            queue_[(head_ + queued_) % queue_.size()] = [task] { (*task)(); };
+            ++queued_;
         }
         changed_.notify_one();
         return std::optional<std::future<Result>>(std::move(future));

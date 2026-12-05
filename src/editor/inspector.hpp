@@ -127,10 +127,16 @@ inline bool editVector(const char* label,
     return true;
 }
 inline void drawParticleSettings(ParticleSystem& p, const AssetManager* assets) {
+    static std::string error;
     if (ImGui::BeginCombo("Preset", "Select preset...")) {
         for (int i = 0; i < particlePresetCount; ++i) {
             if (ImGui::Selectable(particlePresetNames[i])) {
-                applyParticlePreset(p, i);
+                try {
+                    applyParticlePreset(p, i);
+                    error.clear();
+                } catch (const std::exception& e) {
+                    error = inspectorError(e);
+                }
             }
         }
         ImGui::EndCombo();
@@ -264,12 +270,11 @@ inline void drawParticleSettings(ParticleSystem& p, const AssetManager* assets) 
         }
         ImGui::EndDragDropTarget();
     }
-    static std::string error;
     if (changed) {
         try {
             const auto settings = Particles::parse(edited);
             const bool restart = settings.localSpace != p.localSpace || settings.seed != p.seed;
-            static_cast<ParticleSettings&>(p) = settings;
+            p.applySettings(settings);
             if (restart) {
                 p.restart();
             }
@@ -844,7 +849,14 @@ inline void drawInspector(World& world,
         return;
     }
     placeEditorPanel(rect);
+    static std::string componentAllocationError;
     if (beginEditorPanel("Inspector", fixedPanelFlags)) {
+        if (!componentAllocationError.empty()) {
+            ImGui::TextWrapped("%s", componentAllocationError.c_str());
+            if (ImGui::SmallButton("Dismiss allocation error")) {
+                componentAllocationError.clear();
+            }
+        }
         if (assets && modelAsset(selectedAsset)) {
             ImGui::BeginDisabled(editingGizmo || runtime);
             drawModelImportInspector(world, *assets, selectedAsset);
@@ -2608,10 +2620,17 @@ inline void drawInspector(World& world,
                     world.add(selected, MeshRenderer{meshes[0]});
                 }
                 if (!world.has<ParticleSystem>(selected) && ImGui::MenuItem("Particle System")) {
-                    if (!world.has<Transform>(selected)) {
-                        world.add(selected, Transform{});
+                    try {
+                        ParticleSystem value;
+                        value.prepareStorage();
+                        if (!world.has<Transform>(selected)) {
+                            world.add(selected, Transform{});
+                        }
+                        world.add(selected, std::move(value));
+                        componentAllocationError.clear();
+                    } catch (const std::exception& e) {
+                        componentAllocationError = inspectorError(e);
                     }
-                    world.add(selected, ParticleSystem{});
                 }
                 if (ImGui::BeginMenu("Physics")) {
                     if (!world.has<CharacterController>(selected) &&

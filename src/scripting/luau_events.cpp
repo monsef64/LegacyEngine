@@ -4,18 +4,18 @@
 #include <algorithm>
 namespace {
 struct Event {
-    std::string name;
-    std::vector<LuauVM::EventValue> values;
+    ScriptText name;
+    ScriptArray<LuauVM::StoredEventValue> values;
 };
-std::deque<Event> queue;
-std::vector<LuauVM*> subscribers;
+ScriptDeque<Event> queue;
+ScriptArray<LuauVM*> subscribers;
 constexpr std::size_t maxQueued = 256, maxListeners = 128, maxArguments = 8;
-void pushValue(lua_State* L, const LuauVM::EventValue& value) {
+void pushValue(lua_State* L, const LuauVM::StoredEventValue& value) {
     if (auto* v = std::get_if<bool>(&value)) {
         lua_pushboolean(L, *v);
     } else if (auto* v = std::get_if<double>(&value)) {
         lua_pushnumber(L, *v);
-    } else if (auto* v = std::get_if<std::string>(&value)) {
+    } else if (auto* v = std::get_if<ScriptText>(&value)) {
         lua_pushlstring(L, v->data(), v->size());
     } else if (auto* r = std::get_if<LuauVM::Resolution>(&value)) {
         lua_createtable(L, 0, 3);
@@ -40,8 +40,26 @@ bool LuauVM::postEvent(std::string name, std::vector<EventValue> values) {
             return false;
         }
     }
-    queue.push_back({std::move(name), std::move(values)});
-    return true;
+    try {
+        ScriptArray<StoredEventValue> stored;
+        stored.reserve(values.size());
+        for (const auto& value : values) {
+            std::visit(
+                [&](const auto& item) {
+                    using T = std::decay_t<decltype(item)>;
+                    if constexpr (std::is_same_v<T, std::string>) {
+                        stored.emplace_back(ScriptText(item.data(), item.size()));
+                    } else {
+                        stored.emplace_back(item);
+                    }
+                },
+                value);
+        }
+        queue.push_back({ScriptText(name.data(), name.size()), std::move(stored)});
+        return true;
+    } catch (const std::bad_alloc&) {
+        return false; // Public producer API reports queue/admission failure.
+    }
 }
 void LuauVM::clearEvents() {
     queue.clear();
@@ -119,9 +137,21 @@ int LuauVM::eventAPI(lua_State* L) {
         lua_pushvalue(L, 2);
         const int ref = luaL_ref(L, LUA_REGISTRYINDEX);
         const int token = self->nextListener_++;
-        self->listeners_.push_back({std::string(text, length), token, ref});
-        if (std::find(subscribers.begin(), subscribers.end(), self) == subscribers.end()) {
-            subscribers.push_back(self);
+        bool admitted = false;
+        try {
+            // Reserve registry slots before publishing the listener/ref pair.
+            self->listeners_.reserve(self->listeners_.size() + 1);
+            if (std::find(subscribers.begin(), subscribers.end(), self) == subscribers.end()) {
+                subscribers.push_back(self);
+            }
+            self->listeners_.push_back({ScriptText(text, length), token, ref});
+            admitted = true;
+        } catch (const std::bad_alloc&) {
+            luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        }
+        // No live exception or owning temporary across Lua's error boundary.
+        if (!admitted) {
+            return luaL_error(L, "Native event listener budget exhausted");
         }
         lua_pushinteger(L, token);
         return 1;
@@ -163,7 +193,7 @@ int LuauVM::eventAPI(lua_State* L) {
     lua_pushboolean(L, postEvent(std::string(text, length), std::move(values)));
     return 1;
 }
-void LuauVM::receiveEvent(const std::string& name, const std::vector<EventValue>& values) {
+void LuauVM::receiveEvent(const ScriptText& name, const ScriptArray<StoredEventValue>& values) {
 
     if (scene_ && !scene_->receivesEvents()) {
         return;

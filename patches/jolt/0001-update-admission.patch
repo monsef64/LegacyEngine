@@ -1,0 +1,849 @@
+--- a/Jolt/Core/FixedSizeFreeList.h
++++ b/Jolt/Core/FixedSizeFreeList.h
+@@ -3,6 +3,8 @@
+ // SPDX-License-Identifier: MIT
+ 
+ #pragma once
++#include <new>
++#define JPH_LEGACY_MEMORY_REVISION 2
+ 
+ #include <Jolt/Core/NonCopyable.h>
+ #include <Jolt/Core/Mutex.h>
+@@ -85,6 +87,9 @@
+ 	inline void				Init(uint inMaxObjects, uint inPageSize);
+ 
+ 	/// Lockless construct a new object, inParameters are passed on to the constructor
++	/// Owner-thread admission only: reserve pages before jobs can allocate.
++	void ReserveAllPages();
++
+ 	template <typename... Parameters>
+ 	inline uint32			ConstructObject(Parameters &&... inParameters);
+ 
+--- a/Jolt/Core/FixedSizeFreeList.inl
++++ b/Jolt/Core/FixedSizeFreeList.inl
+@@ -47,6 +47,23 @@
+ 
+ 	// Set first free object (with tag 0)
+ 	mFirstFreeObjectAndTag = cInvalidObjectIndex;
++}
++
++template <typename Object>
++void FixedSizeFreeList<Object>::ReserveAllPages()
++{
++	// Must not race ConstructObject. Each committed page remains valid if a
++	// later allocation throws, so admission can be retried without lost slots.
++	lock_guard lock(mPageMutex);
++	while (mNumObjectsAllocated / mPageSize < mNumPages)
++	{
++		uint32 page = mNumObjectsAllocated / mPageSize;
++		auto *storage = reinterpret_cast<ObjectStorage *>(AlignedAllocate(mPageSize * sizeof(ObjectStorage), max<size_t>(alignof(ObjectStorage), JPH_CACHE_LINE_SIZE)));
++		if (storage == nullptr)
++			throw std::bad_alloc();
++		mPages[page] = storage;
++		mNumObjectsAllocated += mPageSize;
++	}
+ }
+ 
+ template <typename Object>
+--- a/Jolt/Core/JobSystemThreadPool.h
++++ b/Jolt/Core/JobSystemThreadPool.h
+@@ -37,6 +37,9 @@
+ 	using InitExitFunction = function<void(int)>;
+ 	void					SetThreadInitFunction(const InitExitFunction &inInitFunction)	{ mThreadInitFunction = inInitFunction; }
+ 	void					SetThreadExitFunction(const InitExitFunction &inExitFunction)	{ mThreadExitFunction = inExitFunction; }
++
++	/// Call between updates, when no jobs are live. May throw on admission.
++	void LegacyReserveJobs() { mJobs.ReserveAllPages(); }
+ 
+ 	/// Initialize the thread pool
+ 	/// @param inMaxJobs Max number of jobs that can be allocated at any time
+--- a/Jolt/Physics/Collision/BroadPhase/BroadPhase.h
++++ b/Jolt/Physics/Collision/BroadPhase/BroadPhase.h
+@@ -36,6 +36,9 @@
+ 
+ 	/// Must be called just before updating the broadphase when none of the body mutexes are locked
+ 	virtual void		FrameSync()															{ /* Optionally overridden by implementation */ }
++
++	/// Owner-thread allocation admission, before LockModifications/jobs.
++	virtual void LegacyReserveUpdate() {}
+ 
+ 	/// Must be called before UpdatePrepare to prevent modifications from being made to the tree
+ 	virtual void		LockModifications()													{ /* Optionally overridden by implementation */ }
+--- a/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.h
++++ b/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.h
+@@ -22,7 +22,8 @@
+ 	// Implementing interface of BroadPhase (see BroadPhase for documentation)
+ 	virtual void			Init(BodyManager *inBodyManager, const BroadPhaseLayerInterface &inLayerInterface) override;
+ 	virtual void			Optimize() override;
+-	virtual void			FrameSync() override;
++	virtual void		FrameSync() override;
++	virtual void LegacyReserveUpdate() override;
+ 	virtual void			LockModifications() override;
+ 	virtual	UpdateState		UpdatePrepare() override;
+ 	virtual void			UpdateFinalize(const UpdateState &inUpdateState) override;
+--- a/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.cpp
++++ b/Jolt/Physics/Collision/BroadPhase/BroadPhaseQuadTree.cpp
+@@ -53,6 +53,14 @@
+ 		mLayers[l].SetName(inLayerInterface.GetBroadPhaseLayerName(BroadPhaseLayer(BroadPhaseLayer::Type(l))));
+ #endif // JPH_EXTERNAL_PROFILE || JPH_PROFILE_ENABLED
+ 	}
++}
++
++void BroadPhaseQuadTree::LegacyReserveUpdate()
++{
++	// No update/query mutation is in flight at the engine owner boundary.
++	mAllocator.ReserveAllPages();
++	for (uint l = 0; l < mNumLayers; ++l)
++		mLayers[l].LegacyReserveUpdate();
+ }
+ 
+ void BroadPhaseQuadTree::FrameSync()
+--- a/Jolt/Physics/Collision/BroadPhase/QuadTree.h
++++ b/Jolt/Physics/Collision/BroadPhase/QuadTree.h
+@@ -180,6 +180,8 @@
+ 	/// Check if there is anything in the tree
+ 	inline bool					HasBodies() const					{ return mNumBodies != 0; }
+ 
++	void LegacyReserveUpdate();
++
+ 	/// Check if the tree needs an UpdatePrepare/Finalize()
+ 	inline bool					IsDirty() const						{ return mIsDirty; }
+ 
+@@ -302,7 +304,7 @@
+ 	inline bool					TryCreateNewRoot(TrackingVector &ioTracking, atomic<uint32> &ioRootNodeIndex, NodeID inLeafID, const AABox &inLeafBounds, int inLeafNumBodies);
+ 
+ 	/// Build a tree for ioBodyIDs, returns the NodeID of the root (which will be the ID of a single body if inNumber = 1). All tree levels up to inMaxDepthMarkChanged will be marked as 'changed'.
+-	NodeID						BuildTree(const BodyVector &inBodies, TrackingVector &ioTracking, NodeID *ioNodeIDs, int inNumber, uint inMaxDepthMarkChanged, AABox &outBounds);
++	NodeID						BuildTree(const BodyVector &inBodies, TrackingVector &ioTracking, NodeID *ioNodeIDs, int inNumber, uint inMaxDepthMarkChanged, AABox &outBounds, Vec3 *inCenters = nullptr);
+ 
+ 	/// Sorts ioNodeIDs spatially into 2 groups. Second groups starts at ioNodeIDs + outMidPoint.
+ 	/// After the function returns ioNodeIDs and ioNodeCenters will be shuffled
+@@ -325,6 +327,9 @@
+ #endif
+ 
+ 	/// Allocator that controls adding / freeing nodes
++	Array<NodeID> mLegacyUpdateNodeIDs;
++	Array<Vec3> mLegacyUpdateCenters;
++
+ 	Allocator *					mAllocator = nullptr;
+ 
+ 	/// This is a list of nodes that must be deleted after the trees are swapped and the old tree is no longer in use
+--- a/Jolt/Physics/Collision/BroadPhase/QuadTree.cpp
++++ b/Jolt/Physics/Collision/BroadPhase/QuadTree.cpp
+@@ -153,38 +153,36 @@
+ 
+ QuadTree::~QuadTree()
+ {
++	// A layer array is fully constructed before the individual Init calls.
++	// Failed world admission may leave this layer uninitialized/rootless.
++	if (mAllocator == nullptr || mRootNode[mRootNodeIndex].mIndex == cInvalidNodeIndex)
++		return;
++
+ 	// Get rid of any nodes that are still to be freed
+ 	DiscardOldTree();
+ 
+ 	// Get the current root node
+ 	const RootNode &root_node = GetCurrentRoot();
+ 
+-	// Collect all bodies
++	// Use the dying nodes' parent fields as an intrusive work list. The old
++	// query tree was discarded above, and no query/job may race destruction.
++	// Unlike the local array stack this cannot grow/throw on a deep tree.
+ 	Allocator::Batch free_batch;
+-	Array<NodeID, STLLocalAllocator<NodeID, cStackSize>> node_stack;
+-	node_stack.reserve(cStackSize);
+-	node_stack.push_back(root_node.GetNodeID());
+-	JPH_ASSERT(node_stack.front().IsValid());
+-	if (node_stack.front().IsNode())
+-	{
+-		do
+-		{
+-			// Process node
+-			NodeID node_id = node_stack.back();
+-			node_stack.pop_back();
+-			JPH_ASSERT(!node_id.IsBody());
+-			uint32 node_idx = node_id.GetNodeIndex();
+-			const Node &node = mAllocator->Get(node_idx);
+-
+-			// Recurse and get all child nodes
+-			for (NodeID child_node_id : node.mChildNodeID)
+-				if (child_node_id.IsValid() && child_node_id.IsNode())
+-					node_stack.push_back(child_node_id);
+-
+-			// Mark node to be freed
+-			mAllocator->AddObjectToBatch(free_batch, node_idx);
+-		}
+-		while (!node_stack.empty());
++	uint32 pending = root_node.GetNodeID().GetNodeIndex();
++	mAllocator->Get(pending).mParentNodeIndex = cInvalidNodeIndex;
++	while (pending != cInvalidNodeIndex)
++	{
++		uint32 index = pending;
++		Node &node = mAllocator->Get(index);
++		pending = node.mParentNodeIndex.load(memory_order_relaxed);
++		for (NodeID child : node.mChildNodeID)
++			if (child.IsValid() && child.IsNode())
++			{
++				uint32 child_index = child.GetNodeIndex();
++				mAllocator->Get(child_index).mParentNodeIndex = pending;
++				pending = child_index;
++			}
++		mAllocator->AddObjectToBatch(free_batch, index);
+ 	}
+ 
+ 	// Now free all nodes
+@@ -263,6 +261,12 @@
+ 	return bounds;
+ }
+ 
++void QuadTree::LegacyReserveUpdate()
++{
++	mLegacyUpdateNodeIDs.resize(mNumBodies);
++	mLegacyUpdateCenters.resize(mNumBodies);
++}
++
+ void QuadTree::UpdatePrepare(const BodyVector &inBodies, TrackingVector &ioTracking, UpdateState &outUpdateState, bool inFullRebuild)
+ {
+ #ifdef JPH_ENABLE_ASSERTS
+@@ -289,7 +293,10 @@
+ #endif
+ 
+ 	// Create space for all body ID's
+-	NodeID *node_ids = new NodeID [mNumBodies];
++	// Legacy engine admits these arrays before any update locks/jobs.
++	// Keep ordinary Jolt callers compatible by admitting here as a fallback.
++	LegacyReserveUpdate();
++	NodeID *node_ids = mLegacyUpdateNodeIDs.data();
+ 	NodeID *cur_node_id = node_ids;
+ 
+ 	// Collect all bodies
+@@ -373,7 +380,7 @@
+ 
+ 		// Build new tree
+ 		AABox root_bounds;
+-		root_node_id = BuildTree(inBodies, ioTracking, node_ids, num_node_ids, cMaxDepthMarkChanged, root_bounds);
++		root_node_id = BuildTree(inBodies, ioTracking, node_ids, num_node_ids, cMaxDepthMarkChanged, root_bounds, mLegacyUpdateCenters.data());
+ 
+ 		if (root_node_id.IsBody())
+ 		{
+@@ -394,7 +401,7 @@
+ 	}
+ 
+ 	// Delete temporary data
+-	delete [] node_ids;
++	// Reusable update arrays are retained until tree destruction.
+ 
+ 	outUpdateState.mRootNodeID = root_node_id;
+ }
+@@ -524,7 +531,7 @@
+ 	}
+ }
+ 
+-QuadTree::NodeID QuadTree::BuildTree(const BodyVector &inBodies, TrackingVector &ioTracking, NodeID *ioNodeIDs, int inNumber, uint inMaxDepthMarkChanged, AABox &outBounds)
++QuadTree::NodeID QuadTree::BuildTree(const BodyVector &inBodies, TrackingVector &ioTracking, NodeID *ioNodeIDs, int inNumber, uint inMaxDepthMarkChanged, AABox &outBounds, Vec3 *inCenters)
+ {
+ 	// Trivial case: No bodies in tree
+ 	if (inNumber == 0)
+@@ -547,7 +554,7 @@
+ 	}
+ 
+ 	// Calculate centers of all bodies that are to be inserted
+-	Vec3 *centers = new Vec3 [inNumber];
++	Vec3 *centers = inCenters != nullptr? inCenters : new Vec3 [inNumber];
+ 	JPH_ASSERT(IsAligned(centers, JPH_VECTOR_ALIGNMENT));
+ 	Vec3 *c = centers;
+ 	for (const NodeID *n = ioNodeIDs, *n_end = ioNodeIDs + inNumber; n < n_end; ++n, ++c)
+@@ -657,7 +664,8 @@
+ 	}
+ 
+ 	// Delete temporary data
+-	delete [] centers;
++	if (inCenters == nullptr)
++		delete [] centers;
+ 
+ 	// Store bounding box of root
+ 	outBounds.mMin = stack[0].mNodeBoundsMin;
+--- a/Jolt/Physics/PhysicsSystem.h
++++ b/Jolt/Physics/PhysicsSystem.h
+@@ -152,6 +152,12 @@
+ 
+ 	/// Removes a step listener
+ 	void						RemoveStepListener(PhysicsStepListener *inListener);
++
++	/// LegacyEngine fork revision 1. Owner-thread admission of native update
++	/// pools/tree buffers. No native step is started if allocation throws.
++	void LegacyReserveUpdate();
++	/// Bound for one rigid-body collision step, zero means unsupported soft bodies.
++	size_t LegacyGetUpdateScratchSize() const;
+ 
+ 	/// Simulate the system.
+ 	/// The world steps for a total of inDeltaTime seconds. This is divided in inCollisionSteps iterations.
+--- a/Jolt/Physics/PhysicsSystem.cpp
++++ b/Jolt/Physics/PhysicsSystem.cpp
+@@ -129,6 +129,30 @@
+ 	mStepListeners.pop_back();
+ }
+ 
++size_t PhysicsSystem::LegacyGetUpdateScratchSize() const
++{
++	if (mBodyManager.GetBodyStats().mNumSoftBodies != 0)
++		return 0; // Soft-body geometry has a separate, unbounded scratch contract.
++	auto aligned = [](size_t n) { return AlignUp(n, JPH_RVECTOR_ALIGNMENT); };
++	const uint32 bodies = mBodyManager.GetNumBodies(); // Sleeping bodies can wake.
++	const uint32 contacts = mContactManager.GetMaxConstraints();
++	const uint32 constraints = mConstraintManager.GetNumConstraints();
++	return aligned(sizeof(PhysicsUpdateContext::Step))
++		+ aligned(size_t(mPhysicsSettings.mMaxInFlightBodyPairs) * sizeof(BodyPair))
++		+ aligned(size_t(constraints) * sizeof(Constraint *))
++		+ aligned(mContactManager.LegacyConstraintBytes())
++		+ mIslandBuilder.LegacyScratchBytes(bodies, contacts, constraints)
++		+ (mPhysicsSettings.mUseLargeIslandSplitter? mLargeIslandSplitter.LegacyScratchBytes(bodies, contacts, constraints) : 0)
++		+ aligned(size_t(bodies) * sizeof(CCDBody))
++		+ aligned(size_t(bodies) * sizeof(int))
++		+ aligned(size_t(bodies) * sizeof(CCDBody *));
++}
++
++void PhysicsSystem::LegacyReserveUpdate()
++{
++	mBroadPhase->LegacyReserveUpdate();
++}
++
+ EPhysicsUpdateError PhysicsSystem::Update(float inDeltaTime, int inCollisionSteps, TempAllocator *inTempAllocator, JobSystem *inJobSystem)
+ {
+ 	JPH_PROFILE_FUNCTION();
+@@ -616,7 +640,7 @@
+ 
+ 	// Return any errors
+ 	EPhysicsUpdateError errors = static_cast<EPhysicsUpdateError>(context.mErrors.load(memory_order_acquire));
+-	JPH_ASSERT(errors == EPhysicsUpdateError::None, "An error occurred during the physics update, see EPhysicsUpdateError for more information");
++	JPH_ASSERT((uint32(errors) & ~uint32(EPhysicsUpdateError::LegacyOutOfMemory)) == 0, "An error occurred during the physics update, see EPhysicsUpdateError for more information");
+ 	return errors;
+ }
+ 
+@@ -1156,7 +1180,22 @@
+ 			ReductionCollideShapeCollector collector(this, body1, body2);
+ 
+ 			// Perform collision detection between the two shapes
+-			mSimCollideBodyVsBody(*body1, *body2, transform1, transform2, settings, collector, shape_filter);
++			try
++			{
++				mSimCollideBodyVsBody(*body1, *body2, transform1, transform2, settings, collector, shape_filter);
++			}
++			catch (const std::bad_alloc &)
++			{
++				// Cached pair/previously completed constraints remain valid. Wake
++				// either body before solving any partially collected contacts.
++				ioContactAllocator.mErrors |= EPhysicsUpdateError::LegacyOutOfMemory;
++				BodyID ids[2];
++				int count = 0;
++				if (body1->IsDynamic() && !body1->IsActive()) ids[count++] = body1->GetID();
++				if (body2->IsDynamic() && !body2->IsActive()) ids[count++] = body2->GetID();
++				mBodyManager.ActivateBodies(ids, count);
++				return;
++			}
+ 
+ 			// Add the contacts
+ 			for (ContactManifold &manifold : collector.mManifolds)
+@@ -1255,7 +1294,22 @@
+ 			NonReductionCollideShapeCollector collector(this, ioContactAllocator, body1, body2, body_pair_handle);
+ 
+ 			// Perform collision detection between the two shapes
+-			mSimCollideBodyVsBody(*body1, *body2, transform1, transform2, settings, collector, shape_filter);
++			try
++			{
++				mSimCollideBodyVsBody(*body1, *body2, transform1, transform2, settings, collector, shape_filter);
++			}
++			catch (const std::bad_alloc &)
++			{
++				// Cached pair/previously completed constraints remain valid. Wake
++				// either body before solving any partially collected contacts.
++				ioContactAllocator.mErrors |= EPhysicsUpdateError::LegacyOutOfMemory;
++				BodyID ids[2];
++				int count = 0;
++				if (body1->IsDynamic() && !body1->IsActive()) ids[count++] = body1->GetID();
++				if (body2->IsDynamic() && !body2->IsActive()) ids[count++] = body2->GetID();
++				mBodyManager.ActivateBodies(ids, count);
++				return;
++			}
+ 
+ 			constraint_created = collector.mConstraintCreated;
+ 		}
+--- a/Jolt/Physics/Constraints/ContactConstraintManager.h
++++ b/Jolt/Physics/Constraints/ContactConstraintManager.h
+@@ -70,6 +70,7 @@
+ 	}
+ 
+ 	/// Sets up the constraint buffer. Should be called before starting collision detection.
++	size_t LegacyConstraintBytes() const { return size_t(mMaxConstraints) * sizeof(ContactConstraint); }
+ 	void						PrepareConstraintBuffer(PhysicsUpdateContext *inContext);
+ 
+ 	/// Max 4 contact points are needed for a stable manifold
+--- a/Jolt/Physics/IslandBuilder.h
++++ b/Jolt/Physics/IslandBuilder.h
+@@ -20,6 +20,8 @@
+ public:
+ 	/// Destructor
+ 							~IslandBuilder();
++
++	size_t LegacyScratchBytes(uint32 inBodies, uint32 inContacts, uint32 inConstraints) const;
+ 
+ 	/// Initialize the island builder with the maximum amount of bodies that could be active
+ 	void					Init(uint32 inMaxActiveBodies);
+--- a/Jolt/Physics/IslandBuilder.cpp
++++ b/Jolt/Physics/IslandBuilder.cpp
+@@ -38,6 +38,25 @@
+ 	mBodyLinks = new BodyLink [mMaxActiveBodies];
+ 	for (uint32 i = 0; i < mMaxActiveBodies; ++i)
+ 		mBodyLinks[i].mLinkedTo.store(i, memory_order_relaxed);
++}
++
++size_t IslandBuilder::LegacyScratchBytes(uint32 inBodies, uint32 inContacts, uint32 inConstraints) const
++{
++	auto aligned = [](size_t n) { return AlignUp(n, JPH_RVECTOR_ALIGNMENT); };
++	// Contact links; non-contact links; body islands and their ends;
++	// contact/non-contact island indices and ends; sorting arrays; step counts.
++	size_t total = aligned(size_t(inContacts) * sizeof(uint32))
++		+ aligned(size_t(inConstraints) * sizeof(uint32))
++		+ aligned(size_t(inBodies) * sizeof(BodyID))
++		+ 3 * aligned((size_t(inBodies) + 1) * sizeof(uint32))
++		+ aligned(size_t(inContacts) * sizeof(uint32))
++		+ aligned(size_t(inConstraints) * sizeof(uint32))
++		+ 2 * aligned(size_t(inBodies) * sizeof(uint32))
++		+ aligned(size_t(inBodies) * sizeof(uint8));
++#ifdef JPH_VALIDATE_ISLAND_BUILDER
++	total += aligned(size_t(inContacts) * sizeof(LinkValidation));
++#endif
++	return total;
+ }
+ 
+ void IslandBuilder::PrepareContactConstraints(uint32 inMaxContacts, TempAllocator *inTempAllocator)
+--- a/Jolt/Physics/LargeIslandSplitter.h
++++ b/Jolt/Physics/LargeIslandSplitter.h
+@@ -30,6 +30,8 @@
+ 	static constexpr uint	cNumSplits = sizeof(SplitMask) * 8;
+ 	static constexpr uint	cNonParallelSplitIdx = cNumSplits - 1;
+ 	static constexpr uint	cLargeIslandTreshold = 128;							///< If the number of constraints + contacts in an island is larger than this, we will try to split the island
++
++	size_t LegacyScratchBytes(uint32 inBodies, uint32 inContacts, uint32 inConstraints) const;
+ 
+ 	/// Status code for retrieving a batch
+ 	enum class EStatus
+--- a/Jolt/Physics/LargeIslandSplitter.cpp
++++ b/Jolt/Physics/LargeIslandSplitter.cpp
+@@ -15,6 +15,16 @@
+ //#define JPH_LARGE_ISLAND_SPLITTER_DEBUG
+ 
+ JPH_NAMESPACE_BEGIN
++
++size_t LargeIslandSplitter::LegacyScratchBytes(uint32 inBodies, uint32 inContacts, uint32 inConstraints) const
++{
++	auto aligned = [](size_t n) { return AlignUp(n, JPH_RVECTOR_ALIGNMENT); };
++	const size_t count = size_t(inContacts) + inConstraints;
++	// Every large island consumes at least cLargeIslandTreshold entries.
++	const size_t splits = min(size_t(inBodies), count / cLargeIslandTreshold);
++	return aligned(size_t(inBodies) * sizeof(SplitMask))
++		+ 2 * aligned(count * sizeof(uint32)) + aligned(splits * sizeof(Splits));
++}
+ 
+ LargeIslandSplitter::EStatus LargeIslandSplitter::Splits::FetchNextBatch(uint32 &outConstraintsBegin, uint32 &outConstraintsEnd, uint32 &outContactsBegin, uint32 &outContactsEnd, bool &outFirstIteration)
+ {
+--- a/Jolt/Physics/EPhysicsUpdateError.h
++++ b/Jolt/Physics/EPhysicsUpdateError.h
+@@ -9,6 +9,7 @@
+ /// Enum used by PhysicsSystem to report error conditions during the PhysicsSystem::Update call. This is a bit field, multiple errors can trigger in the same update.
+ enum class EPhysicsUpdateError : uint32
+ {
++	LegacyOutOfMemory = 1 << 3, ///< Collision collector allocation failed; reject this completed step.
+ 	None					= 0,			///< No errors
+ 	ManifoldCacheFull		= 1 << 0,		///< The manifold cache is full, this means that the total number of contacts between bodies is too high. Some contacts were ignored. Increase inMaxContactConstraints in PhysicsSystem::Init.
+ 	BodyPairCacheFull		= 1 << 1,		///< The body pair cache is full, this means that too many bodies contacted. Some contacts were ignored. Increase inMaxBodyPairs in PhysicsSystem::Init.
+--- a/Jolt/Core/JobSystemThreadPool.cpp
++++ b/Jolt/Core/JobSystemThreadPool.cpp
+@@ -62,16 +62,26 @@
+ 	// Don't quit the threads
+ 	mQuit = false;
+ 
+-	// Allocate heads
+-	mHeads = reinterpret_cast<atomic<uint> *>(Allocate(sizeof(atomic<uint>) * inNumThreads));
+-	for (int i = 0; i < inNumThreads; ++i)
+-		mHeads[i] = 0;
+-
+-	// Start running threads
+-	JPH_ASSERT(mThreads.empty());
+-	mThreads.reserve(inNumThreads);
+-	for (int i = 0; i < inNumThreads; ++i)
+-		mThreads.emplace_back([this, i] { ThreadMain(i); });
++	// Construction can fail after some workers have started. Join them before
++	// member vector destruction would destroy joinable std::threads.
++	try
++	{
++		// Allocate heads
++		mHeads = reinterpret_cast<atomic<uint> *>(Allocate(sizeof(atomic<uint>) * inNumThreads));
++		for (int i = 0; i < inNumThreads; ++i)
++			mHeads[i] = 0;
++
++		// Start running threads
++		JPH_ASSERT(mThreads.empty());
++		mThreads.reserve(inNumThreads);
++		for (int i = 0; i < inNumThreads; ++i)
++			mThreads.emplace_back([this, i] { ThreadMain(i); });
++	}
++	catch (...)
++	{
++		StopThreads();
++		throw;
++	}
+ #endif
+ }
+ 
+@@ -84,7 +94,12 @@
+ void JobSystemThreadPool::StopThreads()
+ {
+ 	if (mThreads.empty())
++	{
++		// Heads may have been admitted before vector/thread construction failed.
++		Free(mHeads);
++		mHeads = nullptr;
+ 		return;
++	}
+ 
+ 	// Signal threads that we want to stop and wake them up
+ 	mQuit = true;
+--- a/Jolt/Core/JobSystemWithBarrier.cpp
++++ b/Jolt/Core/JobSystemWithBarrier.cpp
+@@ -172,8 +172,10 @@
+ 	JPH_ASSERT(mBarriers == nullptr); // Already initialized?
+ 
+ 	// Init freelist of barriers
++	// Publish the count only after successful allocation/construction so a
++	// partially initialized owner can safely destroy its barrier array.
++	mBarriers = new BarrierImpl [inMaxBarriers];
+ 	mMaxBarriers = inMaxBarriers;
+-	mBarriers = new BarrierImpl [inMaxBarriers];
+ }
+ 
+ JobSystemWithBarrier::JobSystemWithBarrier(uint inMaxBarriers)
+@@ -185,8 +187,9 @@
+ {
+ 	// Ensure that none of the barriers are used
+ #ifdef JPH_ENABLE_ASSERTS
+-	for (const BarrierImpl *b = mBarriers, *b_end = mBarriers + mMaxBarriers; b < b_end; ++b)
+-		JPH_ASSERT(!b->mInUse);
++	if (mBarriers != nullptr)
++		for (const BarrierImpl *b = mBarriers, *b_end = mBarriers + mMaxBarriers; b < b_end; ++b)
++			JPH_ASSERT(!b->mInUse);
+ #endif // JPH_ENABLE_ASSERTS
+ 	delete [] mBarriers;
+ }
+--- a/Jolt/Physics/Collision/Shape/MeshShape.cpp
++++ b/Jolt/Physics/Collision/Shape/MeshShape.cpp
+@@ -3,6 +3,7 @@
+ // SPDX-License-Identifier: MIT
+ 
+ #include <Jolt/Jolt.h>
++#include <Jolt/Core/ScopeExit.h>
+ 
+ #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+ #include <Jolt/Physics/Collision/Shape/ConvexShape.h>
+@@ -217,11 +218,15 @@
+ 		break;
+ 	}
+ 
++	// Placement construction in the union does not register a destructor.
++	// Keep the selected splitter owned even if tree allocation/build throws.
++	ScopeExit destroy_splitter([splitter] { splitter->~TriangleSplitter(); });
++
+ 	// Build tree
+ 	AABBTreeBuilder builder(*splitter, inSettings.mMaxTrianglesPerLeaf);
+ 	AABBTreeBuilderStats builder_stats;
+ 	const AABBTreeBuilder::Node *root = builder.Build(builder_stats);
+-	splitter->~TriangleSplitter();
++	destroy_splitter.Invoke();
+ 
+ 	// Convert to buffer
+ 	AABBTreeToBuffer<TriangleCodec, NodeCodec> buffer;
+--- a/Jolt/Geometry/ConvexHullBuilder.cpp
++++ b/Jolt/Geometry/ConvexHullBuilder.cpp
+@@ -3,6 +3,7 @@
+ // SPDX-License-Identifier: MIT
+ 
+ #include <Jolt/Jolt.h>
++#include <memory>
+ 
+ #include <Jolt/Geometry/ConvexHullBuilder.h>
+ #include <Jolt/Geometry/ConvexHullBuilder2D.h>
+@@ -95,15 +96,17 @@
+ 	JPH_ASSERT(inIdx0 != inIdx1 && inIdx0 != inIdx2 && inIdx1 != inIdx2);
+ 
+ 	// Create 3 edges
+-	Edge *e0 = new Edge(this, inIdx0);
+-	Edge *e1 = new Edge(this, inIdx1);
+-	Edge *e2 = new Edge(this, inIdx2);
+-
+-	// Link edges
+-	e0->mNextEdge = e1;
+-	e1->mNextEdge = e2;
+-	e2->mNextEdge = e0;
+-	mFirstEdge = e0;
++	std::unique_ptr<Edge> e0(new Edge(this, inIdx0));
++	std::unique_ptr<Edge> e1(new Edge(this, inIdx1));
++	std::unique_ptr<Edge> e2(new Edge(this, inIdx2));
++
++	// Only transfer ownership once all edges exist and form a closed ring.
++	e0->mNextEdge = e1.get();
++	e1->mNextEdge = e2.get();
++	e2->mNextEdge = e0.get();
++	mFirstEdge = e0.release();
++	e1.release();
++	e2.release();
+ 
+ 	CalculateNormalAndCentroid(inPositions);
+ }
+@@ -427,6 +430,8 @@
+ 		for (int start_idx : edges_2d)
+ 		{
+ 			Edge *edge = new Edge(f1, start_idx);
++			// Preserve a destructible circular list after every allocation.
++			edge->mNextEdge = f1->mFirstEdge != nullptr? f1->mFirstEdge : edge;
+ 			if (edges_f1.empty())
+ 				f1->mFirstEdge = edge;
+ 			else
+@@ -441,6 +446,8 @@
+ 		for (int i = (int)edges_2d.size() - 1; i >= 0; --i)
+ 		{
+ 			Edge *edge = new Edge(f2, edges_2d[i]);
++			// Preserve a destructible circular list after every allocation.
++			edge->mNextEdge = f2->mFirstEdge != nullptr? f2->mFirstEdge : edge;
+ 			if (edges_f2.empty())
+ 				f2->mFirstEdge = edge;
+ 			else
+@@ -705,7 +712,15 @@
+ #endif
+ 
+ 	// Add to list
+-	mFaces.push_back(f);
++	try
++	{
++		mFaces.push_back(f);
++	}
++	catch (...)
++	{
++		delete f;
++		throw;
++	}
+ 	return f;
+ }
+ 
+@@ -868,6 +883,11 @@
+ 
+ void ConvexHullBuilder::MergeFaces(Edge *inEdge)
+ {
++	// Conflict-list growth is the only allocation in this merge. Admit it
++	// before transferring rings/deleting edges; failure leaves topology alone.
++	auto &conflicts = inEdge->mFace->mConflictList;
++	conflicts.reserve(conflicts.size() + inEdge->mNeighbourEdge->mFace->mConflictList.size());
++
+ 	// Get the face
+ 	Face *face = inEdge->mFace;
+ 
+--- a/Jolt/Core/Factory.cpp
++++ b/Jolt/Core/Factory.cpp
+@@ -3,6 +3,7 @@
+ // SPDX-License-Identifier: MIT
+ 
+ #include <Jolt/Jolt.h>
++#include <Jolt/Core/ScopeExit.h>
+ 
+ #include <Jolt/Core/Factory.h>
+ 
+@@ -34,11 +35,21 @@
+ 	if (Find(inRTTI->GetName()) != nullptr)
+ 		return true;
+ 
+-	// Insert this class by name
+-	mClassNameMap.try_emplace(inRTTI->GetName(), inRTTI);
++	// Never leave a name-only entry behind: a subsequent retry would mistake
++	// it for a fully registered type. Erase by key because recursive base
++	// registration can rehash the maps and invalidate insertion iterators.
++	const auto name = inRTTI->GetName();
++	const auto hash = inRTTI->GetHash();
++	mClassNameMap.try_emplace(name, inRTTI);
++	bool hash_inserted = false;
++	ScopeExit rollback([&] {
++		mClassNameMap.erase(name);
++		if (hash_inserted) mClassHashMap.erase(hash);
++	});
+ 
+ 	// Insert this class by hash
+-	if (!mClassHashMap.try_emplace(inRTTI->GetHash(), inRTTI).second)
++	hash_inserted = mClassHashMap.try_emplace(hash, inRTTI).second;
++	if (!hash_inserted)
+ 	{
+ 		JPH_ASSERT(false, "Hash collision registering type!");
+ 		return false;
+@@ -59,6 +70,7 @@
+ 	}
+ #endif // JPH_OBJECT_STREAM
+ 
++	rollback.Release();
+ 	return true;
+ }
+ 
+--- a/Jolt/Geometry/ConvexHullBuilder2D.cpp
++++ b/Jolt/Geometry/ConvexHullBuilder2D.cpp
+@@ -3,6 +3,7 @@
+ // SPDX-License-Identifier: MIT
+ 
+ #include <Jolt/Jolt.h>
++#include <memory>
+ 
+ #include <Jolt/Geometry/ConvexHullBuilder2D.h>
+ 
+@@ -172,16 +173,21 @@
+ 		std::swap(inIdx1, inIdx2);
+ 
+ 	// Create and link edges
+-	Edge *e1 = new Edge(inIdx1);
+-	Edge *e2 = new Edge(inIdx2);
+-	Edge *e3 = new Edge(inIdx3);
++	std::unique_ptr<Edge> initial1(new Edge(inIdx1));
++	std::unique_ptr<Edge> initial2(new Edge(inIdx2));
++	std::unique_ptr<Edge> initial3(new Edge(inIdx3));
++	Edge *e1 = initial1.get();
++	Edge *e2 = initial2.get();
++	Edge *e3 = initial3.get();
+ 	e1->mNextEdge = e2;
+ 	e1->mPrevEdge = e3;
+ 	e2->mNextEdge = e3;
+ 	e2->mPrevEdge = e1;
+ 	e3->mNextEdge = e1;
+ 	e3->mPrevEdge = e2;
+-	mFirstEdge = e1;
++	mFirstEdge = initial1.release();
++	initial2.release();
++	initial3.release();
+ 	mNumEdges = 3;
+ 
+ 	// Build the initial conflict lists
+@@ -249,38 +255,40 @@
+ 			last_edge = next;
+ 		} while (last_edge != edge_with_furthest_point);
+ 
+-		// Create new edges
+-		e1 = new Edge(first_edge->mStartIdx);
+-		e2 = new Edge(furthest_point_idx);
++		// Prepare replacement edges and redistribute points while the original
++		// ring still owns every old edge. Any allocation failure destroys only
++		// these temporary edges; it cannot strand a detached horizon chain.
++		std::unique_ptr<Edge> replacement1(new Edge(first_edge->mStartIdx));
++		std::unique_ptr<Edge> replacement2(new Edge(furthest_point_idx));
++		e1 = replacement1.get();
++		e2 = replacement2.get();
+ 		e1->mNextEdge = e2;
+ 		e1->mPrevEdge = first_edge->mPrevEdge;
+ 		e2->mPrevEdge = e1;
+ 		e2->mNextEdge = last_edge->mNextEdge;
+-		e1->mPrevEdge->mNextEdge = e1;
+-		e2->mNextEdge->mPrevEdge = e2;
+-		mFirstEdge = e1; // We could delete mFirstEdge so just update it to the newly created edge
+-		mNumEdges += 2;
+-
+-		// Calculate normals
+ 		Array<Edge *> new_edges { e1, e2 };
+ 		for (Edge *new_edge : new_edges)
+ 			new_edge->CalculateNormalAndCenter(mPositions.data());
+-
+-		// Delete the old edges
++		for (Edge *old = first_edge;; old = old->mNextEdge)
++		{
++			for (int idx : old->mConflictList)
++				AssignPointToEdge(idx, new_edges);
++			if (old == last_edge) break;
++		}
++
++		// Commit: pointer changes and deletion below do not allocate.
++		e1->mPrevEdge->mNextEdge = e1;
++		e2->mNextEdge->mPrevEdge = e2;
++		mFirstEdge = replacement1.release();
++		replacement2.release();
++		mNumEdges += 2;
+ 		for (;;)
+ 		{
+ 			Edge *next = first_edge->mNextEdge;
+-
+-			// Redistribute points in conflict list
+-			for (int idx : first_edge->mConflictList)
+-				AssignPointToEdge(idx, new_edges);
+-
+-			// Delete the old edge
++			const bool last = first_edge == last_edge;
+ 			delete first_edge;
+ 			--mNumEdges;
+-
+-			if (first_edge == last_edge)
+-				break;
++			if (last) break;
+ 			first_edge = next;
+ 		}
+ 
+--- a/Jolt/Physics/Body/BodyManager.cpp
++++ b/Jolt/Physics/Body/BodyManager.cpp
+@@ -3,6 +3,7 @@
+ // SPDX-License-Identifier: MIT
+ 
+ #include <Jolt/Jolt.h>
++#include <Jolt/Core/ScopeExit.h>
+ 
+ #include <Jolt/Physics/Body/BodyManager.h>
+ #include <Jolt/Physics/PhysicsSettings.h>
+@@ -194,6 +195,7 @@
+ 		body = new Body;
+ 	}
+ 	body->mBodyType = EBodyType::RigidBody;
++	ScopeExit release_unpublished([body] { sDeleteBody(body); });
+ 	body->mShape = inBodyCreationSettings.GetShape();
+ 	body->mUserData = inBodyCreationSettings.mUserData;
+ 	body->SetFriction(inBodyCreationSettings.mFriction);
+@@ -235,6 +237,7 @@
+ 	// Position body
+ 	body->SetPositionAndRotationInternal(inBodyCreationSettings.mPosition, inBodyCreationSettings.mRotation);
+ 
++	release_unpublished.Release();
+ 	return body;
+ }
+ 
+--- a/Jolt/Core/HashTable.h
++++ b/Jolt/Core/HashTable.h
+@@ -184,6 +184,8 @@
+ 	{
+ 		// Move the old table to a temporary structure
+ 		size_type old_max_size = mMaxSize;
++		size_type old_size = mSize;
++		size_type old_load_left = mLoadLeft;
+ 		KeyValue *old_data = mData;
+ 		const uint8 *old_control = mControl;
+ 		mData = nullptr;
+@@ -192,8 +194,21 @@
+ 		mMaxSize = 0;
+ 		mLoadLeft = 0;
+ 
+-		// Allocate new table
+-		AllocateTable(inNewMaxSize);
++		// Allocation failure must not orphan the old table or leave a
++		// nonzero capacity with null storage during factory/cooker teardown.
++		try
++		{
++			AllocateTable(inNewMaxSize);
++		}
++		catch (...)
++		{
++			mData = old_data;
++			mControl = const_cast<uint8 *>(old_control);
++			mSize = old_size;
++			mMaxSize = old_max_size;
++			mLoadLeft = old_load_left;
++			throw;
++		}
+ 
+ 		// Reset all control bytes
+ 		memset(mControl, cBucketEmpty, mMaxSize + 15);

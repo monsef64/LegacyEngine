@@ -1,3 +1,4 @@
+#include "memory/budget.hpp"
 #include "project/tags.hpp"
 #include "scripting/gameplay_host.hpp"
 #include "scripting/luau_platform.hpp"
@@ -20,6 +21,7 @@
 #include "platform/application_lifecycle.hpp"
 #include "platform/engine_log.hpp"
 #include "platform/player_debug_console.hpp"
+#include "platform/resident_memory.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/game_export.hpp"
 #include "project/layers.hpp"
@@ -82,6 +84,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     }
     AssetManager assets;
     assets.root = package.root / "Assets";
+    assets.runtimeFiles = package.files;
     Prefabs::validateLinks(assets, world, meshes);
     updateHierarchy(world);
     LayerSettings layers;
@@ -222,6 +225,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
 
         input.enabled = !debugConsole.visible();
         input.mouseEnabled = !debugConsole.visible();
+        renderer.beginFrame();
         input.beginFrame();
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -258,7 +262,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             audio.clear();
             input.releaseMouse();
 
-            world.restore(transition->level->world);
+            world.adopt(std::move(transition->level->world));
             source = transition->level->source;
             physics.reset();
             animations.clear();
@@ -304,6 +308,11 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             BoneAttachments::update(world, assets);
             updateHierarchy(world);
         });
+        if (physics.fault() != Physics::Fault::None) {
+            // Fail closed at the owner boundary; do not run gameplay against an
+            // unavailable collider world or dispatch an incomplete event stream.
+            throw std::runtime_error(physics.faultMessage());
+        }
         dispatchScriptContacts(scripting, physics);
         updateHierarchy(world);
         Vehicles::updateWheelMeshes(world, dt);
@@ -387,7 +396,29 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     TextureQuality::lifecycle(false);
 }
 } // namespace
-int main(int, char**) {
+int main(int argc, char** argv) {
+    bool validatePackage = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--validate-package") == 0) {
+            validatePackage = true;
+        } else if (std::strcmp(argv[i], "-debug") != 0) {
+            std::fprintf(stderr, "Unknown player argument: %s\n", argv[i]);
+            return 1;
+        }
+    }
+    (void)
+        LowMemory::coreBudget(); // initialize before worker-pool statics so it outlives worker jobs
+    {
+        std::error_code ec;
+        const auto config = std::filesystem::path("config") / "memory-budget.ini";
+        if (std::filesystem::exists(config, ec)) {
+            std::string error;
+            if (!LowMemory::coreBudget().configure(config, error)) {
+                std::fprintf(stderr, "Memory config: %s\n", error.c_str());
+            }
+        }
+    }
+
     EngineLog::initialize();
     SDL_Log("Starting exported LegacyPlayer");
     SDL_Window* window = nullptr;
@@ -397,6 +428,35 @@ int main(int, char**) {
     GameExport::Mounted package;
     try {
         GameExport::mount(executablePath(), package);
+        if (validatePackage) {
+            // Offline export integrity/native-path check, deliberately no SDL
+            // video/audio or OpenGL initialization. Not a gameplay/RSS benchmark.
+            AssetManager assets;
+            assets.root = package.root / "Assets";
+            assets.runtimeFiles = package.files;
+            const auto names = assets.files();
+            for (const auto& name : names) {
+                (void)assets.resolve(name);
+            }
+            World world;
+            std::string source, error, directory;
+            OrbitCamera camera;
+            if (!ProjectIO::load((package.root / "Game.legacy").string(),
+                                 world,
+                                 source,
+                                 camera,
+                                 ProjectIO::Meshes{},
+                                 error,
+                                 &directory)) {
+                throw std::runtime_error(error);
+            }
+            ResidentMemory memory;
+            memory.capture();
+            std::printf("PACKAGE_VALIDATION_OK assets=%zu rss_bytes=%llu cpu_only=1\n",
+                        names.size(),
+                        static_cast<unsigned long long>(memory.total.rss));
+            return 0;
+        }
         std::filesystem::current_path(package.root / "Engine");
         engineDataRoot = package.root / "Engine" / "data";
 #ifdef __linux__
@@ -441,8 +501,10 @@ int main(int, char**) {
         result = 0;
     } catch (const std::exception& error) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Game player: %s", error.what());
-        SDL_ShowSimpleMessageBox(
-            SDL_MESSAGEBOX_ERROR, "Game failed to start", error.what(), window);
+        if (!validatePackage) {
+            SDL_ShowSimpleMessageBox(
+                SDL_MESSAGEBOX_ERROR, "Game failed to start", error.what(), window);
+        }
     }
     if (ImGui::GetCurrentContext()) {
         ImGui::DestroyContext();
@@ -453,6 +515,7 @@ int main(int, char**) {
     if (window) {
         SDL_DestroyWindow(window);
     }
+    LowMemory::releaseTraversalScratch();
     SDL_Quit();
     std::error_code ec;
     std::filesystem::current_path(original, ec);

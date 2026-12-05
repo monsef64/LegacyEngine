@@ -1,3 +1,4 @@
+#include "core/streaming_budget.hpp"
 #include "project/layers.hpp"
 #pragma once
 #include "core/frustum.hpp"
@@ -107,6 +108,13 @@ class Renderer {
             entry.used = frame_;
             try {
                 if (!entry.renderer || entry.revision != data.shapeRevision) {
+                    // Height conversion + initial grid buffers are one atomic build.
+                    Streaming::Work streamWork(
+                        data.heights.size() * (sizeof(float) + sizeof(std::uint16_t)) + 1024 * 1024,
+                        std::nothrow);
+                    if (!streamWork) {
+                        return;
+                    }
                     if (data.heights.size() != std::size_t(data.resolution) * data.resolution ||
                         data.heights.empty()) {
                         throw std::runtime_error("Invalid CDLOD terrain height data");
@@ -117,7 +125,7 @@ class Renderer {
                     if (!std::isfinite(low) || !std::isfinite(high)) {
                         throw std::runtime_error("Nonfinite terrain height");
                     }
-                    std::vector<std::uint16_t> height(data.heights.size());
+                    MeshOwnedArray<std::uint16_t> height(data.heights.size());
                     for (std::size_t i = 0; i < height.size(); ++i) {
                         if (!std::isfinite(data.heights[i])) {
                             throw std::runtime_error("Nonfinite terrain height");
@@ -466,9 +474,15 @@ void main(){
                         }
                         auto& c = it->second;
                         if (c.identity != d.identity || c.revision != d.heightChunks[index]) {
+                            Streaming::Work streamWork(std::size_t(Terrains::chunkCells) *
+                                                           Terrains::chunkCells * 6 * sizeof(Vec3),
+                                                       std::nothrow);
+                            if (!streamWork) {
+                                continue;
+                            }
                             releaseDepth(c);
                             const auto vertices = chunk(d, x, z, 1);
-                            std::vector<Vec3> positions;
+                            MeshOwnedArray<Vec3> positions;
                             positions.reserve(vertices.size());
                             for (const auto& vertex : vertices) {
                                 positions.push_back(vertex.position);
@@ -526,6 +540,35 @@ void main(){
               GLuint lightingProgram,
               const std::vector<Lighting::Light>& lights,
               Occlusion::Bake* occlusion = nullptr) {
+        if (root_ != assets.root) {
+            shutdown();
+            root_ = assets.root;
+        }
+        bool any = false;
+        world.eachReadOnly<Terrain>([&](Entity e, const Terrain& t) {
+            if (t.data) {
+                textures_.retainTexture(t.data->lightmapLease, t.data->lightmap, true);
+                static const std::string none;
+                for (const auto& layer : t.data->layers) {
+                    if (layer.material.empty()) {
+                        layer.materialLease.reset();
+                    } else {
+                        try {
+                            layer.materialLease = materials_.acquire(assets, layer.material);
+                        } catch (const std::exception& ex) {
+                            layer.materialLease.reset();
+                            error = ex.what();
+                        }
+                    }
+                    const auto& diffuse =
+                        layer.materialLease ? layer.materialLease->texture : layer.texture;
+                    const auto& normal =
+                        layer.materialLease ? layer.materialLease->normalMap : layer.normalMap;
+                    textures_.retainMaterial(layer.textureLease, diffuse, normal, none, none);
+                }
+            }
+            any |= bool(t.data) && isActive(world, e);
+        });
         if (cdlodEnabled) {
             drawCdlod(world, assets, vp, eye, lights);
             return;
@@ -538,19 +581,12 @@ void main(){
             }
             cdlod_.clear();
         }
-        bool any = false;
-        world.eachReadOnly<Terrain>(
-            [&](Entity e, const Terrain& t) { any |= bool(t.data) && isActive(world, e); });
         if (!any) {
             for (auto& p : chunks_) {
                 release(p.second);
             }
             chunks_.clear();
             return;
-        }
-        if (root_ != assets.root) {
-            shutdown();
-            root_ = assets.root;
         }
         if (!attempted_) {
             init();
@@ -615,6 +651,7 @@ void main(){
             auto atlas = lightmaps_.valid(assets, baked, "")
                              ? textures_.get(assets, d.lightmap, error, true)
                              : 0;
+            textures_.retainTexture(d.lightmapLease, d.lightmap, true);
             glActiveTexture(GL_TEXTURE4);
             glBindTexture(GL_TEXTURE_2D, atlas);
             if (atlas) {
@@ -636,9 +673,13 @@ void main(){
             for (int i = 0; i < 4; ++i) {
                 auto layer = d.layers[i];
                 float tilingX = 1, tilingY = 1;
+                if (layer.material.empty()) {
+                    d.layers[i].materialLease.reset();
+                }
                 if (!layer.material.empty()) {
                     try {
-                        const auto material = materials_.get(assets, layer.material);
+                        d.layers[i].materialLease = materials_.acquire(assets, layer.material);
+                        const auto& material = *d.layers[i].materialLease;
                         layer.texture = material.texture;
                         layer.normalMap = material.normalMap;
                         layer.color = layer.color * material.color;
@@ -660,6 +701,12 @@ void main(){
                 glUniform1i(location(("uTexture" + std::to_string(i)).c_str()), units[i]);
                 glActiveTexture(GL_TEXTURE9 + i);
                 auto normal = textures_.get(assets, layer.normalMap, error, false, true, false);
+                static const std::string none;
+                textures_.retainMaterial(d.layers[i].textureLease,
+                                         texture ? layer.texture : none,
+                                         normal ? layer.normalMap : none,
+                                         none,
+                                         none);
                 glBindTexture(GL_TEXTURE_2D, normal);
                 hasNormal[i] = normal != 0;
                 glUniform1i(location(("uNormal" + std::to_string(i)).c_str()), 9 + i);
@@ -727,6 +774,12 @@ void main(){
                     const int lod = 0;
                     auto& b = c.lod[lod];
                     if (!b.vao) {
+                        Streaming::Work streamWork(std::size_t(Terrains::chunkCells) *
+                                                       Terrains::chunkCells * 6 * sizeof(Vertex),
+                                                   std::nothrow);
+                        if (!streamWork) {
+                            continue;
+                        }
                         auto vertices = chunk(d, x, z, 1 << lod);
                         b.count = int(vertices.size());
                         glGenVertexArrays(1, &b.vao);

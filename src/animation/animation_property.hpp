@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 
 using AnimationValue = std::array<float, 4>;
 enum class AnimationValueKind { Number, Vector, Quaternion, Boolean };
@@ -74,7 +75,7 @@ inline const AnimationProperty animationProperties[]{
 #undef VECTOR
 #undef NUMBER
 };
-inline const AnimationProperty* animationProperty(const std::string& name) {
+inline const AnimationProperty* animationProperty(std::string_view name) {
     for (const auto& property : animationProperties) {
         if (name == property.name) {
             return &property;
@@ -82,7 +83,7 @@ inline const AnimationProperty* animationProperty(const std::string& name) {
     }
     return nullptr;
 }
-inline void* animationPropertyPointer(World& world, Entity entity, const std::string& property) {
+inline void* animationPropertyPointer(World& world, Entity entity, std::string_view property) {
     if (!world.alive(entity)) {
         return nullptr;
     }
@@ -107,11 +108,12 @@ inline void* animationPropertyPointer(World& world, Entity entity, const std::st
     FIELD(Collider, height)
     FIELD(Collider, friction)
     FIELD(Collider, bounciness)
-    FIELD(RigidBody, mass) FIELD(RigidBody, drag) FIELD(RigidBody, angularDrag)
-        FIELD(RigidBody, linearVelocity) FIELD(RigidBody, angularVelocity)
-            FIELD(RigidBody, useGravity) FIELD(Camera, fieldOfView) FIELD(Camera, orthographicSize)
-                FIELD(Camera, active) FIELD(AudioSource, volume) FIELD(AudioSource, pitch)
-                    FIELD(AudioSource, pan) FIELD(AudioSource, muted) FIELD(AudioListener, enabled)
+    FIELD(RigidBody, mass)
+    FIELD(RigidBody, drag) FIELD(RigidBody, angularDrag) FIELD(RigidBody, linearVelocity)
+        FIELD(RigidBody, angularVelocity) FIELD(RigidBody, useGravity) FIELD(Camera, fieldOfView)
+            FIELD(Camera, orthographicSize) FIELD(Camera, active) FIELD(AudioSource, volume)
+                FIELD(AudioSource, pitch) FIELD(AudioSource, pan) FIELD(AudioSource, muted)
+                    FIELD(AudioListener, enabled)
 #define LIGHT(type)                                                                                \
     FIELD(type, color) FIELD(type, intensity) FIELD(type, range) FIELD(type, enabled)
                         LIGHT(DirectionalLight) LIGHT(PointLight) LIGHT(SpotLight)
@@ -137,14 +139,14 @@ inline bool readAnimationValue(World& world,
         return false;
     }
     value = {};
-    if (property.name == std::string("Transform.position") ||
-        property.name == std::string("Transform.scale") ||
-        property.name == std::string("Transform.rotation")) {
+    if (std::string_view(property.name) == "Transform.position" ||
+        std::string_view(property.name) == "Transform.scale" ||
+        std::string_view(property.name) == "Transform.rotation") {
         updateHierarchy(world);
         const auto pose = localTransform(world, entity);
-        if (property.name == std::string("Transform.position")) {
+        if (std::string_view(property.name) == "Transform.position") {
             value = {pose.position.x, pose.position.y, pose.position.z, 0};
-        } else if (property.name == std::string("Transform.scale")) {
+        } else if (std::string_view(property.name) == "Transform.scale") {
             value = {pose.scale.x, pose.scale.y, pose.scale.z, 0};
         } else {
             value = {pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w};
@@ -178,14 +180,14 @@ inline bool writeAnimationValue(World& world,
     if (!pointer) {
         return false;
     }
-    if (property.name == std::string("Transform.position") ||
-        property.name == std::string("Transform.scale") ||
-        property.name == std::string("Transform.rotation")) {
+    if (std::string_view(property.name) == "Transform.position" ||
+        std::string_view(property.name) == "Transform.scale" ||
+        std::string_view(property.name) == "Transform.rotation") {
         updateHierarchy(world);
         auto pose = localTransform(world, entity);
-        if (property.name == std::string("Transform.position")) {
+        if (std::string_view(property.name) == "Transform.position") {
             pose.position = {value[0], value[1], value[2]};
-        } else if (property.name == std::string("Transform.scale")) {
+        } else if (std::string_view(property.name) == "Transform.scale") {
             pose.scale = {value[0], value[1], value[2]};
         } else {
             pose.rotation = normalize(Quat{value[0], value[1], value[2], value[3]});

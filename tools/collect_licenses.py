@@ -38,7 +38,7 @@ for folder, filename, target in [
     ('json', 'LICENSE.MIT', 'nlohmann-json.txt'), ('miniaudio', 'LICENSE', 'miniaudio.txt'),
     ('roboto', 'LICENSE', 'Roboto.txt'), ('robotomono', 'LICENSE', 'RobotoMono.txt'),
     ('texteditor', 'LICENSE', 'ImGuiColorTextEdit.txt'), ('simdjson', 'LICENSE', 'simdjson.txt'),
-    ('stb', 'LICENSE', 'stb.txt'), ('monocypher', 'LICENCE.md', 'Monocypher.txt')]:
+    ('lz4', 'LICENSE', 'lz4.txt'), ('stb', 'LICENSE', 'stb.txt'), ('monocypher', 'LICENCE.md', 'Monocypher.txt')]:
     copy(ROOT / 'third_party' / folder / filename, target)
 copy(ROOT / 'LICENSE', 'LegacyEngine.txt')
 luau_sdk = Path((args.build / 'luau-sdk-root.txt').read_text().strip())

@@ -73,6 +73,17 @@ int main() {
         AssetManager assets;
         assets.root = ".cache";
         activeAudio.render(world, assets, 1);
+        std::vector<float> scratch;
+        scratch.reserve(4800);
+        activeAudio.renderInto(world, assets, 2400, scratch);
+        const auto* backing = scratch.data();
+        const auto bytes = activeAudio.memoryBytes();
+        for (int i = 0; i < 100; ++i) {
+            activeAudio.renderInto(world, assets, 2400, scratch);
+            if (scratch.data() != backing || activeAudio.memoryBytes() != bytes) {
+                return 1;
+            }
+        }
         ResourceBudget::Client incoming("manual incoming", [] { return ResourceBudget::Usage{}; });
         bool protectedVoice = false;
         try {
@@ -89,5 +100,5 @@ int main() {
     }
     shared.limit = original;
     std::cout
-        << "RESOURCE_BUDGET_OK CPU/GPU pressure; pinned rejection; real audio cache reclaimed by model admission; clients detached\n";
+        << "RESOURCE_BUDGET_OK CPU/GPU pressure; pinned rejection; real audio cache reclaimed by model admission; clients detached; 100 retained mixer blocks with stable backing/capacities\n";
 }

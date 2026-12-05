@@ -1,7 +1,9 @@
 #include "rendering/skybox_renderer.hpp"
 #include "assets/cubemap.hpp"
+#include "core/streaming_budget.hpp"
 #include "core/worker_pool.hpp"
 #include "rendering/shader_data.hpp"
+#include "rendering/texture_upload.hpp"
 #include <algorithm>
 #include <glad/gl.h>
 #include <iostream>
@@ -91,9 +93,9 @@ std::string resourceStamp(const AssetManager& assets,
         stamp += '|';
         try {
             const auto file = assets.resolve(path);
-            stamp +=
-                std::to_string(std::filesystem::last_write_time(file).time_since_epoch().count()) +
-                ':' + std::to_string(std::filesystem::file_size(file));
+            stamp += std::to_string(static_cast<long long>(
+                         std::filesystem::last_write_time(file).time_since_epoch().count())) +
+                     ':' + std::to_string(std::filesystem::file_size(file));
         } catch (...) {
             stamp += "missing";
         }
@@ -121,6 +123,12 @@ SkyboxDecoded decodeSkybox(const Skybox& sky, const AssetManager& assets, const 
     float total = 0;
     int faceSize = 0;
     for (std::size_t face = 0; face < out.paths.size(); ++face) {
+        LowMemory::StagingReservation encodedStaging;
+        const auto encodedBytes = std::filesystem::file_size(assets.resolve(out.paths[face]));
+        if (encodedBytes > 64 * 1024 * 1024) {
+            throw std::runtime_error("Skybox image exceeds 64 MiB");
+        }
+        encodedStaging.reserve(std::size_t(encodedBytes), out.staging.bytes());
         auto encoded = readImage(assets, out.paths[face]);
         SkyboxDecoded::Image image;
         int channels = 0;
@@ -135,6 +143,8 @@ SkyboxDecoded decodeSkybox(const Skybox& sky, const AssetManager& assets, const 
                 !stbi_is_hdr_from_memory(encoded.data(), int(encoded.size()))) {
                 throw std::runtime_error("HDR panorama must be Radiance .hdr, at most 4096 x 2048");
             }
+            // Decoder output and destination vector coexist until assignment.
+            out.staging.reserve(std::size_t(w) * h * 3 * sizeof(float) * 2, encodedStaging.bytes());
             std::unique_ptr<float, decltype(&stbi_image_free)> pixels(
                 stbi_loadf_from_memory(encoded.data(), int(encoded.size()), &w, &h, &channels, 3),
                 stbi_image_free);
@@ -160,6 +170,9 @@ SkyboxDecoded decodeSkybox(const Skybox& sky, const AssetManager& assets, const 
                     "Skybox faces must be equal square images, at most 2048 x 2048");
             }
             faceSize = w;
+            if (!face) {
+                out.staging.reserve(std::size_t(w) * h * 4 * 7, encodedStaging.bytes());
+            }
             std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
                 stbi_load_from_memory(encoded.data(), int(encoded.size()), &w, &h, &channels, 4),
                 stbi_image_free);
@@ -192,6 +205,24 @@ SkyboxDecoded decodeSkybox(const Skybox& sky, const AssetManager& assets, const 
     return out;
 }
 } // namespace
+void SkyboxRenderer::releaseTexture() noexcept {
+    if (partialTexture_) {
+        glDeleteTextures(1, &partialTexture_);
+    }
+    partialTexture_ = 0;
+    uploadFace_ = 0;
+    uploadProgress_ = {};
+    allocatedBytes_ = 0;
+    budget_.report({});
+    if (textureOwner_ && objects_) {
+        objects_->release(textureOwner_);
+        objects_->pump(1);
+    } else if (texture_) {
+        glDeleteTextures(1, &texture_);
+    }
+    texture_ = 0;
+    textureOwner_ = {};
+}
 bool SkyboxRenderer::init() {
 
     std::string vs, fs;
@@ -226,6 +257,18 @@ bool SkyboxRenderer::init() {
         return false;
     }
     glGenVertexArrays(1, &vao_);
+    try {
+        objects_ = std::make_unique<GlObjectCache>(32);
+        programOwner_ = objects_->adopt(GlObjectCache::Type::Program, program_);
+        vaoOwner_ = objects_->adopt(GlObjectCache::Type::VertexArray, vao_);
+        if (!programOwner_ || !vaoOwner_) {
+            throw std::runtime_error("Skybox object cache exhausted");
+        }
+    } catch (const std::exception& e) {
+        error = e.what();
+        shutdown();
+        return false;
+    }
     inverseLocation_ = glGetUniformLocation(program_, "inverseVP");
     tintLocation_ = glGetUniformLocation(program_, "tint");
     opacityLocation_ = glGetUniformLocation(program_, "opacity");
@@ -237,13 +280,12 @@ bool SkyboxRenderer::init() {
     return true;
 }
 void SkyboxRenderer::clear() {
-    if (texture_) {
-        glDeleteTextures(1, &texture_);
-    }
-    texture_ = 0;
+    releaseTexture();
     loaded_ = false;
     signature_.clear();
     requestKey_.clear();
+    selectionType_ = -1;
+    selectionRoot_.clear();
     dependencies_.clear();
     pending_ = {};
     ready_ = false;
@@ -253,75 +295,132 @@ void SkyboxRenderer::clear() {
 }
 void SkyboxRenderer::shutdown() {
     clear();
-    if (vao_) {
+    if (vaoOwner_ && objects_) {
+        objects_->release(vaoOwner_);
+    } else if (vao_) {
         glDeleteVertexArrays(1, &vao_);
     }
-    if (program_) {
+    if (programOwner_ && objects_) {
+        objects_->release(programOwner_);
+    } else if (program_) {
         glDeleteProgram(program_);
     }
     vao_ = program_ = 0;
+    vaoOwner_ = programOwner_ = {};
+    objects_.reset();
 }
 bool SkyboxRenderer::prepare(const Skybox& sky, const AssetManager& assets) {
+    sky.reconcileAssetSelection();
+    if (!objects_) {
+        error = "Skybox renderer is not initialized";
+        return false;
+    }
+    if (objects_) {
+        objects_->pump(2);
+    }
     if (!validSkybox(sky)) {
         error = "Invalid Skybox properties";
         return false;
     }
-    std::vector<std::string> paths =
-        sky.type == 1 ? std::vector<std::string>{sky.hdr}
-                      : std::vector<std::string>{
-                            sky.right, sky.left, sky.top, sky.bottom, sky.back, sky.front};
-    std::string key =
-        assets.root.generic_string() + '|' + std::to_string(sky.type) + '|' + "RGB9_E5";
-    for (const auto& path : paths) {
-        key += '|' + std::to_string(path.size()) + ':' + path;
-    }
-    key += '|' + std::to_string(sky.cubemap.size()) + ':' + sky.cubemap;
-    if (key != requestKey_) {
+    const bool selectionChanged = selectionType_ != sky.type || selectionRoot_ != assets.root ||
+                                  selectionPaths_ != sky.ownedSelection;
+    if (selectionChanged) {
+        std::vector<std::string> paths =
+            sky.type == 1 ? std::vector<std::string>{sky.hdr}
+                          : std::vector<std::string>{
+                                sky.right, sky.left, sky.top, sky.bottom, sky.back, sky.front};
+        std::string key =
+            assets.root.generic_string() + '|' + std::to_string(sky.type) + '|' + "RGB9_E5";
+        for (const auto& path : paths) {
+            key += '|' + std::to_string(path.size()) + ':' + path;
+        }
+        key += '|' + std::to_string(sky.cubemap.size()) + ':' + sky.cubemap;
         clear();
-        requestKey_ = key;
-        dependencies_ = paths;
+        requestKey_ = std::move(key);
+        dependencies_ = std::move(paths);
+        selectionPaths_ = sky.ownedSelection;
+        selectionRoot_ = assets.root;
+        selectionType_ = sky.type;
     }
-    if (std::all_of(paths.begin(), paths.end(), [](const std::string& p) { return p.empty(); }) &&
-        (sky.type == 1 || sky.cubemap.empty())) {
+    const auto& key = requestKey_;
+    const bool empty = sky.type == 1 ? sky.hdr.empty()
+                                     : sky.right.empty() && sky.left.empty() && sky.top.empty() &&
+                                           sky.bottom.empty() && sky.back.empty() &&
+                                           sky.front.empty() && sky.cubemap.empty();
+    if (empty) {
         ready_ = true;
         error.clear();
         return true;
     }
-    if (pending_.valid()) {
-        // Never reveal an empty sky while its first image is still decoding.
-        pending_.wait();
+    if (pending_) {
+        if (pending_->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return false;
+        }
         try {
-            auto decoded = pending_.get();
-            dependencies_ = std::move(decoded.paths);
-            signature_ = std::move(decoded.stamp);
+            auto& decoded = pending_->get();
             const unsigned target = sky.type == 1 ? GL_TEXTURE_2D : GL_TEXTURE_CUBE_MAP;
-            glGenTextures(1, &texture_);
             glActiveTexture(GL_TEXTURE4);
-            glBindTexture(target, texture_);
-            for (std::size_t i = 0; i < decoded.images.size(); ++i) {
-                const auto& image = decoded.images[i];
-                if (sky.type == 1) {
-                    glTexImage2D(target,
+            if (!partialTexture_) {
+                Streaming::Work setup(0);
+                std::size_t bytes = 0;
+                for (const auto& image : decoded.images) {
+                    bytes += std::size_t(image.width) * image.height * 4;
+                }
+                budget_.admit({0, bytes});
+                glGenTextures(1, &partialTexture_);
+                glBindTexture(target, partialTexture_);
+                for (std::size_t i = 0; i < decoded.images.size(); ++i) {
+                    const auto& image = decoded.images[i];
+                    glTexImage2D(sky.type == 1 ? target
+                                               : GL_TEXTURE_CUBE_MAP_POSITIVE_X + unsigned(i),
                                  0,
-                                 GL_RGB9_E5,
+                                 sky.type == 1 ? GL_RGB9_E5 : GL_RGBA8,
                                  image.width,
                                  image.height,
                                  0,
-                                 GL_RGB,
-                                 GL_FLOAT,
-                                 image.floats.data());
-                } else {
-                    glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + unsigned(i),
-                                 0,
-                                 GL_RGBA8,
-                                 image.width,
-                                 image.height,
-                                 0,
-                                 GL_RGBA,
-                                 GL_UNSIGNED_BYTE,
-                                 image.bytes.data());
+                                 sky.type == 1 ? GL_RGB : GL_RGBA,
+                                 sky.type == 1 ? GL_FLOAT : GL_UNSIGNED_BYTE,
+                                 nullptr);
+                }
+                if (!partialTexture_ || glGetError() != GL_NO_ERROR) {
+                    throw std::runtime_error("Skybox storage allocation failed");
+                }
+                allocatedBytes_ = bytes;
+                budget_.report({0, bytes});
+                glActiveTexture(GL_TEXTURE0);
+                return false; // allocation-only operation; copies resume next attempt
+            }
+            if (uploadFace_ < decoded.images.size()) {
+                const auto& image = decoded.images[uploadFace_];
+                const auto pixelBytes = sky.type == 1 ? 3 * sizeof(float) : std::size_t(4);
+                const auto region = textureCopyRegion(
+                    uploadProgress_, image.width, image.height, Streaming::shared(), pixelBytes);
+                Streaming::Work copy(region.bytes);
+                const auto* data = sky.type == 1
+                                       ? reinterpret_cast<const unsigned char*>(image.floats.data())
+                                       : image.bytes.data();
+                if (copyTextureRegion(uploadProgress_,
+                                      partialTexture_,
+                                      data,
+                                      image.width,
+                                      image.height,
+                                      region,
+                                      target,
+                                      sky.type == 1
+                                          ? target
+                                          : GL_TEXTURE_CUBE_MAP_POSITIVE_X + unsigned(uploadFace_),
+                                      sky.type == 1 ? GL_RGB : GL_RGBA,
+                                      sky.type == 1 ? GL_FLOAT : GL_UNSIGNED_BYTE,
+                                      pixelBytes)) {
+                    ++uploadFace_;
+                    uploadProgress_ = {};
+                }
+                if (uploadFace_ < decoded.images.size()) {
+                    glActiveTexture(GL_TEXTURE0);
+                    return false;
                 }
             }
+            glBindTexture(target, partialTexture_);
             glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(
@@ -331,54 +430,70 @@ bool SkyboxRenderer::prepare(const Skybox& sky, const AssetManager& assets) {
                 glTexParameteri(target, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
             }
             glActiveTexture(GL_TEXTURE0);
+            std::size_t bytes = 0;
+            for (const auto& image : decoded.images) {
+                bytes += std::size_t(image.width) * image.height * 4;
+            }
+            if (glGetError() != GL_NO_ERROR) {
+                throw std::runtime_error("Skybox sampler setup failed");
+            }
+            textureOwner_ = objects_->adopt(GlObjectCache::Type::Texture, partialTexture_, bytes);
+            if (!textureOwner_) {
+                throw std::runtime_error("Skybox retained-version capacity exhausted");
+            }
+            texture_ = partialTexture_;
+            partialTexture_ = 0;
+            uploadFace_ = 0;
+            uploadProgress_ = {};
+            dependencies_ = std::move(decoded.paths);
+            signature_ = std::move(decoded.stamp);
             ambient_ = decoded.ambient;
             ready_ = loaded_ = true;
             error.clear();
+            pending_.reset();
+        } catch (const ResourceBudget::Deferred&) {
+            glActiveTexture(GL_TEXTURE0);
+            if (pending_->consumedWithoutResult()) {
+                pending_.reset();
+                signature_.clear();
+                checked_ = {};
+            }
+            return false; // keep successful decoded payloads, retry worker admission failures
         } catch (const std::exception& e) {
+            pending_.reset();
             error = e.what();
             signature_.clear(); // Retry failures at the metadata-check cadence (also missing
                                 // cubemap dependencies).
             checked_ = std::chrono::steady_clock::now();
             ready_ = false;
-            if (texture_) {
-                glDeleteTextures(1, &texture_);
-            }
-            texture_ = 0;
+            releaseTexture();
             glActiveTexture(GL_TEXTURE0);
         }
-        return error.empty();
+        return error.empty() && ready_;
     }
     const auto now = std::chrono::steady_clock::now();
     if (checked_.time_since_epoch().count() && now - checked_ < std::chrono::seconds(1)) {
-        return error.empty();
+        return error.empty() && ready_;
     }
     checked_ = now;
     const auto stamp = resourceStamp(assets, key, sky, dependencies_);
     if (stamp == signature_) {
-        return error.empty();
+        return error.empty() && ready_;
     }
     // Abandoned jobs own all CPU data. Only the currently requested future can upload.
-    if (texture_) {
-        glDeleteTextures(1, &texture_);
-    }
-    texture_ = 0;
+    releaseTexture();
     loaded_ = ready_ = false;
     error.clear();
     ambient_ = {1, 1, 1};
     auto job =
         WorkerPool::shared().submit([sky, assets, key] { return decodeSkybox(sky, assets, key); });
     if (job) {
-        pending_ = std::move(*job);
+        pending_.emplace(std::move(*job));
         signature_ = stamp;
         return prepare(sky, assets);
-    } else {
-        std::packaged_task<SkyboxDecoded()> task(
-            [sky, assets, key] { return decodeSkybox(sky, assets, key); });
-        pending_ = task.get_future();
-        task();
-        signature_ = stamp;
-        return prepare(sky, assets);
-    }
+    } // A full worker queue retries next frame; never decode on the render thread.
+    checked_ = {};
+    return false;
 }
 void SkyboxRenderer::draw(const Skybox& sky,
                           const AssetManager& assets,
@@ -389,6 +504,13 @@ void SkyboxRenderer::draw(const Skybox& sky,
         return;
     }
     prepare(sky, assets);
+    if (!objects_) {
+        return;
+    }
+    if (objects_ && !objects_->owns(sky.assetLease, textureOwner_.value)) {
+        sky.assetLease =
+            objects_->lease(textureOwner_.value, {programOwner_, vaoOwner_, textureOwner_, {}});
+    }
     if (opacity <= 0) {
         return;
     }

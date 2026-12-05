@@ -250,7 +250,7 @@ class AssetBrowser {
                 copy |= remap(atlas);
                 if (copy) {
                     if (!t.data.unique()) {
-                        t.data = std::make_shared<Terrains::Data>(*t.data);
+                        t.data = Terrains::makeData(*t.data);
                     }
                     for (auto& layer : t.data->layers) {
                         remap(layer.texture);

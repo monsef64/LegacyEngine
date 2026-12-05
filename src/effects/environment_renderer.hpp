@@ -1,4 +1,5 @@
 #pragma once
+#include "core/fixed_draw_buffer.hpp"
 #include "core/frustum.hpp"
 #include "core/hierarchy.hpp"
 #include "effects/water_mesh.hpp"
@@ -22,7 +23,8 @@ class EnvironmentRenderer {
     };
     std::map<std::tuple<unsigned, unsigned, int>, Mesh> meshes_;
     GLuint program_ = 0;
-    std::map<std::string, GLint> locations_;
+    std::map<std::string, GLint, std::less<>> locations_;
+    std::string signatureScratch_;
     bool attempted_ = false;
     std::string error;
     static GLuint compile(GLenum type, const char* source) {
@@ -265,9 +267,14 @@ void main(){
     struct Contact {
         float x, y, z, radius;
     };
-    static std::vector<Contact>
+    using Contacts = FixedDrawBuffer<Contact, 16>;
+    struct Segment {
+        Vec3 a, b, side;
+    };
+    std::vector<Segment> segmentScratch_;
+    static Contacts
     meshContacts(World& world, Entity e, const Transform& t, const AssetManager& assets) {
-        std::vector<Contact> contacts;
+        Contacts contacts;
         try {
             const auto& mesh = Waters::geometry(world, e, assets, false);
             unsigned considered = 0;
@@ -319,17 +326,16 @@ void main(){
     }
     // Visual surface intersections, not rigid-body forces. Bounds are deliberately
     // conservative for round colliders; triggers and mesh colliders are excluded.
-    static std::vector<Contact>
+    Contacts
     riverContacts(World& world, Entity riverEntity, const Transform& pose, const River& river) {
-        std::vector<Contact> result;
-        struct Segment {
-            Vec3 a, b, side;
-        };
-        std::vector<Segment> segments;
+        Contacts result;
+        auto& segments = segmentScratch_;
+        segments.clear();
         auto worldPoint = [&](Vec3 p) {
             return pose.position + rotateVector(pose.rotation, p * pose.scale);
         };
         const int samples = (int(river.points.size()) - 1) * river.subdivisions;
+        segments.reserve(std::size_t(samples));
         for (int i = 0; i < samples; ++i) {
             const auto a = Environment::curve(river, float(i) / samples);
             const auto b = Environment::curve(river, float(i + 1) / samples);
@@ -423,7 +429,9 @@ void main(){
             release(kv.second);
         }
         meshes_.clear();
+        std::vector<Segment>{}.swap(segmentScratch_);
         locations_.clear();
+        std::string{}.swap(signatureScratch_);
         if (program_) {
             glDeleteProgram(program_);
         }
@@ -436,7 +444,7 @@ void main(){
             int kind;
             float distance;
         };
-        std::vector<Item> items;
+        FixedDrawBuffer<Item, 256> items;
         const ViewFrustum frustum(vp);
         auto collect = [&](Entity e, const Transform& t, int kind, float radius) {
             if (items.size() >= 256 || !isActive(world, e) ||
@@ -524,11 +532,13 @@ void main(){
         glDisable(GL_CULL_FACE);
         glDepthMask(GL_FALSE);
         auto loc = [&](const char* n) {
-            auto found = locations_.try_emplace(n, -1);
-            if (found.second) {
-                found.first->second = glGetUniformLocation(program_, n);
+            const auto found = locations_.find(n);
+            if (found != locations_.end()) {
+                return found->second;
             }
-            return found.first->second;
+            const auto location = glGetUniformLocation(program_, n);
+            locations_.emplace(n, location);
+            return location;
         };
         auto scalar = [&](const char* n, float v) { glUniform1f(loc(n), v); };
         glUniformMatrix4fv(loc("vp"), 1, GL_FALSE, vp.m);
@@ -537,7 +547,8 @@ void main(){
         for (const auto& item : items) {
             const auto& t = world.get<Transform>(item.e);
             Vec3 scale = t.scale, tint;
-            std::string signature;
+            auto& signature = signatureScratch_;
+            signature.clear();
             int mode = 0;
             const CloudSystem* cloud = nullptr;
             const River* river = nullptr;
@@ -591,7 +602,7 @@ void main(){
                     river->collisionEffects && river->collisionStrength > 0
                         ? (item.kind == 2 ? meshContacts(world, item.e, t, assets)
                                           : riverContacts(world, item.e, t, *river))
-                        : std::vector<Contact>{};
+                        : Contacts{};
                 glUniform1i(loc("contactCount"), int(contacts.size()));
                 if (!contacts.empty()) {
                     glUniform4fv(loc("contacts[0]"), GLsizei(contacts.size()), &contacts[0].x);
