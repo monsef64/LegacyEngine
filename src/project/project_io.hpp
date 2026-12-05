@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 // Versioned, portable text format. Meshes use catalog indices, never GPU IDs.
@@ -1111,6 +1112,135 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
         decodeLegacy(text, result, meshes);
     }
 }
+// User-authored JSON can contain invalid property values. Keep save/export
+// validation strict; recovery is an explicit load-only operation.
+inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes& meshes) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == text.npos || text[first] != '{') {
+        decode(text, result, meshes);
+        return;
+    }
+    require(text.size() <= maxBytes);
+    auto document = parseJson(text);
+    // Validate the document envelope before attempting property repair.
+    require(document.is_object() && document.at("format") == "LegacyEngine" &&
+            document.at("version").is_number_integer() && document.at("version").get<int>() >= 9 &&
+            document.at("version").get<int>() <= 32 && document.at("objects").is_array() &&
+            document.at("objects").size() <= maxObjects);
+    auto tryDecode = [&](const Json& candidate, Loaded& target) {
+        try {
+            decode(candidate.dump(), target, meshes);
+            return true;
+        } catch (const Json::exception&) {
+            return false;
+        } catch (const std::runtime_error&) {
+            return false;
+        }
+    };
+    auto publish = [&](Loaded& loaded) {
+        result.world.adopt(std::move(loaded.world));
+        result.source = std::move(loaded.source);
+        result.assetDirectory = std::move(loaded.assetDirectory);
+        result.camera = loaded.camera;
+    };
+    {
+        Loaded complete;
+        if (tryDecode(document, complete)) {
+            publish(complete);
+            return;
+        }
+    }
+    World emptyWorld;
+    auto baseline = parseJson(encode(emptyWorld, "", OrbitCamera{}, meshes));
+    // Probe properties against the real decoder, not a second range validator.
+    // Reset mistyped scalar/vector fields first. Values which remain invalid
+    // (e.g. a zero-sized collider) result in a null/absent component.
+    auto scalar = [](Json value, char type) -> Json {
+        if (type == 's') {
+            return value.is_string() && value.get_ref<const std::string&>().size() <= 4096 &&
+                           value.get_ref<const std::string&>().find('\0') == std::string::npos
+                       ? value
+                       : Json("");
+        }
+        if (type == 'b') {
+            return value.is_boolean() ? value : Json(false);
+        }
+        if (type == 'j') {
+            return value;
+        }
+        if (!value.is_number() || !std::isfinite(value.get<double>()) ||
+            std::abs(value.get<double>()) > 1e6 ||
+            ((type == 'i' || type == 'u') && !value.is_number_integer()) ||
+            (type == 'u' && value.get<double>() < 0)) {
+            return Json(0);
+        }
+        return value;
+    };
+    for (auto& object : document["objects"]) {
+        require(object.is_object() && object.contains("components") &&
+                object["components"].is_object());
+        auto& components = object["components"];
+        for (const auto& schema : ProjectJson::components) {
+            if (!components.contains(schema.first) || !components[schema.first].is_object()) {
+                continue;
+            }
+            auto& component = components[schema.first];
+            for (const auto& field : schema.second) {
+                if (!component.contains(field.name)) {
+                    continue; // Preserve supported migration defaults.
+                }
+                auto& value = component[field.name];
+                if (field.count == 1) {
+                    value = scalar(value, field.type);
+                } else if (!value.is_array() || value.size() != std::size_t(field.count)) {
+                    value = Json::array();
+                    for (int i = 0; i < field.count; ++i) {
+                        value.push_back(0);
+                    }
+                } else {
+                    for (auto& item : value) {
+                        item = scalar(item, field.type);
+                    }
+                }
+            }
+        }
+        for (auto it = components.begin(); it != components.end();) {
+            auto probe = baseline;
+            auto value = it.value();
+            // Cross-object script references are valid in the real scene. Probe
+            // their property types with null targets, not out-of-range IDs.
+            if (it.key() == "LuauScript" && value.is_object() && value.contains("fields") &&
+                value["fields"].is_object()) {
+                for (auto& field : value["fields"].items()) {
+                    if (field.value().is_object() && field.value().contains("type") &&
+                        field.value()["type"] == 5 && field.value().contains("value") &&
+                        field.value()["value"].is_object()) {
+                        field.value()["value"]["object"] = -1;
+                    }
+                }
+            }
+            probe["objects"] =
+                Json::array({Json{{"parent", -1}, {"components", Json{{it.key(), value}}}}});
+            Loaded checked;
+            if (!tryDecode(probe, checked)) {
+                it = components.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    auto cameraProbe = baseline;
+    if (document.contains("editorCamera")) {
+        cameraProbe["editorCamera"] = document["editorCamera"];
+    }
+    Loaded cameraCheck;
+    if (!tryDecode(cameraProbe, cameraCheck)) {
+        document["editorCamera"] = baseline["editorCamera"];
+    }
+    Loaded recovered;
+    decode(document.dump(), recovered, meshes);
+    publish(recovered);
+}
 inline bool save(const std::string& path,
                  World& world,
                  std::string_view source,
@@ -1153,6 +1283,81 @@ inline bool save(const std::string& path,
         return false;
     }
 }
+// Repair only absent references. Permission, parse, authentication and unsafe-path
+// errors must not be disguised as missing assets. No source files are modified.
+inline bool missingAsset(const AssetManager& assets, const std::string& path) {
+    if (path.empty()) {
+        return false;
+    }
+    const auto resolved = assets.resolve(path);
+    if (!std::filesystem::exists(assetContainerPath(resolved))) {
+        return true;
+    }
+    if (embeddedAsset(path)) {
+        const auto container = readModelContainer(assetContainerPath(resolved));
+        return !container->contains("embeddedAssets") ||
+               !container->at("embeddedAssets").contains(embeddedAssetName(path));
+    }
+    return false;
+}
+inline void pruneMissingAssets(World& world, const AssetManager& assets) {
+    auto clear = [&](std::string& path) {
+        if (missingAsset(assets, path)) {
+            path.clear();
+        }
+    };
+    auto removeMissing = [&](auto* type, auto path) {
+        using Component = std::remove_pointer_t<decltype(type)>;
+        std::vector<Entity> removed;
+        world.each<Component>([&](Entity e, const Component& value) {
+            if (missingAsset(assets, path(value))) {
+                removed.push_back(e);
+            }
+        });
+        for (auto e : removed) {
+            world.remove<Component>(e);
+        }
+    };
+    // Keep the entity/hierarchy, but do not turn a missing model into a primitive.
+    std::vector<Entity> orphanedMeshColliders;
+    world.each<MeshRenderer>([&](Entity e, const MeshRenderer& v) {
+        if (missingAsset(assets, v.model)) {
+            if (const auto* c = world.tryGet<Collider>(e);
+                c && c->shape == ColliderShape::Mesh && c->model.empty()) {
+                orphanedMeshColliders.push_back(e);
+            }
+        }
+    });
+    for (auto e : orphanedMeshColliders) {
+        world.remove<Collider>(e);
+    }
+    removeMissing(static_cast<MeshRenderer*>(nullptr),
+                  [](const MeshRenderer& v) { return v.model; });
+    removeMissing(static_cast<Collider*>(nullptr), [](const Collider& v) { return v.model; });
+    removeMissing(static_cast<Terrain*>(nullptr), [](const Terrain& v) { return v.asset; });
+    removeMissing(static_cast<PrefabInstance*>(nullptr),
+                  [](const PrefabInstance& v) { return v.asset; });
+    removeMissing(static_cast<LuauScript*>(nullptr), [](const LuauScript& v) { return v.path; });
+    removeMissing(static_cast<Animation*>(nullptr), [](const Animation& v) { return v.clip; });
+    removeMissing(static_cast<Animator*>(nullptr), [](const Animator& v) { return v.controller; });
+    removeMissing(static_cast<AudioSource*>(nullptr), [](const AudioSource& v) { return v.clip; });
+    world.each<MeshRenderer>([&](Entity, MeshRenderer& v) {
+        clear(v.material);
+        clear(v.lightmap);
+        clear(v.materialValues.texture);
+        clear(v.materialValues.normalMap);
+    });
+    world.each<Skybox>([&](Entity, Skybox& v) {
+        clear(v.right);
+        clear(v.left);
+        clear(v.top);
+        clear(v.bottom);
+        clear(v.front);
+        clear(v.back);
+        clear(v.hdr);
+        clear(v.cubemap);
+    });
+}
 inline bool load(const std::string& path,
                  World& world,
                  std::string& source,
@@ -1186,9 +1391,9 @@ inline bool load(const std::string& path,
             }
             // Use the complete decoder after restoring external settings. The
             // legacy bridge omits JSON-only components such as LuauScript.
-            decode(document.dump(), loaded, meshes);
+            decodeForLoad(document.dump(), loaded, meshes);
         } else {
-            decode(text, loaded, meshes);
+            decodeForLoad(text, loaded, meshes);
         }
         world.adopt(std::move(loaded.world));
         source = std::move(loaded.source);

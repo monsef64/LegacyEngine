@@ -1289,3 +1289,44 @@ buffers now use Documents backing. Texture reads enforce packed-image limits
 before allocation, including embedded stream output. A real OBJ/material/texture
 manual passed tracked cleanup and Documents exhaustion; Assimp's own internal
 allocations and metadata character buffers are still not covered.
+
+### Missing scene assets on open
+
+Opening a project prunes missing scene asset references before preload rather
+than rejecting the entire project. Entities and hierarchy remain intact, but
+components backed by absent models, terrain, scripts, audio, animation,
+controllers or prefab files are detached. Missing material/lightmap/texture and
+skybox assignments are cleared. Mesh colliders following a missing rendered
+model are detached as well. Missing registered level files are omitted from the
+loaded level list; another available level can be selected normally.
+
+This repairs the in-memory scene and registry; it does not delete files or
+silently overwrite the project on disk. Saving persists the repaired scene.
+Invalid project data, unsafe paths, unreadable/corrupt existing files and package
+authentication failures remain errors. This is not a recursive repair of the
+contents of existing material/controller/prefab assets.
+
+### Edited property recovery
+
+Project/level JSON loading now retries invalid property data through a load-only
+repair pass. Mistyped or nonfinite/out-of-range wire-format scalar values become
+zero, false or empty strings; malformed vectors become zero vectors. Each
+component is then checked with the existing decoder. A component whose values
+still violate its invariants (for example zero dimensions or an invalid enum)
+is nulled by removing that component, preserving its object and hierarchy.
+An invalid editor camera resets to the safe default camera, since a zero camera
+cannot produce a usable view. Valid scenes bypass the repair pass.
+
+This does not repair broken JSON syntax, unsupported file versions, invalid
+hierarchy/document structure or unsafe project asset roots. Legacy positional
+text projects remain strictly validated. Save/export validation stays strict;
+repair does not silently overwrite the source file.
+
+### Textured terrain rendering
+
+Terrains with authored diffuse/normal textures or layer materials use the
+existing layered/splat terrain renderer, including when CDLOD is enabled.
+The current CDLOD shader only supports height-color shading, so using it for
+textured terrain hid the assigned textures. Untextured scenes can still use
+CDLOD. Until CDLOD gains texture-layer support, a view with any active textured
+terrain uses the layered path for all terrains in that view.
