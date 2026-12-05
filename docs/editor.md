@@ -1046,7 +1046,7 @@ visible in the launcher. Open Project and Save As retain their existing paths.
 ### CDLOD terrain
 
 The visible terrain pass now defaults to instanced, heightmap-sampled CDLOD. See
-[CDLOD design and manual verification](manual/cdlod.md) for the full implementation,
+[CDLOD design and manual verification](../docs/manual/cdlod.md) for the full implementation,
 LOD/morph math, compatibility limitations and pending GPU validation. The new pass
 uses height-based Lambert color; legacy texture layers remain stored and can be
 viewed with the Profiler's CDLOD comparison toggle. Existing terrain shadow and
@@ -1096,7 +1096,7 @@ upload can still pause the animation. Desktop visual verification remains pendin
 The Profiler includes **Low-memory core (adopted allocations only)** for the new
 fixed-capacity arena/pool/cache APIs, configured by optional
 `config/memory-budget.ini`. Its accounting is separate from legacy caches and
-process RSS. See [ownership, complete source files and RAM measurement checklist](manual/low-memory.md).
+process RSS. See [ownership, complete source files and RAM measurement checklist](../docs/manual/low-memory.md).
 Live Entity handles are now 32-bit and material texture GPU ownership uses the new
 cache. Particle simulation uses fixed-capacity tracked SoA buffers; ECS component
 values now use reusable tracked pages with 16-bit sparse indices. Most resource
