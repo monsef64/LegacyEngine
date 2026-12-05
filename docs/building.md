@@ -282,3 +282,31 @@ Measure the **stripped executable**, not `libJolt.a`: LTO archives contain compi
 IR and can grow even when the final executable shrinks. Release packaging already
 strips unneeded symbols. Keep the same compiler, configuration and strip options
 when comparing sizes; compressed archive size and Windows results will differ.
+
+### Native Linux release packages
+
+Linux CI produces Debian (`.deb`), RPM (`.rpm`) and Arch/pacman
+(`.pkg.tar.zst`) packages in addition to the portable tarball. The release
+coordinator requires all three and publishes them with `SHA256SUMS.txt`.
+These are x86_64 binaries built on Ubuntu 24.04, requiring glibc 2.39 or newer
+and an OpenGL-capable desktop/driver; packaging does not make the binaries
+compatible with older distributions.
+
+Install the matching release asset with your distribution's package manager:
+
+```sh
+sudo apt install ./LegacyEngine-VERSION-linux-x86_64.deb
+sudo dnf install ./LegacyEngine-VERSION-linux-x86_64.rpm
+sudo pacman -U ./LegacyEngine-VERSION-linux-x86_64.pkg.tar.zst
+```
+
+Packages preserve the portable layout under `/opt/legacyengine`, including data,
+licenses and offline documentation, and provide `legacyengine`, `legacyplayer`
+and `legacyscriptcheck` commands plus an editor desktop entry. Keep projects in
+your own writable directory, not the system-owned installation directory.
+Packages are unsigned standalone release assets, not distribution repositories;
+verify their release checksums before installing.
+
+CI uses pinned FPM 1.16.0 to package the already staged portable directory through
+`tools/package_linux.sh`. Native package versions map SemVer prereleases to
+manager-specific spellings; filenames retain the original release version.

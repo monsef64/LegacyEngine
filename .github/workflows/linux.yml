@@ -52,6 +52,7 @@ jobs:
           set -euo pipefail
           packages=(
             build-essential cmake ninja-build pkg-config git
+            ruby ruby-dev rpm libarchive-tools zstd
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev
             libxi-dev libxss-dev libxtst-dev
             libwayland-dev libxkbcommon-dev libdecor-0-dev
@@ -166,6 +167,21 @@ jobs:
           tar -czf "$package.tar.gz" "$package"
 
           echo "PACKAGE=$package" >> "$GITHUB_ENV"
+
+      - name: Install native packaging tool
+        run: sudo gem install fpm --version 1.16.0 --no-document
+
+      - name: Build DEB, RPM and pacman packages
+        run: bash tools/package_linux.sh "$PACKAGE" "$ENGINE_VERSION" build/linux-packages
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-native-packages
+          path: |
+            build/linux-packages/*.deb
+            build/linux-packages/*.rpm
+            build/linux-packages/*.pkg.tar.zst
+          if-no-files-found: error
 
       # Not zipped: what the run offers for download is the .tar.gz itself.
       - uses: actions/upload-artifact@v4
