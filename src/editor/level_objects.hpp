@@ -463,16 +463,19 @@ inline bool drawLevelObjects(World& world,
         }
         ImGui::PopStyleVar();
         const auto afterSearch = ImGui::GetCursorScreenPos();
-        ImGui::SetCursorScreenPos({searchPosition.x + searchWidth - 25.f, searchPosition.y + 2.f});
-        ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
-        if (ImGui::SmallButton("x##ClearSearch")) {
-            search.Clear();
+        if (search.InputBuf[0] != '\0') {
+            ImGui::SetCursorScreenPos(
+                {searchPosition.x + searchWidth - 25.f, searchPosition.y + 2.f});
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+            if (ImGui::SmallButton("x##ClearSearch")) {
+                search.Clear();
+            }
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Clear search");
+            }
+            ImGui::SetCursorScreenPos(afterSearch);
         }
-        ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Clear search");
-        }
-        ImGui::SetCursorScreenPos(afterSearch);
         const auto visible = hierarchyMatches(world, objects, search.InputBuf);
 
         if (!selectionEnabled) {

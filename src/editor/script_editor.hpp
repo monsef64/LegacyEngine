@@ -3,6 +3,7 @@
 #include "editor/asset_icons.hpp"
 #include "editor/editor_layout.hpp"
 #include "editor/editor_theme.hpp"
+#include "editor/script_completion.hpp"
 #include "script_editor_api.hpp"
 #include "scripting/luau_runtime.hpp"
 #include <chrono>
@@ -31,6 +32,7 @@ class ScriptEditor {
     std::vector<std::unique_ptr<Document>> documents;
     std::future<Result> checking;
     Json api = Json::object();
+    ScriptCompletion::Types completionTypes;
     unsigned nextId = 0, selectId = 0, closeId = 0;
     bool& visible = panelOpen[3];
     bool exitDialog = false, exitReady = false;
@@ -106,45 +108,53 @@ class ScriptEditor {
         }
         auto cursor = state.searchTermStart;
         std::string prefix = doc.editor.GetSectionText({cursor.line, 0}, cursor);
+        const auto before =
+            ScriptCompletion::Types::codeOnly(doc.editor.GetSectionText({0, 0}, cursor));
+        const auto variables = completionTypes.variables(before);
         std::string type;
+        bool memberContext = false;
         std::smatch match;
-        if (std::regex_search(
-                prefix,
-                match,
-                std::regex(
-                    R"((Game|Screen|Random|File|Time|DiscordRPC|Color|Debug)\s*[.:]\s*$)"))) {
-            type = match[1];
-        } else if (std::regex_search(prefix, match, std::regex(R"((\w+)\s*\.\s*$)"))) {
+        static const std::regex receiverPattern(
+            R"((\w+(?:\s*[.:]\s*\w+\s*\([^()\n]*\))?)\s*[.:]\s*$)");
+        const auto cleanPrefix = ScriptCompletion::Types::codeOnly(prefix);
+        if (std::regex_search(cleanPrefix, match, receiverPattern)) {
+            memberContext = true;
             const std::string receiver = match[1];
-            if (receiver == "self") {
-                type = "GameObject";
-            } else {
-                const auto before = doc.editor.GetSectionText({0, 0}, cursor);
-                std::regex declaration("\\b(\\w+)\\s*@?\\s+" + receiver + "\\b");
-                for (std::sregex_iterator it(before.begin(), before.end(), declaration), end;
-                     it != end;
-                     ++it) {
-                    if (api.contains((*it)[1].str())) {
-                        type = (*it)[1];
+            type = completionTypes.infer(receiver, variables);
+            if (type.empty()) {
+                for (auto it = api.begin(); it != api.end(); ++it) {
+                    if (ScriptCompletion::fold(it.key()) == ScriptCompletion::fold(receiver)) {
+                        type = it.key();
+                        break;
                     }
                 }
             }
             if (type.empty()) {
-                return; // Do not invent members for unknown receivers.
+                return; // Unknown receiver: do not invent unrelated global members.
             }
         }
         std::set<std::string> seen;
         auto append = [&](const Json& items) {
             for (const auto& item : items) {
                 auto name = item.at("name").get<std::string>();
-                if (name.rfind(state.searchTerm, 0) != 0 || !seen.insert(name).second) {
+                if (!ScriptCompletion::startsWith(name, state.searchTerm) ||
+                    !seen.insert(name).second) {
                     continue;
                 }
                 state.suggestions.push_back(name);
                 state.labels.push_back(item.at("signature").get<std::string>());
             }
         };
-        if (!type.empty()) {
+        if (memberContext) {
+            if (const auto* members = completionTypes.members(type)) {
+                for (const auto& member : *members) {
+                    if (ScriptCompletion::startsWith(member.name, state.searchTerm) &&
+                        seen.insert(member.name).second) {
+                        state.suggestions.push_back(member.name);
+                        state.labels.push_back(member.signature);
+                    }
+                }
+            }
             if (api.contains(type)) {
                 append(api[type]);
             }
@@ -153,14 +163,31 @@ class ScriptEditor {
             append(api["callbacks"]);
             for (auto it = api.begin(); it != api.end(); ++it) {
                 if (it.key() != "globals" && it.key() != "callbacks" &&
-                    it.key().rfind(state.searchTerm, 0) == 0 && seen.insert(it.key()).second) {
+                    ScriptCompletion::startsWith(it.key(), state.searchTerm) &&
+                    seen.insert(it.key()).second) {
                     state.suggestions.push_back(it.key());
                     state.labels.push_back(it.key());
                 }
             }
+            for (const auto& entry : completionTypes.all()) {
+                if (ScriptCompletion::startsWith(entry.first, state.searchTerm) &&
+                    seen.insert(entry.first).second) {
+                    state.suggestions.push_back(entry.first);
+                    state.labels.push_back(entry.first);
+                }
+            }
+            for (const auto& variable : variables) {
+                if (ScriptCompletion::startsWith(variable.first, state.searchTerm) &&
+                    seen.insert(variable.first).second) {
+                    state.suggestions.push_back(variable.first);
+                    state.labels.push_back(variable.first +
+                                           (variable.second.empty() ? "" : ": " + variable.second));
+                }
+            }
             if (state.language) {
                 for (const auto& word : state.language->keywords) {
-                    if (word.rfind(state.searchTerm, 0) == 0 && seen.insert(word).second) {
+                    if (ScriptCompletion::startsWith(word, state.searchTerm) &&
+                        seen.insert(word).second) {
                         state.suggestions.push_back(word);
                         state.labels.push_back(word);
                     }
@@ -236,6 +263,7 @@ class ScriptEditor {
     ScriptEditor() {
         try {
             api = parseJson(scriptEditorApi, 512 * 1024);
+            completionTypes.load(scriptEditorTypes);
         } catch (const std::exception& e) {
             error = e.what();
         }

@@ -307,8 +307,8 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                           : !std::strcmp(name, "CloudSystem")   ? "Clouds"
                           : !std::strcmp(name, "CameraEffects") ? "Camera Effects"
                           : !std::strcmp(name, "NavMeshAgent")  ? "Navmesh Agent"
-                          : !std::strcmp(name, "TPSCamera")     ? "TPS"
-                          : !std::strcmp(name, "FPSCamera")     ? "FPS"
+                          : !std::strcmp(name, "TPSCamera")     ? "TPS Camera"
+                          : !std::strcmp(name, "FPSCamera")     ? "FPS Camera"
                                                                 : name;
     constexpr bool hasSwitch = InspectorHasEnabled<T>::value || std::is_same_v<T, Camera>;
     const bool open = ImGui::CollapsingHeader(display, ImGuiTreeNodeFlags_DefaultOpen);
@@ -893,7 +893,9 @@ inline void drawInspector(World& world,
                 EditorValues::Checkbox("Static", &t->isStatic);
             }
             const auto tag = TagSettings::get(world, selected);
-            ImGui::SetNextItemWidth(-1);
+            const float tagLayerWidth = std::max(
+                1.f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f);
+            ImGui::SetNextItemWidth(tagLayerWidth);
             if (ImGui::BeginCombo("##Tag", ("Tag   " + tag).c_str())) {
                 for (const auto& name : TagSettings::names) {
                     if (ImGui::Selectable(name.c_str(), tag == name)) {
@@ -902,6 +904,7 @@ inline void drawInspector(World& world,
                 }
                 ImGui::EndCombo();
             }
+            ImGui::SameLine();
             int layer = LayerSettings::effective(world, selected);
             ImGui::SetNextItemWidth(-1);
             if (ImGui::BeginCombo("##Layer", ("Layer   " + LayerSettings::names[layer]).c_str())) {
@@ -1565,6 +1568,11 @@ inline void drawInspector(World& world,
                     componentHeader<Camera>(world, selected, "Camera")) {
                     Camera edited = *camera;
                     EditorValues::bindDefaults(edited);
+                    if (camera->active) {
+                        ImGui::TextDisabled("Active game camera");
+                    } else if (ImGui::Button("Set Active Camera")) {
+                        activateCamera(world, selected);
+                    }
                     edited.active = camera->active;
                     EditorValues::Checkbox("Orthographic", &edited.orthographic);
                     EditorValues::DragFloat(
@@ -2319,13 +2327,16 @@ inline void drawInspector(World& world,
                     ImGui::TextUnformatted("Script");
                     ImGui::EndDragDropSource();
                 }
+                bool removeScript = false;
                 if (ImGui::BeginPopupContextItem("Script actions")) {
                     if (ImGui::MenuItem(script->enabled ? "Disable" : "Enable")) {
                         script->enabled = !script->enabled;
                     }
+                    ImGui::Separator();
+                    removeScript = ImGui::MenuItem("Remove");
                     ImGui::EndPopup();
                 }
-                if (scriptOpen) {
+                if (scriptOpen && !removeScript) {
                     assetPicker("Script (.luau / .lua / .ls)",
                                 script->path,
                                 assets,
@@ -2436,9 +2447,10 @@ inline void drawInspector(World& world,
                         }
                     }
 
-                    if (ImGui::Button("Remove script")) {
-                        world.remove<LuauScript>(selected);
-                    }
+                    removeScript = ImGui::Button("Remove script");
+                }
+                if (removeScript) {
+                    world.remove<LuauScript>(selected);
                 }
                 ImGui::PopID();
             }
@@ -2494,11 +2506,11 @@ inline void drawInspector(World& world,
                         world.add(selected, Camera{});
                     }
                     if (!world.has<FPSCamera>(selected) && !world.has<TPSCamera>(selected) &&
-                        ImGui::MenuItem("FPS")) {
+                        ImGui::MenuItem("FPS Camera")) {
                         addFPSCamera(world, selected);
                     }
                     if (!world.has<TPSCamera>(selected) && !world.has<FPSCamera>(selected) &&
-                        ImGui::MenuItem("TPS")) {
+                        ImGui::MenuItem("TPS Camera")) {
                         if (!world.has<Transform>(selected)) {
                             world.add(selected, Transform{});
                         }

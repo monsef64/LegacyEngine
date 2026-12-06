@@ -37,13 +37,8 @@ class Renderer {
             shutdown();
             root_ = assets.root;
         }
-        // Retire old color meshes when switching to CDLOD; shadow meshes have
-        // their own compatibility cache and remain independent.
-        for (auto& entry : chunks_) {
-            release(entry.second);
-        }
-        chunks_.clear();
-        ++frame_;
+        // Preview and editor worlds share this renderer; switching paths must
+        // not invalidate the other world's resident terrain buffers.
         cdlodStats_ = {};
         struct State {
             GLint program, vao, array, active, texture, ubo, indexed, cullMode, front;
@@ -581,23 +576,30 @@ void main(){
             }
             any |= bool(t.data) && isActive(world, e);
         });
+        if (!any) {
+            return; // An empty preview world must not clear scene terrain caches.
+        }
+        ++frame_;
+        for (auto it = cdlod_.begin(); it != cdlod_.end();) {
+            if (frame_ - it->second.used > 120) {
+                if (it->second.renderer) {
+                    it->second.renderer->shutdown();
+                }
+                it = cdlod_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = chunks_.begin(); it != chunks_.end();) {
+            if (frame_ - it->second.used > 120) {
+                release(it->second);
+                it = chunks_.erase(it);
+            } else {
+                ++it;
+            }
+        }
         if (cdlodEnabled && !needsLayeredRendering) {
             drawCdlod(world, assets, vp, eye, lights);
-            return;
-        }
-        if (!cdlod_.empty()) {
-            for (auto& entry : cdlod_) {
-                if (entry.second.renderer) {
-                    entry.second.renderer->shutdown();
-                }
-            }
-            cdlod_.clear();
-        }
-        if (!any) {
-            for (auto& p : chunks_) {
-                release(p.second);
-            }
-            chunks_.clear();
             return;
         }
         if (!attempted_) {
@@ -606,7 +608,6 @@ void main(){
         if (!program_) {
             return;
         }
-        ++frame_;
         textures_.beginFrame();
         const ViewFrustum frustum(vp);
         GLint oldProgram, oldVao, oldBuffer, active, front;
@@ -783,19 +784,21 @@ void main(){
                     // Uniform surface detail avoids cracks without introducing
                     // downward skirt walls between different chunk LODs.
                     const int lod = 0;
-                    auto& b = c.lod[lod];
-                    if (overflow || !b.vao) {
-                        std::optional<Streaming::Work> streamWork;
-                        if (!overflow) {
-                            streamWork.emplace(std::size_t(Terrains::chunkCells) *
-                                                   Terrains::chunkCells * 6 * sizeof(Vertex),
-                                               std::nothrow);
-                            if (!*streamWork) {
-                                continue;
-                            }
-                        }
-                        // Overflow is drawn immediately instead of evicting a
-                        // resident tile, then skipping its replacement each frame.
+                    bool immediate = overflow;
+                    std::optional<Streaming::Work> streamWork;
+                    if (!immediate && !c.lod[lod].vao) {
+                        streamWork.emplace(std::size_t(Terrains::chunkCells) *
+                                               Terrains::chunkCells * 6 * sizeof(Vertex),
+                                           std::nothrow);
+                        immediate = !*streamWork;
+                    }
+                    // While residency is deferred, draw the chunk through the
+                    // same immediate buffer instead of showing a loading hole.
+                    // Its cache entry remains pending for a later admitted upload.
+                    auto& b = immediate ? overflowChunk_.lod[lod] : c.lod[lod];
+                    if (immediate || !b.vao) {
+                        // Immediate fallback costs CPU/upload time but preserves
+                        // visible geometry during loading and cache saturation.
                         auto vertices = chunk(d, x, z, 1 << lod);
                         b.count = int(vertices.size());
                         if (!b.vao) {
@@ -807,7 +810,7 @@ void main(){
                         glBufferData(GL_ARRAY_BUFFER,
                                      vertices.size() * sizeof(Vertex),
                                      vertices.data(),
-                                     overflow ? GL_STREAM_DRAW : GL_STATIC_DRAW);
+                                     immediate ? GL_STREAM_DRAW : GL_STATIC_DRAW);
                         const int sizes[]{3, 3, 4};
                         const std::size_t offsets[]{offsetof(Vertex, position),
                                                     offsetof(Vertex, normal),
