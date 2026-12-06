@@ -1574,3 +1574,16 @@ checks admission before promise/task allocation. See `frame-allocation-vfs.md`.
 No tests/builds were run, per instruction. These are specific implementation
 improvements, not an exhaustive whole-engine zero-allocation/IO-stall proof;
 remaining paths and ownership/copy limitations are listed in that document.
+
+### Physics budget enforcement removed
+
+By explicit user choice, Jolt uses its default system allocator and engine-side
+physics body/contact maps and sets use standard containers. These allocations
+no longer consume the Physics tag or the enforced total tracked-memory budget.
+The `physics` configuration key remains accepted for compatibility but does not
+limit simulation RAM; tracked totals are not total process RSS. Other systems'
+budgets remain enforced. Native pool capacities remain 16,384 bodies, 65,536
+body pairs and 16,384 contacts. Pre-step pool admission and bounded scratch
+remain safety boundaries, but are now system allocated rather than budget gated.
+Actual OS allocation failure/capacity exhaustion can still stop physics, and
+native system OOM recovery is not guaranteed. No builds/tests run for this change.

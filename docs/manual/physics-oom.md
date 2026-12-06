@@ -251,3 +251,40 @@ silently appearing frozen. Failed scratch admission also logs the requested
 capacity. Stop/Play resets the owner after the reported resource issue is fixed.
 No builds/tests or reproduction run were performed for this follow-up; it fixes
 a source-identified failure mode, not a confirmed diagnosis of every frozen scene.
+
+### Admission sizing and stage diagnostics (unbuilt, untested)
+
+The rigid-body count ceiling stays 16,384. Default in-flight body pairs are now
+16,384 and contact constraints 4,096 (previously 65,536 and 16,384). The fork's
+scratch bound includes the configured maximum contact count, not just current
+contacts; the larger defaults consumed scarce tracked budget even in a small
+scene. These smaller pools reduce baseline/scratch demand without increasing
+the 32 MiB physics or 96 MiB total ceilings. Dense scenes can hit the smaller
+pair/contact ceilings and will stop safely rather than silently lose contacts.
+This is a capacity tradeoff, not a guarantee that arbitrary scenes fit.
+
+Admission faults now capture the actual stage (initial body/collider sync,
+post-FixedUpdate sync, unsupported scratch configuration, job pages, broadphase
+buffers, or contained native-update allocation failure), plus current/limit
+bytes for Physics and total tracked memory. Diagnostics use fixed storage so
+failure reporting does not itself require a heap allocation. Snapshots are
+after stack unwinding, so they need not equal the instantaneous failed peak.
+No reproduction, build or tests were run. The prior generic admission dialog
+alone cannot establish which stage or budget caused a user's failure.
+
+### Superseding change: physics is no longer budget enforced
+
+The user selected removal of physics usage budgets. Jolt now installs its normal
+system allocator at startup; the physics maps/sets also use standard allocation.
+Neither contributes to engine tag/total-budget enforcement. Earlier descriptions
+of custom tracked Jolt callbacks and the 32 MiB physics ceiling are historical,
+not current behavior. The proposed smaller pair/contact defaults above were
+reverted: capacities remain 16,384 bodies / 65,536 pairs / 16,384 contacts.
+
+Pre-step reservations, bounded scratch, fork cleanup and latched-fault safety
+remain. They no longer reject allocations due to engine budget ceilings, but
+system-memory exhaustion and native capacity limits can still fail. Exact-stage
+fault diagnostics remain and no longer report misleading physics-budget usage.
+Changing native allocator callbacks while a world is alive is unsupported; the
+new allocator is installed only during runtime initialization. No tests/builds
+were run. This is not a guarantee of native OOM recovery or bounded process RAM.
