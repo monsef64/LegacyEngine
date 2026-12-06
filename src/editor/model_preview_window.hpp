@@ -36,7 +36,8 @@ class ModelPreviewWindow {
         }
         error_.clear();
         try {
-            auto doc = modelDocument(assets, path);
+            const auto docOwner = sharedModelDocument(assets, path);
+            const auto& doc = *docOwner;
             const auto& clips =
                 doc.contains("animations") ? doc.at("animations") : emptyModelClips();
             if (!clips.is_array() || clips.size() > 256) {

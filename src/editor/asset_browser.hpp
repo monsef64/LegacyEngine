@@ -156,6 +156,10 @@ class AssetBrowser {
                                                  : assets.import(path, currentFolder);
             }
             assets.error.clear();
+        } catch (const std::bad_alloc&) {
+            assets.error =
+                "Not enough memory to import this model. Reduce the source size or close unused previews. "
+                "Engine document/staging limits may also reject the allocation.";
         } catch (const std::exception& e) {
             assets.error = e.what();
         }
@@ -785,7 +789,8 @@ class AssetBrowser {
                             group = {};
                             group.stamp = stamp;
                             group.revision = modelAssetRevision;
-                            const auto doc = modelDocument(assets, file);
+                            const auto docOwner = sharedModelDocument(assets, file);
+                            const auto& doc = *docOwner;
                             if (doc.contains("subAssets") && doc["subAssets"].is_array() &&
                                 doc["subAssets"].size() <= 10000) {
                                 const auto names = doc.value("subAssetNames", Json::object());
@@ -1304,7 +1309,8 @@ class AssetBrowser {
                         receipts->emplace_back(assets.resolve(selected));
                         if (modelAsset(selected)) {
                             try {
-                                const auto doc = modelDocument(assets, selected);
+                                const auto docOwner = sharedModelDocument(assets, selected);
+                                const auto& doc = *docOwner;
                                 if (!doc.contains("embeddedAssets") && doc.contains("subAssets") &&
                                     doc["subAssets"].is_array() &&
                                     doc["subAssets"].size() <= 10000) {

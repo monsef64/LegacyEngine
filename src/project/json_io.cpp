@@ -317,6 +317,10 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
                 return cached;
             }
         }
+        // The optional previous snapshot is not needed to build its replacement.
+        // Readers retain shared ownership, but an idle cached DOM must not
+        // double document-budget pressure while importing another model.
+        cached.reset();
     }
     std::vector<DependencyStamp> sourceDependencies;
     if (sourceModelAsset(file.generic_string())) {

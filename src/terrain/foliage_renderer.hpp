@@ -139,7 +139,8 @@ class FoliageRenderer {
         if (depth > 2 || parts.size() >= 32) {
             throw std::runtime_error("Foliage model exceeds 32 parts");
         }
-        auto doc = modelDocument(assets, path);
+        const auto docOwner = sharedModelDocument(assets, path);
+        const auto& doc = *docOwner;
         if (doc.at("version") == 2) {
             for (const auto& p : doc.at("parts")) {
                 load(assets,

@@ -1587,3 +1587,32 @@ body pairs and 16,384 contacts. Pre-step pool admission and bounded scratch
 remain safety boundaries, but are now system allocated rather than budget gated.
 Actual OS allocation failure/capacity exhaustion can still stop physics, and
 native system OOM recovery is not guaranteed. No builds/tests run for this change.
+
+### Model import / placement allocation-peak follow-up (unbuilt, untested)
+
+Read-only model documents now have a shared immutable snapshot API, including
+aliasing ownership for embedded meshes. Renderer decode caches, thumbnails,
+pickers, import inspectors, model previews, foliage and attachment metadata use
+these snapshots instead of deep-copying the entire vertex/weight/image DOM.
+Mutation tools keep an explicit owning-copy API. Replacing the optional retained
+container cache drops the old idle snapshot before decoding its replacement;
+active readers continue to own theirs. Concurrent imports can still overlap.
+
+Source-model assembly transfers large arrays/objects through move assignment,
+not initializer lists which can copy payloads through const elements. The final
+256 MiB serialization-size check counts output through a bounded stream buffer
+instead of constructing a full dump string merely to measure it.
+
+Editor placement reads part metadata and validates vertex counts without
+building/retaining a MeshData array per part. Actual geometry validation remains
+in the renderer's model decoder. The parsed snapshot is released before ECS
+placement. Created entity IDs and free-slot backing are reserved before mutation;
+failed placement rolls back all newly created entities in reverse order, without
+allocating a hierarchy traversal during OOM cleanup. Import/placement/inspector
+allocation errors now provide actionable messages instead of raw std::bad_alloc.
+
+No budgets were raised or disabled. Large assets can still exceed Documents,
+Meshes, staging or total tracked limits, and genuine system allocation failure
+is possible. This reduces concrete duplicate ownership/transition peaks; it is
+not a compact binary importer rewrite or proof that every model fits. No builds,
+tests or reproduction of the user's model were run.

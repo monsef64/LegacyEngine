@@ -514,7 +514,8 @@ class AssetPreviewRenderer {
             mesh.material = path;
             world.add(entity, mesh);
         } else if (modelAsset(path)) {
-            const auto doc = modelDocument(assets, path);
+            const auto docOwner = sharedModelDocument(assets, path);
+            const auto& doc = *docOwner;
             auto add = [&](const std::string& meshPath, const std::string& material) {
                 auto entity = world.create();
                 world.add(entity, Transform{});

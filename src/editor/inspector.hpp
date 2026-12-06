@@ -75,6 +75,10 @@ inline bool sameScriptField(const ScriptField& a, const ScriptField& b) {
 // Cache declarations, never field values: Inspector edits and undo remain authoritative.
 // Keep native filesystem diagnostics (including absolute host paths) out of UI.
 inline std::string inspectorError(const std::exception& error) {
+    if (dynamic_cast<const std::bad_alloc*>(&error)) {
+        return "Not enough memory for this asset. Close unused previews, reduce model size, "
+               "or review the document/mesh/total memory limits.";
+    }
     const std::string message = error.what();
     if (dynamic_cast<const std::filesystem::filesystem_error*>(&error) ||
         message.find("filesystem error") != message.npos ||
@@ -697,11 +701,12 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
             modified = stamp;
         }
         if (refresh) {
-            auto document = modelDocument(assets, path);
-            settings = document.value("settings", path);
+            auto documentOwner = sharedModelDocument(assets, path);
+            settings = documentOwner->value("settings", path);
             if (settings != path) {
-                document = modelDocument(assets, settings);
+                documentOwner = sharedModelDocument(assets, settings);
             }
+            const auto& document = *documentOwner;
             scale = modelImportScale(document);
             partCount = document.contains("parts") ? int(document.at("parts").size()) : 0;
             warnings = document.value("warnings", std::string{});
@@ -726,7 +731,8 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
                         if (renderer.model.empty() || collider.shape != ColliderShape::Box) {
                             return;
                         }
-                        const auto doc = modelDocument(assets, renderer.model);
+                        const auto docOwner = sharedModelDocument(assets, renderer.model);
+                        const auto& doc = *docOwner;
                         if (renderer.model != settings &&
                             doc.value("settings", std::string{}) != settings) {
                             return;

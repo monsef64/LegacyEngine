@@ -863,7 +863,7 @@ bool Renderer::queueModel(const std::string& path) {
     }
     auto request = WorkerPool::shared().submit([assets = materialAssets_, path] {
         StreamedModel result;
-        std::map<std::string, Json> documents;
+        ModelDocumentCache documents;
         result.mesh = loadModelAsset(assets, path, 0, -1, 0, &documents);
         result.records = runtimeModelRecords(documents);
         auto decode = [&](const std::string& key, const Json& doc) {
@@ -877,10 +877,10 @@ bool Renderer::queueModel(const std::string& path) {
             }
         };
         for (const auto& entry : documents) {
-            decode(entry.first, entry.second);
-            if (entry.second.contains("embeddedAssets")) {
-                for (auto child = entry.second.at("embeddedAssets").begin();
-                     child != entry.second.at("embeddedAssets").end();
+            decode(entry.first, (*entry.second));
+            if ((*entry.second).contains("embeddedAssets")) {
+                for (auto child = (*entry.second).at("embeddedAssets").begin();
+                     child != (*entry.second).at("embeddedAssets").end();
                      ++child) {
                     decode(entry.first + "#" + child.key(), child.value());
                 }
