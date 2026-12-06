@@ -1,6 +1,7 @@
 #pragma once
 #include "audio/audio_system.hpp"
 #include "core/profiler.hpp"
+#include "editor/editor_help.hpp"
 #include "editor/editor_history.hpp"
 #include "editor/low_memory_panel.hpp"
 #include "editor/memory_details.hpp"
@@ -109,7 +110,7 @@ inline void drawProfiler(FrameProfiler& profiler,
             ImGui::Text("Model runtime data (CPU estimate): %.2f MiB (%zu records)",
                         memory.modelRuntimeCpu / mib,
                         memory.modelRecordCount);
-            ImGui::TextWrapped(
+            editorHelp(
                 "Partial accounting, not a sum of process RAM. Pool estimates exclude component-owned strings/vectors, shared terrain, animation data, scripts, audio device buffers and physics bodies. GPU resources may also use driver/system RAM. Render targets, previews, fonts, allocator overhead and driver caches are not attributed here.");
         }
         if (ImGui::CollapsingHeader("CDLOD terrain")) {
@@ -148,7 +149,7 @@ inline void drawProfiler(FrameProfiler& profiler,
                          0,
                          std::max(20.0f, float(frame.peak)),
                          ImVec2(0, 75));
-        ImGui::TextWrapped(
+        editorHelp(
             "CPU wall time, including driver calls and vsync wait; not GPU execution time. Render sub-rows are nested within Scene/Game and must not be added to the frame total.");
         if (ImGui::BeginTable("Costs",
                               5,

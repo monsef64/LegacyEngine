@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/custom_themes.hpp"
+#include "editor/editor_help.hpp"
 #include "editor/editor_palette.hpp"
 #include "editor/value_context.hpp"
 #include "scene/editor_grid.hpp"
@@ -244,7 +245,7 @@ struct EditorSettings {
             if (ImGui::Button("Refresh themes")) {
                 refreshThemes(root);
             }
-            ImGui::TextWrapped(
+            editorHelp(
                 "Custom themes: .toml files in Themes/ beside the working directory or inside the project. Reopen settings or refresh after editing.");
             if (!themeErrors.empty()) {
                 ImGui::TextWrapped("%s", themeErrors.c_str());

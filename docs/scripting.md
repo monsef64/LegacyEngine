@@ -24,8 +24,9 @@ to discover number, boolean, string, nil-reference, `Vector3(...)`, asset-constr
 and component-lookup defaults. Functions, general tables, dynamic expressions and
 assignments inside functions/conditional blocks are not Inspector declarations.
 
-Click **Inspect script fields**, then **Override name** in Inspector to author a
-value. Removing an override restores source behavior. Top-level source executes
+Fields appear automatically beneath the Script asset assignment. Edit a field
+directly to store an instance value. Right-click a field and choose **Reset to
+source default** to restore source behavior. Top-level source executes
 normally first; only explicit overrides are applied afterward, before `onStart`.
 Read overridden values in callbacks, not in top-level derived initializers.
 

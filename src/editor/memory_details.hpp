@@ -1,6 +1,7 @@
 #pragma once
 #include "core/diagnostic_log.hpp"
 #include "core/resource_budget.hpp"
+#include "editor/editor_help.hpp"
 #include "platform/resident_memory.hpp"
 #include <imgui.h>
 
@@ -135,7 +136,7 @@ inline void drawDiagnosticLogging() {
         Diagnostics::detailed.store(enabled);
     }
     ImGui::TextWrapped("Log directory: %s", Diagnostics::directory().string().c_str());
-    ImGui::TextWrapped(
+    editorHelp(
         "engine.log + 3 rotated files, 8 MiB each. Includes SDL messages, model load queue/results, audio decoding/streaming, budget reclamation/rejection and requested memory snapshots. No per-frame draw/property tracing. Logs may contain local asset paths and script messages; review before sharing.");
     const auto error = Diagnostics::error();
     if (!error.empty()) {

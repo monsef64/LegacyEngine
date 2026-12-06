@@ -1,4 +1,4 @@
--- Attach to another GameObject. Inspect fields, enable the target override,
+-- Attach to another GameObject. The target field appears automatically;
 -- then drag the object with MyBoy_iirwue.luau into that GameObject slot.
 target = nil
 local otherScript

@@ -1,5 +1,6 @@
 #pragma once
 #include "core/worker_pool.hpp"
+#include "editor/editor_help.hpp"
 #include "editor/editor_history.hpp"
 #include "lighting/lightmap_baker.hpp"
 #include <imgui.h>
@@ -221,7 +222,7 @@ class LightmappingWindow {
                          ImGuiSliderFlags_AlwaysClamp);
         settings_.bounces = 0;
         ImGui::SliderInt("Soft shadow samples", &settings_.samples, 4, 128);
-        ImGui::TextWrapped(
+        editorHelp(
             "Baked direct lighting only. Set light Source radius / Sun angular softness to soften shadows. Zero gives hard shadows. Atlases use lossless PNG compression.");
         if (ImGui::Button("Bake level")) {
             try {
@@ -311,7 +312,7 @@ class LightmappingWindow {
             }
         }
         if (objects.empty() || lights.empty()) {
-            ImGui::TextWrapped(
+            editorHelp(
                 "Baking requires an active mesh/terrain GameObject with Static checked, and an enabled light whose light component Mode is Static. The GameObject Static checkbox and light Mode are separate settings.");
         }
         if (!status_.empty()) {

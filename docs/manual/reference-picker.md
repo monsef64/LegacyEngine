@@ -15,7 +15,7 @@ This is not an interactive desktop verification of clicks or delivered drops.
 
 Desktop follow-up:
 1. Inspect ordinary script globals `target = nil` and
-   `body = self:getComponent(RigidBody)`, enable overrides and check drop-zone fields
+   `body = self:getComponent(RigidBody)`, check the automatically exposed drop-zone fields
    replace the old combo boxes. Drop Hierarchy objects and component headers.
 2. Assign objects without Transform to GameObject slots. Reject mismatched header
    types and missing-component owners in typed slots. Try Timer/Recoil/Animator

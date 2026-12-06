@@ -785,8 +785,8 @@ self.tag = "Untagged"
 ### Prefab script fields
 
 Use an ordinary string global such as `prefabToSpawn = Prefab("")` (the Prefab API
-returns a path string). Inspect fields, enable its override and drop a `.prefab`
-asset onto the field. A selected `.prefab` path also offers a filtered asset picker.
+returns a path string). Its field appears automatically; drop a `.prefab`
+asset onto it. A selected `.prefab` path also offers a filtered asset picker.
 Call `spawn(prefabToSpawn, Vector3(0,0,0), Vector3(0,0,0))` from a callback; a prefab
 asset drop assigns a path, not a live GameObject reference. No custom language
 syntax or annotations are involved. See `data/examples/luau/PrefabField.luau`.
@@ -827,9 +827,9 @@ The source uses the remaining height; expansion is retained per open script tab.
 Optional typed script slots use standard Luau globals such as
 `bigNoAnim = nil :: AnimationClip?` or `body = nil :: RigidBody?`. Asset fields are
 filtered by declared type, including when empty; component fields retain matching
-hierarchy selection. Source metadata is loaded when opening a different script
-and can be refreshed with Inspect script fields after same-file edits. Metadata
-never changes saved overrides. See [empty typed slots](scripting.md#empty-typed-inspector-slots).
+hierarchy selection. Source metadata loads automatically and refreshes after
+same-file edits using throttled metadata polling. Same-typed instance values
+remain intact; changed field types reset incompatible saved values. See [empty typed slots](scripting.md#empty-typed-inspector-slots).
 
 ### Native desktop controls and dialogs
 
@@ -1444,3 +1444,24 @@ This is a lightweight preceding-source inference pass, not a Luau language
 server: nested scope/control-flow, user-defined type aliases, arbitrary tables,
 complex call chains and generic expression inference are not fully analyzed.
 Optional values still need runtime nil checks. No builds or tests were run.
+
+### Automatic script fields and quieter panels
+
+Exposed script fields now appear automatically when a Script component is open.
+The manual inspect and per-field override buttons are removed. Unedited values
+remain source defaults, so simply selecting an object does not save every
+field's current default into the scene. Editing a value creates its saved
+instance assignment. Right-click the field row for **Reset to source default**.
+Existing compatible saved values remain intact. Changed declaration/reference
+types discard incompatible saved values. Source metadata is checked at most
+every 500ms while visible, parsed only when changed, and never executes code.
+Errors remain visible. Script removal is available through the header menu.
+
+Built-in palettes share consistent padding, spacing, rounded inputs/popups,
+scrollbar sizing and readable disabled text; palette colors remain distinct.
+Custom imported themes can still supply their own style values. Long static
+instructions across Inspector, terrain, navigation, animator, input, export,
+lighting, occlusion and profiler panels are now hover-help popups rather than
+paragraphs in working panels. Essential errors, status and empty states remain
+inline. These changes are source-reviewed only: no builds, tests, screenshots or
+interactive UI validation were performed.
