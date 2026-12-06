@@ -560,7 +560,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         browser.pollImports();
         // Wayland compositors may not map/focus a window until its first buffer
         // is presented. Never wait for focus before submitting that first frame.
-        if (renderedFrames > 0 && !smokeTest &&
+        if (renderedFrames > 0 && !smokeTest && !playMode.playing() &&
             !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
             !(gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS))) {
             input.releaseMouse();
@@ -571,8 +571,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 audio.suspend(true);
                 focusSuspended = true;
             }
-            // Keep simulation, rendering and project transitions paused.
-            // Asset imports are an explicit exception: service their queue and accept drops.
+            // Only idle Edit/explicitly paused Play may block on focus.
+            // Active Play must keep scripts, fixed steps and transitions alive.
+            // Asset imports remain serviced while the idle editor waits.
             while (!(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
                    !(gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS))) {
                 browser.pollImports();
@@ -1009,7 +1010,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
         // Also let the initial frame through if startup events have not granted
         // focus yet; blocking here would prevent the first swap on Wayland.
-        if (renderedFrames > 0 && !smokeTest &&
+        if (renderedFrames > 0 && !smokeTest && !playMode.playing() &&
             !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
             !(gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS))) {
             input.releaseMouse();
@@ -2994,6 +2995,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         });
         if (physics.fault() != Physics::Fault::None && playMode.playing()) {
             playMode.pause(); // native step finished, but its contact batch was rejected
+            // Admission failures happen before a native step and used to pause
+            // Play silently, making the simulation look permanently frozen.
+            projectError = std::string("Physics paused: ") + physics.faultMessage() +
+                           ". Stop Play, address the reported limit, then Play again.";
         }
         if (playMode.playing()) {
             dispatchScriptContacts(scripting, physics);
@@ -3438,6 +3443,12 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             playLoadingBackdrop.capture(width, height);
         }
         SDL_GL_SwapWindow(window);
+        if (playMode.playing() && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
+            !(gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS))) {
+            // Background swap intervals can be disabled by the compositor.
+            // Keep gameplay advancing without an uncapped busy loop.
+            SDL_Delay(16);
+        }
         if (playMode.active()) {
         }
         const auto flags = SDL_GetWindowFlags(window);

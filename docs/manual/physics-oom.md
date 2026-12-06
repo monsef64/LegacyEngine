@@ -235,3 +235,19 @@ review, not a validated universal exception-safety guarantee. Soft-body cooking,
 custom native job/listener/shape extensions, object-stream serialization, debug
 renderers and OS process termination remain outside this engine contract. The
 updated dependency SDK still needs building/publishing.
+
+### Scratch growth / silent Play pause follow-up (unbuilt, untested)
+
+Scratch admission now releases an undersized temporary arena before allocating
+its replacement, at the owner-thread boundary where no native step is running.
+Previously both old and new arenas were charged concurrently; this could reject
+a growing scene even when the replacement alone fit the Physics budget, latching
+a fault and stopping simulation. Capacity now rounds up to MiB high-water marks
+instead of reallocating for every small body-count change. Budget ceilings and
+native scratch bounds remain enforced; there is still no heap fallback in Update.
+
+The editor reports a latched physics fault when it pauses Play rather than
+silently appearing frozen. Failed scratch admission also logs the requested
+capacity. Stop/Play resets the owner after the reported resource issue is fixed.
+No builds/tests or reproduction run were performed for this follow-up; it fixes
+a source-identified failure mode, not a confirmed diagnosis of every frozen scene.
