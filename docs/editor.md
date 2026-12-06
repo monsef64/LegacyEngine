@@ -1330,3 +1330,14 @@ The current CDLOD shader only supports height-color shading, so using it for
 textured terrain hid the assigned textures. Untextured scenes can still use
 CDLOD. Until CDLOD gains texture-layer support, a view with any active textured
 terrain uses the layered path for all terrains in that view.
+
+### Play and window focus
+
+Active editor Play sessions continue updating scripts, animations and fixed-step
+physics when both editor/game windows lose keyboard focus. Previously the editor
+blocked on focus restoration, making the entire running world appear frozen.
+Gameplay input remains focus-gated and mouse capture is released on focus loss.
+Background Play yields briefly each frame to avoid an uncapped compositor loop.
+Idle Edit mode and explicitly paused Play retain focus-based suspension. Native
+physics faults still deliberately pause Play and now display their reason; they
+must not be bypassed by continuing an invalid simulation.

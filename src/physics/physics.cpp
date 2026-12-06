@@ -1069,11 +1069,22 @@ void Physics::update(World& world, float seconds, const std::function<void(float
             if (impl.allocator && impl.allocator->GetSize() >= required) {
                 return true;
             }
+            // No native step is running here. Release the exhausted arena
+            // before replacing it: holding old + new scratch concurrently can
+            // exceed the physics budget even when either arena fits by itself.
+            // Round up to a MiB high-water mark so spawning a single body does
+            // not force another almost-identical replacement on every step.
+            constexpr std::size_t quantum = 1024 * 1024;
+            const auto capacity = ((required + quantum - 1) / quantum) * quantum;
+            impl.allocator.reset();
             try {
-                auto next = std::make_unique<JPH::TempAllocatorImpl>(required);
-                impl.allocator.swap(next);
+                impl.allocator = std::make_unique<JPH::TempAllocatorImpl>(capacity);
             } catch (const std::bad_alloc&) {
                 fault_ = Fault::ScratchMemory;
+                std::fprintf(stderr,
+                             "Physics: cannot reserve %zu bytes of update scratch; "
+                             "check physics/total memory budgets\n",
+                             capacity);
                 return false;
             }
             return true;
