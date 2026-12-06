@@ -409,8 +409,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         return browser.importing() ? SDL_WaitEventTimeout(&event, 100) : SDL_WaitEvent(&event);
     };
     RecentProjects recentProjects;
-    // Decode/preload privately, then publish atomically. Failed project opens keep
-    // the current editor world (or launcher) instead of revealing partial objects.
+    // Decode/repair privately, then publish the editor world. Opening an editor
+    // project must not require every runtime dependency to preload successfully.
     auto openReadyProject = [&](const std::string& path, std::string& error) {
         const auto oldRenderingSettings = renderingSettings;
         try {
@@ -449,6 +449,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     return false;
                 }
             }
+            const auto originalContent = projectContentState(loadedWorld, source, loadedCamera);
             ProjectIO::pruneMissingAssets(loadedWorld, assets);
             renderingSettings.load(assets);
             TextureQuality::lifecycle(false);
@@ -456,44 +457,21 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             renderer.setShadowSettings(renderingSettings.shadows);
             renderer.gpuInstancing = browser.settings.gpuInstancing;
             renderer.backfaceCulling = true;
-            auto prepared = preloadBeforePlay(
-                assets,
-                projectMeshes,
-                ProjectIO::encode(loadedWorld, source, loadedCamera, projectMeshes),
-                renderer,
-                window,
-                std::nullopt,
-                0,
-                false); // Keep the launcher/previous editor visible until fully ready.
-            // Warm first-use terrain/foliage, sky, materials and lightmaps into a
-            // private surface. Keep the previous UI presented, never this
-            // partial editor frame. New asset misses remain pending under the
-            // shared streaming allowance rather than waiting on render-thread I/O.
-            {
-                SceneSurface warm;
-                warm.resize(128, 128);
-                glBindFramebuffer(GL_FRAMEBUFFER, warm.framebuffer);
-                glViewport(0, 0, warm.width, warm.height);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-                updateHierarchy(prepared.level->world);
-                renderer.draw(prepared.level->world,
-                              prepared.level->camera.viewProjection(1),
-                              warm.width,
-                              warm.height,
-                              prepared.level->camera.position(),
-                              0,
-                              0,
-                              true);
-                glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            }
+            // Editor open is not Play. The strict Play preload traverses models,
+            // prefabs and their sidecars and can reject an otherwise valid scene
+            // because one dependency is gone. Let render caches stream/fallback
+            // normally instead of using that traversal as an editor-open gate.
+            Terrains::update(loadedWorld, assets);
+            ProjectIO::pruneMissingAssets(loadedWorld, assets);
+            updateHierarchy(loadedWorld);
             scripting.stop();
             audio.clear();
             animations.clear();
 
             input.releaseMouse();
-            world.adopt(std::move(prepared.level->world));
-            camera = prepared.level->camera;
-            reservedSource = prepared.level->source;
+            world.adopt(std::move(loadedWorld));
+            camera = loadedCamera;
+            reservedSource = std::move(source);
             browser.setRoot(assets.root);
             levels.setRoot(assets.root);
             levels.commit(sceneName, false);
@@ -505,8 +483,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             clicking = false;
             currentProject = path;
             recentProjects.remember(path);
-            savedProjectState = projectContentState(world, reservedSource, camera);
-            projectDirty = false;
+            // Keep the pre-repair signature so removed assignments are visible
+            // as unsaved edits. Only an explicit Save writes the repaired data.
+            savedProjectState = originalContent;
+            projectDirty = savedProjectState != projectContentState(world, reservedSource, camera);
             lastTicks = SDL_GetTicksNS();
             lastAutosave = std::chrono::steady_clock::now();
             return true;

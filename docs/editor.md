@@ -1364,3 +1364,28 @@ repair of every external source-model dependency or every existing asset format.
 
 These follow-ups were source-reviewed only: no build, tests or GPU reproduction
 was run, so they do not establish that every reported flashing scene is fixed.
+
+### Editor open is independent of Play preload
+
+Project opening no longer runs mandatory Play dependency traversal/GPU preload
+or a synchronous warm render before publishing the editable world. That gate
+could still reject a valid scene when an existing model/prefab/material referred
+to a removed dependency, despite pruning direct missing scene references.
+The editor now decodes and repairs direct assignments, loads terrain through its
+error-contained update path, and opens the scene with normal demand-loaded
+rendering/fallbacks. Assets can appear progressively after open. Existing source
+model members are not imported synchronously just to check whether the editor
+may open; failed imports are handled by their normal resource consumers.
+
+Play/export keep their separate validation/preload requirements. Broken project
+syntax, unsupported versions, invalid hierarchy and unsafe project roots still
+fail. Missing direct references are removed in memory and persist on explicit
+save; this does not rewrite all nested dependency files or automatically delete
+files. No tests/builds or reproduction of the reported project were run.
+
+The direct-reference cleanup also covers particle/decal/light-shaft textures,
+water mesh assignments, light cookies and missing light-bake manifests. Cleared
+light-shaft textures disable the baked-texture selection. Repaired editor scenes
+are marked unsaved using their pre-repair content signature, making the cleanup
+visible rather than treating it as already saved. Source files are changed only
+through explicit Save.

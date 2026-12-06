@@ -1294,7 +1294,10 @@ inline bool missingAsset(const AssetManager& assets, const std::string& path) {
         if (!std::filesystem::exists(assetContainerPath(resolved))) {
             return true;
         }
-        if (embeddedAsset(path)) {
+        if (embeddedAsset(path) && !sourceModelAsset(path)) {
+            // Baked members are cheap to inspect. Source-model member lookup
+            // requires a full Assimp import and all sidecars; it must not become
+            // a prerequisite for opening an editable project.
             const auto container = readModelContainer(assetContainerPath(resolved));
             return !container->contains("embeddedAssets") ||
                    !container->at("embeddedAssets").contains(embeddedAssetName(path));
@@ -1357,6 +1360,24 @@ inline void pruneMissingAssets(World& world, const AssetManager& assets) {
         clear(v.materialValues.texture);
         clear(v.materialValues.normalMap);
     });
+    world.each<ParticleSystem>([&](Entity, ParticleSystem& v) { clear(v.texture); });
+    world.each<Decal>([&](Entity, Decal& v) { clear(v.texture); });
+    world.each<LightShafts>([&](Entity, LightShafts& v) {
+        clear(v.texture);
+        if (v.texture.empty()) {
+            v.useBakedTexture = false;
+        }
+    });
+    world.each<Water>([&](Entity, Water& v) { clear(v.mesh); });
+    auto clearLight = [&](LightSettings& light) {
+        clear(light.cookie);
+        if (!light.bake.empty() && light.bake != "@legacy") {
+            clear(light.bake);
+        }
+    };
+    world.each<DirectionalLight>([&](Entity, DirectionalLight& v) { clearLight(v); });
+    world.each<PointLight>([&](Entity, PointLight& v) { clearLight(v); });
+    world.each<SpotLight>([&](Entity, SpotLight& v) { clearLight(v); });
     world.each<Terrain>([&](Entity, Terrain& t) {
         if (!t.data) {
             return;
