@@ -16,7 +16,6 @@
 #include "core/fixed_draw_buffer.hpp"
 #include "core/hierarchy.hpp"
 #include "core/worker_pool.hpp"
-#include "memory/tracked_allocator.hpp"
 #include "physics/jolt_memory.hpp"
 
 #include <Jolt/Core/Factory.h>
@@ -63,15 +62,9 @@ void allocationCheckpoint(Physics::AllocationSite site) {
     }
 }
 #endif
-template <class K, class V>
-using PhysicsMap =
-    std::map<K,
-             V,
-             std::less<K>,
-             LowMemory::TrackedAllocator<std::pair<const K, V>, LowMemory::Tag::Physics>>;
-template <class K>
-using PhysicsSet =
-    std::set<K, std::less<K>, LowMemory::TrackedAllocator<K, LowMemory::Tag::Physics>>;
+// Physics is intentionally outside the engine's enforced memory budget.
+template <class K, class V> using PhysicsMap = std::map<K, V>;
+template <class K> using PhysicsSet = std::set<K>;
 
 // The simulation only ever advances in steps of this length. Steps of equal
 // length keep it stable and make it behave the same on a fast and on a slow
@@ -986,7 +979,19 @@ struct Physics::Impl {
 
 Physics::Physics() : impl_(std::make_unique<Impl>()) {}
 Physics::~Physics() = default;
+void Physics::latchFault(Fault fault, const char* stage) noexcept {
+    fault_ = fault;
+    std::snprintf(faultDetails_,
+                  sizeof(faultDetails_),
+                  "%s. Physics uses the system allocator (no engine memory budget). "
+                  "Stop Play before retrying",
+                  stage);
+    std::fprintf(stderr, "Physics: %s\n", faultDetails_);
+}
 const char* Physics::faultMessage() const noexcept {
+    if (fault_ != Fault::None && faultDetails_[0]) {
+        return faultDetails_;
+    }
     switch (fault_) {
     case Fault::ContactMemory:
         return "Physics contact allocation failed; reset physics to resume";
@@ -1030,6 +1035,7 @@ void Physics::reset() {
         impl_->allocator.reset(); // permit a larger retry without overlapping arenas
     }
     fault_ = Fault::None;
+    faultDetails_[0] = '\0';
 }
 void Physics::setAssetRoot(const std::filesystem::path& root) {
     if (impl_->assets.root != root) {
@@ -1053,7 +1059,7 @@ void Physics::update(World& world, float seconds, const std::function<void(float
     try {
         impl.sync(world);
     } catch (const std::bad_alloc&) {
-        fault_ = Fault::NativeAdmission;
+        latchFault(Fault::NativeAdmission, "Body/collider synchronization allocation failed");
         return;
     }
     if (std::isfinite(seconds) && seconds > 0) {
@@ -1063,7 +1069,7 @@ void Physics::update(World& world, float seconds, const std::function<void(float
         auto admitScratch = [&]() {
             const auto required = impl.system.LegacyGetUpdateScratchSize();
             if (!required) {
-                fault_ = Fault::NativeAdmission; // unsupported native configuration
+                latchFault(Fault::NativeAdmission, "Unsupported native scratch configuration");
                 return false;
             }
             if (impl.allocator && impl.allocator->GetSize() >= required) {
@@ -1080,10 +1086,10 @@ void Physics::update(World& world, float seconds, const std::function<void(float
             try {
                 impl.allocator = std::make_unique<JPH::TempAllocatorImpl>(capacity);
             } catch (const std::bad_alloc&) {
-                fault_ = Fault::ScratchMemory;
+                latchFault(Fault::ScratchMemory, "Update scratch allocation failed");
                 std::fprintf(stderr,
                              "Physics: cannot reserve %zu bytes of update scratch; "
-                             "check physics/total memory budgets\n",
+                             "system memory allocation failed\n",
                              capacity);
                 return false;
             }
@@ -1097,7 +1103,8 @@ void Physics::update(World& world, float seconds, const std::function<void(float
             try {
                 impl.sync(world);
             } catch (const std::bad_alloc&) {
-                fault_ = Fault::NativeAdmission;
+                latchFault(Fault::NativeAdmission,
+                           "Body/collider synchronization after FixedUpdate allocation failed");
                 return;
             }
         }
@@ -1106,11 +1113,14 @@ void Physics::update(World& world, float seconds, const std::function<void(float
         }
         try {
             impl.jobs.LegacyReserveJobs();
+        } catch (const std::bad_alloc&) {
+            latchFault(Fault::NativeAdmission, "Native job-page admission failed");
+            return;
+        }
+        try {
             impl.system.LegacyReserveUpdate();
         } catch (const std::bad_alloc&) {
-            // The fork admits lazy job/node pages and reusable tree buffers
-            // before native Update can lock bodies or launch worker jobs.
-            fault_ = Fault::NativeAdmission;
+            latchFault(Fault::NativeAdmission, "Native broadphase/tree-buffer admission failed");
             return;
         }
         const bool hasFloaters =
@@ -1349,9 +1359,11 @@ void Physics::update(World& world, float seconds, const std::function<void(float
             fault_ = Fault::ContactMemory;
         } else if ((error & JPH::EPhysicsUpdateError::LegacyOutOfMemory) !=
                    JPH::EPhysicsUpdateError::None) {
-            fault_ = Fault::NativeAdmission;
+            latchFault(Fault::NativeAdmission,
+                       "Native update reported contained allocation failure");
         } else if (error != JPH::EPhysicsUpdateError::None) {
-            fault_ = Fault::NativeCapacity;
+            latchFault(Fault::NativeCapacity,
+                       "Native pair/contact capacity exceeded (65536 pairs / 16384 contacts)");
         } else {
             try {
                 impl.events(triggerEvents, collisionEvents);

@@ -96,4 +96,6 @@ class Physics {
     struct Impl; // keeps Jolt out of the rest of the engine
     std::unique_ptr<Impl> impl_;
     Fault fault_ = Fault::None;
+    char faultDetails_[512]{};
+    void latchFault(Fault fault, const char* stage) noexcept;
 };
