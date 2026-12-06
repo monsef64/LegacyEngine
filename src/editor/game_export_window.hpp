@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/editor_help.hpp"
 #include "levels/level_system.hpp"
 #include "platform/project_dialog.hpp"
 #include "project/game_export.hpp"
@@ -248,10 +249,9 @@ class GameExportWindow {
             ImGui::InputText("Native player template", player_, sizeof(player_));
             browse(3, "Browse##Player");
             ImGui::Checkbox("Debug Mode", &debugMode_);
-            ImGui::TextWrapped(
-                "Debug exports allow the backtick (`) key to open a read-only log console.");
+            editorHelp("Debug exports allow the backtick (`) key to open a read-only log console.");
             ImGui::SliderInt("Chunk size (MiB)", &chunkMiB_, 1, 64);
-            ImGui::TextWrapped(
+            editorHelp(
                 "Assets are Zstandard-compressed on export, then authenticated/encrypted. Chunk size is before compression. Editor source assets are not changed. Use an updated native player template.");
             if (ImGui::Button("Export Game")) {
                 try {

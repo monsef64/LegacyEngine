@@ -1,5 +1,6 @@
 #pragma once
 #include "assets/assets.hpp"
+#include "editor/editor_help.hpp"
 #include "input/input.hpp"
 #include "project/json_io.hpp"
 #include <fstream>
@@ -164,7 +165,7 @@ struct InputSettings {
         }
         ImGui::SetNextWindowSize(ImVec2(740, 420), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Input Settings", &visible, ImGuiWindowFlags_NoDocking)) {
-            ImGui::TextWrapped(
+            editorHelp(
                 "Each action has three alternative bindings. Click a slot and press a keyboard key, mouse button or gamepad button. Escape cancels. Right-click a slot to clear it.");
             ImGui::BeginDisabled(!editable || !waiting.empty());
             ImGui::InputText("New button name", name, sizeof(name));

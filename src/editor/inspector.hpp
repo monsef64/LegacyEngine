@@ -9,6 +9,7 @@
 #include "editor/asset_picker.hpp"
 #include "editor/asset_preview_ui.hpp"
 #include "editor/component_clipboard.hpp"
+#include "editor/editor_help.hpp"
 #include "editor/editor_layout.hpp"
 #include "editor/level_objects.hpp"
 #include "editor/reference_picker.hpp"
@@ -40,6 +41,35 @@
 inline std::map<std::string, ScriptField> scriptFieldDeclarations;
 inline std::string scriptFieldPath;
 inline std::map<std::string, std::string> scriptFieldAssetTypes;
+inline std::filesystem::file_time_type scriptFieldStamp{};
+inline std::uintmax_t scriptFieldBytes = 0;
+inline std::chrono::steady_clock::time_point scriptFieldChecked{};
+inline std::string scriptFieldError;
+inline bool compatibleScriptField(const ScriptField& a, const ScriptField& b) {
+    if (a.index() != b.index()) {
+        return false;
+    }
+    if (const auto* reference = std::get_if<ScriptReference>(&a)) {
+        return reference->type == std::get<ScriptReference>(b).type;
+    }
+    return true;
+}
+inline bool sameScriptField(const ScriptField& a, const ScriptField& b) {
+    if (a.index() != b.index()) {
+        return false;
+    }
+    return std::visit(
+        [&](const auto& value) {
+            using T = std::decay_t<decltype(value)>;
+            const auto& other = std::get<T>(b);
+            if constexpr (std::is_same_v<T, ScriptReference>) {
+                return value.type == other.type && value.entity == other.entity;
+            } else {
+                return value == other;
+            }
+        },
+        a);
+}
 
 // Keep file I/O and declaration parsing out of the per-frame Inspector path.
 // Cache declarations, never field values: Inspector edits and undo remain authoritative.
@@ -682,11 +712,11 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
         ImGui::TextWrapped("Model import settings: %s", settings.c_str());
         drawAssetPreview(assets, path, std::min(384.f, ImGui::GetContentRegionAvail().x), 1);
         if (sourceModelAsset(path)) {
-            ImGui::TextWrapped(
+            editorHelp(
                 "Scale is saved in a small .import.json sidecar. Original model bytes stay unchanged; no converted mesh is created.");
         }
         EditorValues::InputFloat("Import scale", &scale, .001f, .1f, "%.6f");
-        ImGui::TextWrapped(
+        editorHelp(
             "Applied before Transform scale (0.000001 to 1000000). Shared instances and their Box collider bounds are updated.");
         if (ImGui::Button("Apply import scale")) {
             try {
@@ -728,7 +758,7 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
         if (!warnings.empty()) {
             ImGui::TextWrapped("%s", warnings.c_str());
         }
-        ImGui::TextWrapped(
+        editorHelp(
             "Skeletal clips can be previewed by clicking the model in Assets. Expand the model in Assets to access its materials and clips.");
         if (!error.empty()) {
             ImGui::TextWrapped("%s", error.c_str());
@@ -977,7 +1007,7 @@ inline void drawInspector(World& world,
                                 t->stop();
                             }
                         }
-                        ImGui::TextDisabled("Owner callback: onTimerTimeout()");
+                        editorHelp("Owner callback: onTimerTimeout()");
                     }
                 }
                 if (componentID == 31) {
@@ -1009,7 +1039,7 @@ inline void drawInspector(World& world,
                         if (!a->error.empty()) {
                             ImGui::TextWrapped("%s", a->error.c_str());
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "State-machine controller. Add .leanim states, link transitions and edit fade/conditions in the controller graph. Animator owns this object's Animation playback during Play.");
                     }
                 }
@@ -1193,7 +1223,7 @@ inline void drawInspector(World& world,
                     if (assets && !r->model.empty()) {
                         static std::string lodStatus;
                         ImGui::BeginDisabled(runtime);
-                        ImGui::TextDisabled("LOD generation is opt-in (shared model asset).");
+                        editorHelp("LOD generation is opt-in (shared model asset).");
                         if (ImGui::Button("Generate LODs (50% / 20%)")) {
                             try {
                                 generateMeshLODs(*assets, r->model);
@@ -1505,11 +1535,11 @@ inline void drawInspector(World& world,
                             ImGui::SetTooltip(
                                 "Lower = fewer triangles. 15 preserves source triangles. Simplification can remove small features.");
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Static triangle-mesh collider. None uses this object's rendered .mesh model. An explicit source overrides it. No cube fallback. RigidBody movement is disabled for this shape.");
                         const auto* visual = world.tryGet<MeshRenderer>(selected);
                         if (c->model.empty() && (!visual || visual->model.empty())) {
-                            ImGui::TextWrapped(
+                            editorHelp(
                                 "No model source: choose a .mesh asset above, or add this collider to a model's mesh child. Primitive meshes require an explicit model source.");
                         }
                     } else if (c->shape == ColliderShape::Box) {
@@ -1620,7 +1650,7 @@ inline void drawInspector(World& world,
                         EditorValues::DragFloat("Wind speed", &c->speed, .1f, -100, 100);
                         EditorValues::SliderFloat("Opacity", &c->opacity, 0, 1);
                         EditorValues::SliderInt("Volume steps", &c->steps, 4, 24);
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "2D: one procedural layer. Volumetric: bounded box raymarch. Move the Transform to cloud altitude; keep volumes away from intersecting opaque geometry.");
                         if (Environment::valid(edited)) {
                             *component = edited;
@@ -1633,7 +1663,7 @@ inline void drawInspector(World& world,
                         auto edited = *v;
                         EditorValues::bindDefaults(edited);
 
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Four-wheel spring/damper suspension supports the chassis. Center-of-mass offsets tune balance without locking pitch or roll; slopes, jumps and flips remain free.");
 #define VEHICLE_UI(name, value, lo, hi)                                                            \
     EditorValues::DragFloat(                                                                       \
@@ -1646,7 +1676,7 @@ inline void drawInspector(World& world,
                         ImGui::Text("Speed: %.1f km/h | Grounded wheels: %d/4",
                                     v->speed * 3.6f,
                                     v->groundedWheels);
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Local -Z is forward. Four-wheel raycast suspension, front steering, all-wheel drive, rear handbrake. Requires a dynamic RigidBody and a primitive chassis Collider. Drive through Lua throttle/steering/brake/handbrake properties.");
                     }
                 }
@@ -1701,7 +1731,7 @@ inline void drawInspector(World& world,
                                         assets,
                                         [](const std::string& path) { return modelAsset(path); });
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Empty mesh uses this object's MeshRenderer. Upward triangles define contacts and buoyancy; holes stay open. Water is not a sealed fluid volume.");
                         drawWaterSettings(*w);
                         EditorValues::Checkbox("Flowing", &w->flowing);
@@ -1753,7 +1783,7 @@ inline void drawInspector(World& world,
                                        100000);
                             ImGui::PopID();
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Scene: enable curve editing there or here. Drag points on XZ; Ctrl-drag changes height. Shift-click places a point. Points are local to Transform. No automatic terrain carving, collision or physical fluid simulation.");
                         if (Environment::valid(edited)) {
                             *component = edited;
@@ -1815,7 +1845,7 @@ inline void drawInspector(World& world,
                                 ImGui::TreePop();
                             }
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Fast OpenGL screen-space effects. Motion blur is camera-only. AO/DOF use opaque depth; transparent surfaces do not write it. AA is FXAA-style, not TAA/MSAA.");
                     }
                 }
@@ -1881,7 +1911,7 @@ inline void drawInspector(World& world,
                         if (!shaftError.empty()) {
                             ImGui::TextWrapped("%s", shaftError.c_str());
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Fast depth-tested visual shaft, not raymarched lighting. Profile baking caches edge/streak/fade shading only, not scene occlusion. Rebake after changing profile controls.");
                         try {
                             *shaft = Shafts::parse(Shafts::settings(edited));
@@ -1910,7 +1940,7 @@ inline void drawInspector(World& world,
                             static_cast<LaserSettings&>(*laser) = edited;
                         } catch (const std::exception&) {
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Local -Z beam stops at the first active collider (excluding itself). Additive glow is depth-tested; no damage or forces are applied.");
                     }
                 }
@@ -1956,7 +1986,7 @@ inline void drawInspector(World& world,
                                 edited.cookie.clear();
                             }
                         }
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Cookie RGB times alpha modulates the cone. Local X/Y orient the projection; rotate the light to roll the image.");
                         EditorValues::DragFloat(
                             "Inner angle", &edited.innerAngle, .1f, 0, edited.outerAngle - .1f);
@@ -1997,7 +2027,7 @@ inline void drawInspector(World& world,
                         *o = Navigation::parseObstacle(Navigation::obstacleSettings(edited));
                     } catch (const std::exception&) {
                     }
-                    ImGui::TextWrapped(
+                    editorHelp(
                         "Dynamic box avoidance on baked navmesh. Rotation uses a conservative world AABB. Excluded from static navigation bake. Up to 32 obstacles per detour query; spawn agents outside obstacles.");
                 }
 
@@ -2020,7 +2050,7 @@ inline void drawInspector(World& world,
                     EditorValues::Checkbox("Rotate toward movement", &a->updateRotation);
                     EditorValues::SliderFloat("Angular speed", &a->angularSpeed, 0, 3600);
                     EditorValues::SliderFloat("Stopping distance", &a->stoppingDistance, .01f, 10);
-                    ImGui::TextWrapped(
+                    editorHelp(
                         "Bake in Windows > Navigation. Height offset lifts a centered model above its navigation surface. NavMeshObstacle boxes support bounded dynamic detours.");
                     ImGui::Text("Status: %s", a->status.c_str());
                     if (runtime) {
@@ -2077,7 +2107,7 @@ inline void drawInspector(World& world,
                     EditorValues::SliderFloat("Smoothing", &c->smoothing, 0, 100);
                     EditorValues::SliderFloat("Shoulder", &c->shoulder, -10, 10);
                     EditorValues::SliderFloat("Collision radius", &c->collisionRadius, .02f, 5);
-                    ImGui::TextWrapped(
+                    editorHelp(
                         "Play: hold right mouse (or lock cursor) to orbit, wheel to zoom. Requires a target or Transform parent. Use a separate camera object; sphere casts need colliders.");
                 }
                 if (auto* sky = world.tryGet<Skybox>(selected);
@@ -2089,7 +2119,7 @@ inline void drawInspector(World& world,
                     EditorValues::Checkbox("Affect environment", &sky->affectEnvironment);
                     EditorValues::SliderFloat(
                         "Environment intensity", &sky->environmentIntensity, 0, 5);
-                    ImGui::TextDisabled("Sky-colored ambient light; not shadowed GI.");
+                    editorHelp("Sky-colored ambient light; not shadowed GI.");
                     auto slot = [&](const char* label, std::string& path, bool hdr) {
                         ImGui::PushID(label);
                         assetPicker(label, path, assets, [&](const std::string& file) {
@@ -2129,7 +2159,7 @@ inline void drawInspector(World& world,
                     componentID == 8 && listener &&
                     componentHeader<AudioListener>(world, selected, "AudioListener")) {
 
-                    ImGui::TextWrapped(
+                    editorHelp(
                         "Receives audio at this object's world position. With multiple enabled listeners, the lowest entity ID is used.");
                 }
                 if (auto* a = world.tryGet<AudioSource>(selected);
@@ -2214,7 +2244,7 @@ inline void drawInspector(World& world,
                                             100,
                                             "%.2f",
                                             ImGuiSliderFlags_AlwaysClamp);
-                    ImGui::TextWrapped(
+                    editorHelp(
                         "Inherits Camera settings. An unparented freecam uses WASD, Q/E while Game input is focused. Mouse look requires a locked cursor.");
                 }
                 if (auto* ray = world.tryGet<Raycast>(selected);
@@ -2345,57 +2375,88 @@ inline void drawInspector(World& world,
                                            AssetManager::extension(path) == ".lua" ||
                                            AssetManager::extension(path) == ".ls";
                                 });
-                    ImGui::TextDisabled(
-                        "Lifecycle: onStart, onUpdate(dt), onFixedUpdate(dt), onDestroy");
-                    const bool inspectFields = ImGui::Button("Inspect script fields");
                     const auto declarationPath =
-                        assets ? (assets->root / script->path).generic_string() : std::string{};
-                    if (assets && !script->path.empty() &&
-                        (inspectFields || scriptFieldPath != declarationPath)) {
+                        assets && !script->path.empty()
+                            ? (assets->root / script->path).generic_string()
+                            : std::string{};
+                    const auto now = std::chrono::steady_clock::now();
+                    const bool changedScript = scriptFieldPath != declarationPath;
+                    if (changedScript) {
                         scriptFieldDeclarations.clear();
                         scriptFieldAssetTypes.clear();
+                        scriptFieldError.clear();
                         scriptFieldPath = declarationPath;
+                        scriptFieldChecked = {};
+                    }
+                    if (assets && !script->path.empty() &&
+                        (changedScript ||
+                         now - scriptFieldChecked > std::chrono::milliseconds(500))) {
+                        scriptFieldChecked = now;
                         try {
                             const auto path = assets->resolve(script->path);
-                            if (std::filesystem::file_size(path) > 64 * 1024) {
-                                throw std::runtime_error("Script too large");
-                            }
-                            std::ifstream file(path, std::ios::binary);
-                            if (!file) {
-                                throw std::runtime_error("Cannot open script");
-                            }
-                            const std::string source{std::istreambuf_iterator<char>(file),
-                                                     std::istreambuf_iterator<char>()};
-                            const auto declarations = LuauRuntime::inspectFields(source);
-                            // Cache declarations, not overrides; selecting an override is explicit.
-                            scriptFieldDeclarations = declarations;
-                            std::vector<LegacyExportField> metadata;
-                            syncScriptExports(source, metadata);
-                            for (const auto& field : metadata) {
-                                if (exportAssetType(field.type)) {
-                                    scriptFieldAssetTypes[field.name] = field.type;
+                            const auto stamp = std::filesystem::last_write_time(path);
+                            const auto bytes = std::filesystem::file_size(path);
+                            if (changedScript || !scriptFieldError.empty() ||
+                                stamp != scriptFieldStamp || bytes != scriptFieldBytes) {
+                                if (bytes > 64 * 1024) {
+                                    throw std::runtime_error("Script too large");
                                 }
+                                std::ifstream file(path, std::ios::binary);
+                                if (!file) {
+                                    throw std::runtime_error("Cannot open script");
+                                }
+                                std::string source(static_cast<std::size_t>(bytes), '\0');
+                                file.read(source.data(), std::streamsize(source.size()));
+                                if (!file || file.peek() != std::char_traits<char>::eof()) {
+                                    throw std::runtime_error(
+                                        "Script changed while reading; retrying");
+                                }
+                                auto declarations = LuauRuntime::inspectFields(source);
+                                std::vector<LegacyExportField> metadata;
+                                syncScriptExports(source, metadata);
+                                std::map<std::string, std::string> assetTypes;
+                                for (const auto& field : metadata) {
+                                    if (exportAssetType(field.type)) {
+                                        assetTypes[field.name] = field.type;
+                                    }
+                                }
+                                scriptFieldDeclarations = std::move(declarations);
+                                scriptFieldAssetTypes = std::move(assetTypes);
+                                scriptFieldStamp = stamp;
+                                scriptFieldBytes = bytes;
+                                scriptFieldError.clear();
                             }
-                            scriptFieldPath = (assets->root / script->path).generic_string();
                         } catch (const std::exception& e) {
-                            SDL_Log("Script fields: %s", inspectorError(e).c_str());
+                            scriptFieldError = inspectorError(e);
                         }
                     }
-                    if (assets &&
-                        scriptFieldPath == (assets->root / script->path).generic_string()) {
-                        for (const auto& [name, value] : scriptFieldDeclarations) {
-                            if (script->fields.count(name)) {
-                                continue;
-                            }
-                            if (ImGui::SmallButton(("Override " + name).c_str())) {
-                                script->fields[name] = value;
+                    if (!scriptFieldError.empty()) {
+                        ImGui::TextWrapped("%s", scriptFieldError.c_str());
+                    }
+                    // Source defaults are visible immediately but remain source-owned
+                    // until an actual edit creates an instance value.
+                    if (scriptFieldError.empty()) {
+                        for (auto it = script->fields.begin(); it != script->fields.end();) {
+                            const auto declaration = scriptFieldDeclarations.find(it->first);
+                            if (declaration != scriptFieldDeclarations.end() &&
+                                !compatibleScriptField(declaration->second, it->second)) {
+                                it = script->fields.erase(it); // Source changed the field type.
+                            } else {
+                                ++it;
                             }
                         }
                     }
-                    ImGui::TextDisabled(
-                        "Overrides apply before onStart; remove to use source defaults.");
-                    for (auto it = script->fields.begin(); it != script->fields.end();) {
+                    auto displayedFields = scriptFieldDeclarations;
+                    for (const auto& entry : script->fields) {
+                        if (!displayedFields.count(entry.first) ||
+                            compatibleScriptField(displayedFields.at(entry.first), entry.second)) {
+                            displayedFields[entry.first] = entry.second;
+                        }
+                    }
+                    for (auto it = displayedFields.begin(); it != displayedFields.end(); ++it) {
                         ImGui::PushID(it->first.c_str());
+                        const auto originalValue = it->second;
+                        ImGui::BeginGroup();
                         std::visit(
                             [&](auto& value) {
                                 using T = std::decay_t<decltype(value)>;
@@ -2438,16 +2499,21 @@ inline void drawInspector(World& world,
                                 }
                             },
                             it->second);
-                        const bool remove = ImGui::SmallButton("Use source default");
-                        ImGui::PopID();
-                        if (remove) {
-                            it = script->fields.erase(it);
-                        } else {
-                            ++it;
+                        ImGui::EndGroup();
+                        if (!sameScriptField(originalValue, it->second)) {
+                            script->fields[it->first] = it->second;
                         }
+                        if (ImGui::BeginPopupContextItem("Field actions")) {
+                            if (ImGui::MenuItem("Reset to source default",
+                                                nullptr,
+                                                false,
+                                                script->fields.count(it->first) != 0)) {
+                                script->fields.erase(it->first);
+                            }
+                            ImGui::EndPopup();
+                        }
+                        ImGui::PopID();
                     }
-
-                    removeScript = ImGui::Button("Remove script");
                 }
                 if (removeScript) {
                     world.remove<LuauScript>(selected);

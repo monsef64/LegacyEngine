@@ -21,6 +21,6 @@ Desktop checks still required:
 - Add/rename/delete tags, choose in Inspector, duplicate, save/reopen, prefab save/
   spawn and Play rollback. Registry edits affect current scene assignments only;
   existing level/prefab assets must not be silently rewritten.
-- Inspect PrefabField.luau, enable its field override, drop a prefab onto it and run.
+- Attach PrefabField.luau, drop a prefab onto its automatically exposed field and run.
   Drop outside-root files/directories and wrong types on filtered pickers; reject.
   Strings remain path fields, not live GameObject references.

@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/editor_help.hpp"
 #include "editor/lightmapping_window.hpp"
 #include "navigation/navigation.hpp"
 #include <set>
@@ -156,7 +157,7 @@ class NavigationWindow {
             ImGui::End();
             return;
         }
-        ImGui::TextWrapped(
+        editorHelp(
             "Recast navmesh: mark floors, obstacles and terrains Static. Agent origins are at their feet. Dynamic bodies, water and animated hierarchies are excluded. Changes to static geometry require rebaking.");
         auto& s = bakeSettings_;
         ImGui::BeginDisabled(!editAllowed);
@@ -225,7 +226,7 @@ class NavigationWindow {
         ImGui::EndDisabled();
         ImGui::Checkbox("Show navmesh in Scene", &showMesh);
         ImGui::Text("Navigation: %s", system.valid ? "Ready" : "Missing / stale");
-        ImGui::TextWrapped(
+        editorHelp(
             "Bake is synchronous and bounded to 2 million input triangles / 4 million XZ cells. Agent dimensions apply to all agents. No dynamic obstacle avoidance, crowds or off-mesh links. Use Transform-only agents, not physics/camera movement drivers.");
         if (!status_.empty()) {
             ImGui::TextWrapped("%s", status_.c_str());

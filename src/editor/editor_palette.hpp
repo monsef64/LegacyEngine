@@ -458,6 +458,28 @@ inline void applyEditorPalette(int theme) {
     default:
         break;
     }
+    // Shared layout rhythm across built-in palettes. Preserve their colors,
+    // while avoiding cramped inputs or oversized per-theme spacing. Custom
+    // imported themes may still supply their own metrics after this preset.
+    s.WindowPadding = ImVec2(10, 10);
+    s.FramePadding = ImVec2(7, 4);
+    s.ItemSpacing = ImVec2(8, 6);
+    s.ItemInnerSpacing = ImVec2(6, 4);
+    s.CellPadding = ImVec2(7, 5);
+    s.IndentSpacing = 18;
+    s.FrameRounding = 4;
+    s.GrabRounding = 4;
+    s.PopupRounding = 6;
+    s.ChildRounding = 4;
+    s.TabRounding = 4;
+    s.ScrollbarSize = 13;
+    s.ScrollbarRounding = 6;
+    s.GrabMinSize = 12;
+    s.WindowBorderSize = 1;
+    s.ChildBorderSize = 1;
+    s.PopupBorderSize = 1;
+    s.FrameBorderSize = 0;
+    s.DisabledAlpha = .55f;
     // Newer ImGui overlines did not exist in the original ImThemes exports.
     c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_TabSelected];
     c[ImGuiCol_TabDimmedSelectedOverline] = c[ImGuiCol_TabDimmedSelected];

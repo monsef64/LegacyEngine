@@ -1,6 +1,7 @@
 #pragma once
 #include "animation/animator_controller.hpp"
 #include "editor/asset_picker.hpp"
+#include "editor/editor_help.hpp"
 #include "editor/graph_routes.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -295,7 +296,7 @@ class AnimatorWindow {
             if (t.hasExitTime) {
                 dirty_ |= ImGui::SliderFloat("Normalized exit time", &t.exitTime, 0, 1);
             }
-            ImGui::TextWrapped(
+            editorHelp(
                 "All conditions must pass. First matching transition wins; automatic transitions wait for the current fade to finish.");
             int remove = -1;
             for (std::size_t i = 0; i < t.conditions.size(); ++i) {
@@ -846,7 +847,7 @@ class AnimatorWindow {
                 linking_.clear();
             }
         } else {
-            ImGui::TextDisabled(
+            editorHelp(
                 "Drop .leanim clips onto the graph. Right-click a node to link it. Wheel to zoom; middle-drag or Alt+right-drag to pan. Click arrows to edit fade/conditions.");
         }
         if (dirty_) {

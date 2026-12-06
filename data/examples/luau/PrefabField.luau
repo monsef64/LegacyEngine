@@ -1,4 +1,4 @@
--- Inspect script fields, enable the prefabToSpawn override, then drag a .prefab
+-- The prefabToSpawn field appears automatically. Drag a .prefab
 -- from Assets onto that string field (or choose it in the asset picker).
 -- Prefab is an ordinary runtime API returning a checked path string.
 prefabToSpawn = Prefab("")

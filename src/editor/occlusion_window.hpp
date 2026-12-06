@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/editor_help.hpp"
 #include "project/project_io.hpp"
 #include "rendering/renderer.hpp"
 #include <imgui.h>
@@ -87,16 +88,16 @@ class OcclusionWindow {
             ImGui::End();
             return;
         }
-        ImGui::TextWrapped(
+        editorHelp(
             "Bake static opaque mesh and terrain surface triangles. Only objects marked Static are tested. Dynamic objects, water, animated hierarchies, transparent materials and material overrides are excluded conservatively.");
         ImGui::Checkbox("Enable baked occlusion", &bake.enabled);
         ImGui::Checkbox("Visualize selected camera", &visualizeSelectedCamera);
         if (visualizeSelectedCamera) {
-            ImGui::TextWrapped(
+            editorHelp(
                 "Select a Camera in the hierarchy. Scene visibility preview hides geometry outside this camera frustum and behind baked opaque occluders, while you orbit freely in Scene. Terrain chunks, foliage and particles use individual bounds. Editor overlays are hidden during preview; authored activity is unchanged.");
             ImGui::Text("Selected camera: %zu culled / %zu tested", previewCulled, previewTested);
             if (!previewValid) {
-                ImGui::TextWrapped(
+                editorHelp(
                     "Select a valid Camera. Frustum filtering works without a bake; hiding behind occluders requires an enabled, matching perspective bake.");
             }
         }
@@ -165,7 +166,7 @@ class OcclusionWindow {
             }
         }
         ImGui::EndDisabled();
-        ImGui::TextWrapped(
+        editorHelp(
             "Full bounds must be behind a single baked triangle. Holes remain open; small triangles may yield little culling. Near-clipped/back-facing occluders and orthographic cameras are bypassed. Shadow casters remain visible to shadow passes. Static meshes use full detail while a valid bake is active.");
         if (!status_.empty()) {
             ImGui::TextWrapped("%s", status_.c_str());

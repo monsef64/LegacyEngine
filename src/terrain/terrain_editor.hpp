@@ -1,5 +1,6 @@
 #pragma once
 #include "editor/asset_picker.hpp"
+#include "editor/editor_help.hpp"
 #include "editor/editor_history.hpp"
 #include "editor/editor_layout.hpp"
 #include "editor/value_context.hpp"
@@ -34,7 +35,7 @@ class Editor {
         EditorValues::DragFloat(
             "Brush radius", &radius_, .1f, .1f, 500, "%.1f", ImGuiSliderFlags_AlwaysClamp);
         EditorValues::SliderFloat("Placement rate", &foliageRate_, 1, 5000, "%.0f / sec");
-        ImGui::TextWrapped(
+        editorHelp(
             "Paint in Scene. Hold Shift to erase the selected prototype. Grass and trees are GPU-instanced cutouts, not GameObjects.");
 
         auto& types = trees ? terrain.data->treeTypes : terrain.data->grassTypes;
@@ -340,10 +341,10 @@ class Editor {
             if (tool_ == 4) {
                 EditorValues::SliderInt("Paint layer", &layer_, 0, 3);
             }
-            ImGui::TextWrapped(
+            editorHelp(
                 "Left-drag Scene to sculpt/paint. Alt navigation and right-drag remain camera controls. Release commits one undo step and updates collision.");
             ImGui::Separator();
-            ImGui::TextWrapped(
+            editorHelp(
                 "For baked direct lighting: mark this object Static, set lights to Static, then bake from Windows > Lighting. Save afterward. Rebake after sculpting or moving terrain.");
             if (terrain.data && !terrain.data->lightmap.empty()) {
                 ImGui::TextWrapped("Baked atlas: %s", terrain.data->lightmap.c_str());
@@ -406,7 +407,7 @@ class Editor {
                             "Material asset", edited.material, &assets, [](const std::string& p) {
                                 return materialAsset(p);
                             });
-                        ImGui::TextWrapped(
+                        editorHelp(
                             "Material asset supplies albedo and normal maps; direct map fields are used when no material is selected. Tint, strength and tiling multiply the material settings.");
                         changed |= assetPicker(
                             "Albedo", edited.texture, &assets, [](const std::string& p) {
