@@ -1341,3 +1341,26 @@ Background Play yields briefly each frame to avoid an uncapped compositor loop.
 Idle Edit mode and explicitly paused Play retain focus-based suspension. Native
 physics faults still deliberately pause Play and now display their reason; they
 must not be bypassed by continuing an invalid simulation.
+
+### Terrain cache stability and missing-file follow-up
+
+The layered terrain cache no longer evicts recently used Scene/Game-view tiles
+just to admit another visible tile. At its 1024-entry limit it uses one reusable
+immediate-draw overflow buffer, keeping resident geometry stable rather than
+cycling eviction and deferred reuploads. Overflow adds synchronous mesh/upload
+work and is a correctness fallback, not a zero-stall or performance guarantee.
+Unused entries remain eligible for retirement after 120 terrain draw calls.
+
+Missing external editor-camera settings now use embedded/default camera state
+instead of aborting the open. Asset inventory skips dangling or vanished entries;
+permission and other filesystem failures still report errors. Missing packed
+asset sidecars reported as ENOENT are treated as missing references during scene
+repair. After terrain payloads load, missing layer textures/materials, lightmaps
+and foliage references are also cleared before preload. Explicit Save persists
+repaired terrain assignments; no automatic deletion/overwrite is performed.
+Stale optional ExportAssets entries do not block scene-only preload, while a
+full export retains its strict missing-include checks. This is not recursive
+repair of every external source-model dependency or every existing asset format.
+
+These follow-ups were source-reviewed only: no build, tests or GPU reproduction
+was run, so they do not establish that every reported flashing scene is fixed.

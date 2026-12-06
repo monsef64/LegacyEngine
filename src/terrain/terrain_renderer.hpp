@@ -14,6 +14,7 @@
 #include <glad/gl.h>
 #include <map>
 #include <memory>
+#include <optional>
 #include <tuple>
 namespace Terrains {
 inline bool cdlodEnabled = true;
@@ -219,6 +220,8 @@ class Renderer {
         std::uint64_t used = 0;
     };
     std::map<std::tuple<unsigned, unsigned, int>, Chunk> chunks_;
+    Chunk overflowChunk_; // one reusable immediate-draw buffer, not cache residency
+
     struct Depth {
         Buffer buffer;
         unsigned identity = 0, revision = 0;
@@ -522,6 +525,7 @@ void main(){
             release(p.second);
         }
         chunks_.clear();
+        release(overflowChunk_);
         textures_.clear();
         materials_.clear();
         if (program_) {
@@ -750,28 +754,27 @@ void main(){
                     }
                     auto key = std::make_tuple(e.index, e.generation, index);
                     auto it = chunks_.find(key);
-                    if (it == chunks_.end()) {
-                        if (chunks_.size() >= 1024) {
-                            auto oldest = chunks_.end();
-                            for (auto p = chunks_.begin(); p != chunks_.end(); ++p) {
-                                if (p->second.used != frame_ &&
-                                    (oldest == chunks_.end() ||
-                                     p->second.used < oldest->second.used)) {
-                                    oldest = p;
-                                }
+                    if (it == chunks_.end() && chunks_.size() >= 1024) {
+                        auto oldest = chunks_.end();
+                        for (auto p = chunks_.begin(); p != chunks_.end(); ++p) {
+                            // Protect recent views as well as the current one:
+                            // Scene/Game cameras otherwise evict each other forever.
+                            if (frame_ - p->second.used > 120 &&
+                                (oldest == chunks_.end() || p->second.used < oldest->second.used)) {
+                                oldest = p;
                             }
-                            // Entries already drawn this view can be evicted safely:
-                            // GL defers deletion until submitted draws complete.
-                            if (oldest == chunks_.end()) {
-                                oldest = chunks_.begin();
-                            }
+                        }
+                        if (oldest != chunks_.end()) {
                             release(oldest->second);
                             chunks_.erase(oldest);
                         }
+                    }
+                    if (it == chunks_.end() && chunks_.size() < 1024) {
                         it = chunks_.emplace(key, Chunk{}).first;
                     }
-                    auto& c = it->second;
-                    if (c.identity != d.identity || c.revision != d.chunks[index]) {
+                    const bool overflow = it == chunks_.end();
+                    auto& c = overflow ? overflowChunk_ : it->second;
+                    if (!overflow && (c.identity != d.identity || c.revision != d.chunks[index])) {
                         release(c);
                         c.identity = d.identity;
                         c.revision = d.chunks[index];
@@ -781,23 +784,30 @@ void main(){
                     // downward skirt walls between different chunk LODs.
                     const int lod = 0;
                     auto& b = c.lod[lod];
-                    if (!b.vao) {
-                        Streaming::Work streamWork(std::size_t(Terrains::chunkCells) *
-                                                       Terrains::chunkCells * 6 * sizeof(Vertex),
-                                                   std::nothrow);
-                        if (!streamWork) {
-                            continue;
+                    if (overflow || !b.vao) {
+                        std::optional<Streaming::Work> streamWork;
+                        if (!overflow) {
+                            streamWork.emplace(std::size_t(Terrains::chunkCells) *
+                                                   Terrains::chunkCells * 6 * sizeof(Vertex),
+                                               std::nothrow);
+                            if (!*streamWork) {
+                                continue;
+                            }
                         }
+                        // Overflow is drawn immediately instead of evicting a
+                        // resident tile, then skipping its replacement each frame.
                         auto vertices = chunk(d, x, z, 1 << lod);
                         b.count = int(vertices.size());
-                        glGenVertexArrays(1, &b.vao);
-                        glGenBuffers(1, &b.vbo);
+                        if (!b.vao) {
+                            glGenVertexArrays(1, &b.vao);
+                            glGenBuffers(1, &b.vbo);
+                        }
                         glBindVertexArray(b.vao);
                         glBindBuffer(GL_ARRAY_BUFFER, b.vbo);
                         glBufferData(GL_ARRAY_BUFFER,
                                      vertices.size() * sizeof(Vertex),
                                      vertices.data(),
-                                     GL_STATIC_DRAW);
+                                     overflow ? GL_STREAM_DRAW : GL_STATIC_DRAW);
                         const int sizes[]{3, 3, 4};
                         const std::size_t offsets[]{offsetof(Vertex, position),
                                                     offsetof(Vertex, normal),

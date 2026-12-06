@@ -1,7 +1,6 @@
 #pragma once
-#include "assets/subasset.hpp"
 #include "assets/runtime_files.hpp"
-#include <memory>
+#include "assets/subasset.hpp"
 #include "core/components.hpp"
 #include "core/ecs.hpp"
 #include <algorithm>
@@ -9,6 +8,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -86,7 +86,8 @@ class AssetManager {
             if (result.size() >= 10000) {
                 break;
             }
-            if (entry.is_regular_file() && !entry.is_symlink()) {
+            // Test links first: following a dangling link can throw ENOENT.
+            if (!entry.is_symlink() && entry.is_regular_file()) {
                 auto relative = entry.path().lexically_relative(root).generic_string();
                 resolve(relative);
                 result.push_back(relative);
