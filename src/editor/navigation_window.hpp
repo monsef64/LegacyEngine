@@ -172,7 +172,7 @@ class NavigationWindow {
                 world.each<Terrain>([&](Entity, Terrain& t) { Terrains::load(t, assets); });
                 Navigation::Geometry geometry;
                 dependencies_.clear();
-                std::map<std::string, Json> cache;
+                ModelDocumentCache cache;
                 world.eachReadOnly<Transform>([&](Entity e, const Transform& t) {
                     if (!eligible(world, e, t)) {
                         return;
