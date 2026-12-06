@@ -328,6 +328,9 @@ LevelSystem::Transition LevelSystem::prepare(AssetManager assets,
             Terrains::load(t, assets);
         }
     });
+    // Terrain payloads are available only after load; prune their nested
+    // layer/lightmap/foliage references before dependency traversal as well.
+    ProjectIO::pruneMissingAssets(result.level->world, assets);
     // Follow the serialized instance tree, including saved child assets and overrides.
     const auto scene =
         ProjectIO::encode(result.level->world, result.level->source, result.level->camera, meshes);

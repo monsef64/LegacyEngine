@@ -28,16 +28,25 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
         for (auto it = std::filesystem::recursive_directory_iterator(assets.root);
              it != std::filesystem::recursive_directory_iterator();
              ++it) {
-            if (it->is_directory() &&
+            std::error_code statusError;
+            const auto status = it->status(statusError);
+            if (statusError == std::errc::no_such_file_or_directory ||
+                statusError == std::errc::not_a_directory) {
+                continue; // Stale/dangling asset entry, not a project load failure.
+            }
+            if (statusError) {
+                throw std::filesystem::filesystem_error("Asset inventory", it->path(), statusError);
+            }
+            if (std::filesystem::is_directory(status) &&
                 (it->path().filename() == ".cache" || it->path().filename() == ".git")) {
                 it.disable_recursion_pending();
                 continue;
             }
-            if (it->is_symlink() && it->is_directory()) {
+            if (it->is_symlink() && std::filesystem::is_directory(status)) {
                 linkedDirectories.insert(
                     it->path().lexically_relative(assets.root).generic_string() + "/");
             }
-            if (it->is_regular_file() || it->is_symlink()) {
+            if (std::filesystem::is_regular_file(status) || it->is_symlink()) {
                 auto key = it->path().lexically_relative(assets.root).generic_string();
                 inventory.emplace(key, it->path());
                 if (inventory.size() > 100000) {
@@ -212,6 +221,9 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
             }
             const auto resolved = assets.resolve(key);
             if (!std::filesystem::exists(resolved)) {
+                if (!allLevels) {
+                    continue; // Loose preload ignores stale optional export entries.
+                }
                 throw std::runtime_error("ExportAssets include is missing: " + key);
             }
             auto relative =

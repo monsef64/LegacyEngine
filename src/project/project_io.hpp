@@ -1289,16 +1289,26 @@ inline bool missingAsset(const AssetManager& assets, const std::string& path) {
     if (path.empty()) {
         return false;
     }
-    const auto resolved = assets.resolve(path);
-    if (!std::filesystem::exists(assetContainerPath(resolved))) {
-        return true;
+    try {
+        const auto resolved = assets.resolve(path);
+        if (!std::filesystem::exists(assetContainerPath(resolved))) {
+            return true;
+        }
+        if (embeddedAsset(path)) {
+            const auto container = readModelContainer(assetContainerPath(resolved));
+            return !container->contains("embeddedAssets") ||
+                   !container->at("embeddedAssets").contains(embeddedAssetName(path));
+        }
+        return false;
+    } catch (const std::filesystem::filesystem_error& error) {
+        // Importing a present container can still encounter a removed sidecar.
+        // Do not disguise permission, invalid-path or other I/O errors.
+        if (error.code() == std::errc::no_such_file_or_directory ||
+            error.code() == std::errc::not_a_directory) {
+            return true;
+        }
+        throw;
     }
-    if (embeddedAsset(path)) {
-        const auto container = readModelContainer(assetContainerPath(resolved));
-        return !container->contains("embeddedAssets") ||
-               !container->at("embeddedAssets").contains(embeddedAssetName(path));
-    }
-    return false;
 }
 inline void pruneMissingAssets(World& world, const AssetManager& assets) {
     auto clear = [&](std::string& path) {
@@ -1347,6 +1357,35 @@ inline void pruneMissingAssets(World& world, const AssetManager& assets) {
         clear(v.materialValues.texture);
         clear(v.materialValues.normalMap);
     });
+    world.each<Terrain>([&](Entity, Terrain& t) {
+        if (!t.data) {
+            return;
+        }
+        bool changed = false;
+        auto clean = [&](std::string& reference) {
+            if (missingAsset(assets, reference)) {
+                reference.clear();
+                changed = true;
+            }
+        };
+        clean(t.data->lightmap);
+        for (auto& layer : t.data->layers) {
+            clean(layer.material);
+            clean(layer.texture);
+            clean(layer.normalMap);
+        }
+        for (auto& prototype : t.data->grassTypes) {
+            clean(prototype.asset);
+        }
+        for (auto& prototype : t.data->treeTypes) {
+            clean(prototype.asset);
+        }
+        if (changed) {
+            // SaveAll will persist repaired terrain assignments on explicit save.
+            // Material-only repairs need not invalidate height/collider geometry.
+            t.data->revision = Terrains::nextRevision();
+        }
+    });
     world.each<Skybox>([&](Entity, Skybox& v) {
         clear(v.right);
         clear(v.left);
@@ -1385,9 +1424,19 @@ inline bool load(const std::string& path,
                 require(document.at("projectSettings") == "Settings/ProjectSettings.json");
                 const auto settingsPath = std::filesystem::absolute(path).parent_path() /
                                           "Settings" / "ProjectSettings.json";
-                const auto settings = readJsonFile(settingsPath, 64 * 1024);
-                require(settings.at("version") == 1);
-                document["editorCamera"] = settings.at("editorCamera");
+                if (std::filesystem::exists(settingsPath)) {
+                    const auto settings = readJsonFile(settingsPath, 64 * 1024);
+                    require(settings.at("version") == 1);
+                    document["editorCamera"] = settings.at("editorCamera");
+                } else {
+                    // Optional external editor state must not prevent scene load.
+                    document.erase("projectSettings");
+                    if (!document.contains("editorCamera")) {
+                        World empty;
+                        document["editorCamera"] =
+                            parseJson(encode(empty, "", OrbitCamera{}, meshes))["editorCamera"];
+                    }
+                }
             }
             // Use the complete decoder after restoring external settings. The
             // legacy bridge omits JSON-only components such as LuauScript.
