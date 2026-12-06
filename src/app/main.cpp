@@ -2359,11 +2359,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         if (!browser.spawnModelRequest.empty()) {
             const auto path = std::exchange(browser.spawnModelRequest, {});
+            std::vector<Entity> created;
+            auto rollback = [&] {
+                for (auto it = created.rbegin(); it != created.rend(); ++it) {
+                    world.destroy(*it);
+                }
+            };
             try {
-                const auto document = modelDocument(browser.assets, path);
+                auto documentOwner = sharedModelDocument(browser.assets, path);
+                const auto& document = *documentOwner;
                 struct Part {
                     std::string name, mesh, material;
-                    MeshData data;
                 };
                 std::vector<Part> parts;
                 if (document.at("version") == 2) {
@@ -2375,15 +2381,51 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         const auto mesh = part.at("mesh").get<std::string>();
                         parts.push_back({part.at("name").get<std::string>(),
                                          mesh,
-                                         part.at("material").get<std::string>(),
-                                         loadModelAsset(browser.assets, mesh)});
+                                         part.at("material").get<std::string>()});
                     }
                 } else {
-                    parts.push_back({"Mesh", path, "", loadModelAsset(browser.assets, path)});
+                    parts.push_back({"Mesh", path, ""});
                 }
+                ModelDocumentCache documents;
+                documents.emplace(
+                    assetContainerPath(path).generic_string(),
+                    sharedModelDocument(browser.assets, assetContainerPath(path).generic_string()));
+                auto countVertices =
+                    [&](auto&& self, const std::string& mesh, unsigned depth) -> std::size_t {
+                    if (depth > 2) {
+                        throw std::runtime_error("Cyclic model reference");
+                    }
+                    const auto& doc = cachedModelDocument(browser.assets, mesh, &documents);
+                    if (doc.at("version") == 1) {
+                        const auto& vertices = doc.at("vertices");
+                        if (!vertices.is_array() || vertices.empty() || vertices.size() % 3 ||
+                            vertices.size() > maxModelVertices) {
+                            throw std::runtime_error("Invalid model vertices");
+                        }
+                        return vertices.size();
+                    }
+                    const auto& nested = doc.at("parts");
+                    if (!nested.is_array() || nested.empty() || nested.size() > 1024) {
+                        throw std::runtime_error("Invalid model parts");
+                    }
+                    std::size_t count = 0;
+                    for (const auto& child : nested) {
+                        const auto size =
+                            self(self, child.at("mesh").template get<std::string>(), depth + 1);
+                        if (size > maxModelVertices - count) {
+                            throw std::runtime_error("Model vertex limit exceeded");
+                        }
+                        count += size;
+                    }
+                    return count;
+                };
                 std::size_t totalVertices = 0;
                 for (const auto& part : parts) {
-                    totalVertices += part.data.vertices.size();
+                    const auto count = countVertices(countVertices, part.mesh, 0);
+                    if (count > maxModelVertices - totalVertices) {
+                        throw std::runtime_error("Model vertex limit exceeded");
+                    }
+                    totalVertices += count;
                     if (part.name.size() > 4096 ||
                         (!part.material.empty() && !materialAsset(part.material))) {
                         throw std::runtime_error("Invalid model metadata");
@@ -2393,26 +2435,43 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     world.entities().size() + parts.size() + 1 > ProjectIO::maxObjects) {
                     throw std::runtime_error("Model placement exceeds scene/model limits");
                 }
-                editor.finish(world);
-                const auto prefabParent = prefabLevel ? Prefabs::root(world) : Entity{};
-                const auto root = world.create();
-                world.add(root, ObjectName{std::filesystem::path(path).stem().string()});
-                world.add(root,
-                          Transform{camera.position() +
-                                    normalize(camera.target - camera.position()) * 3.f});
+                std::optional<Animation> initialAnimation;
                 if (document.contains("animations") && !document.at("animations").empty()) {
                     const auto firstPart = document.at("parts").at(0).at("mesh").get<std::string>();
                     Animation animation;
                     animation.clip =
                         (std::filesystem::path(firstPart).parent_path() / "Animation_0.leanim")
                             .generic_string();
-                    world.add(root, animation);
+                    initialAnimation = std::move(animation);
+                }
+                documents.clear();
+                documentOwner.reset();
+                releaseModelContainerCache();
+                // Pre-admit the free-slot backing as well, so rollback cannot
+                // allocate while unwinding a failed component insertion.
+                created.reserve(parts.size() + 1);
+                const auto slots = world.entitySlotCount() + parts.size() + 1;
+                if (slots > 65535) {
+                    throw std::runtime_error("Model placement exceeds entity slot limit");
+                }
+                world.reserveEntities(slots);
+                editor.finish(world);
+                const auto prefabParent = prefabLevel ? Prefabs::root(world) : Entity{};
+                const auto root = world.create();
+                created.push_back(root);
+                world.add(root, ObjectName{std::filesystem::path(path).stem().string()});
+                world.add(root,
+                          Transform{camera.position() +
+                                    normalize(camera.target - camera.position()) * 3.f});
+                if (initialAnimation) {
+                    world.add(root, std::move(*initialAnimation));
                 }
                 if (prefabLevel) {
                     setParent(world, root, prefabParent);
                 }
                 for (const auto& part : parts) {
                     const auto child = world.create();
+                    created.push_back(child);
                     world.add(child, ObjectName{part.name});
                     world.add(child,
                               Transform{camera.position() +
@@ -2425,7 +2484,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 }
                 selectedEntity = root;
                 browser.selected.clear();
+            } catch (const std::bad_alloc&) {
+                rollback();
+                browser.assets.error =
+                    "Not enough memory to place this model. No partial objects were kept. "
+                    "Close unused previews or reduce model size; check document/mesh/total memory limits.";
             } catch (const std::exception& e) {
+                rollback();
                 browser.assets.error = e.what();
             }
         }

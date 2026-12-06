@@ -41,21 +41,32 @@ inline float modelImportScale(const Json& json) {
     }
     return value;
 }
-inline Json modelDocument(const AssetManager& assets, const std::string& path) {
+using ModelDocumentCache = std::map<std::string, std::shared_ptr<const Json>>;
+inline std::shared_ptr<const Json> sharedModelDocument(const AssetManager& assets,
+                                                       const std::string& path) {
     if (!modelAsset(path)) {
         throw std::runtime_error("Expected an OBJ, GLB, glTF, FBX or legacy engine model asset");
     }
-    auto json = embeddedAsset(path) ? readJsonFile(assets.resolve(path), 256 * 1024 * 1024, path)
-                                    : *readModelContainer(assets.resolve(path), path);
-    if (json.at("format") != "LegacyEngineMesh" ||
-        (json.at("version") != 1 && json.at("version") != 2)) {
+    const auto container = assetContainerPath(path).generic_string();
+    auto root = readModelContainer(assets.resolve(container), container);
+    const Json* document = root.get();
+    if (embeddedAsset(path)) {
+        document = &root->at("embeddedAssets").at(embeddedAssetName(path));
+    }
+    if (document->at("format") != "LegacyEngineMesh" ||
+        (document->at("version") != 1 && document->at("version") != 2)) {
         throw std::runtime_error("Invalid model asset");
     }
-    return json;
+    // Alias the immutable member; never clone the complete vertex/weight DOM.
+    return std::shared_ptr<const Json>(std::move(root), document);
+}
+// Explicit owning copy for tools which edit and serialize the document.
+inline Json modelDocument(const AssetManager& assets, const std::string& path) {
+    return *sharedModelDocument(assets, path);
 }
 inline const Json& cachedModelDocument(const AssetManager& assets,
                                        const std::string& path,
-                                       std::map<std::string, Json>* cache) {
+                                       ModelDocumentCache* cache) {
     if (embeddedAsset(path)) {
         const auto& root =
             cachedModelDocument(assets, assetContainerPath(path).generic_string(), cache);
@@ -67,20 +78,20 @@ inline const Json& cachedModelDocument(const AssetManager& assets,
     }
     auto it = cache->find(path);
     if (it == cache->end()) {
-        it = cache->emplace(path, modelDocument(assets, path)).first;
+        it = cache->emplace(path, sharedModelDocument(assets, path)).first;
     }
-    return it->second;
+    return *it->second;
 }
 inline MeshData loadModelAsset(const AssetManager& assets,
                                const std::string& path,
                                unsigned depth = 0,
                                int animation = -1,
                                float time = 0,
-                               std::map<std::string, Json>* cache = nullptr) {
+                               ModelDocumentCache* cache = nullptr) {
     if (depth > 2) {
         throw std::runtime_error("Cyclic model reference");
     }
-    std::map<std::string, Json> localCache;
+    ModelDocumentCache localCache;
     if (!cache) {
         cache = &localCache;
     }

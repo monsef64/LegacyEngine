@@ -75,7 +75,7 @@ struct RuntimeModel {
 };
 
 inline std::map<std::string, RuntimeModel>
-runtimeModelRecords(const std::map<std::string, Json>& documents) {
+runtimeModelRecords(const ModelDocumentCache& documents) {
     std::map<std::string, RuntimeModel> result;
     auto decode = [&](const std::string& key, const Json& doc) {
         if (doc.value("format", std::string{}) == "LegacyEngineMesh") {
@@ -83,10 +83,10 @@ runtimeModelRecords(const std::map<std::string, Json>& documents) {
         }
     };
     for (const auto& entry : documents) {
-        decode(entry.first, entry.second);
-        if (entry.second.contains("embeddedAssets")) {
-            for (auto child = entry.second.at("embeddedAssets").begin();
-                 child != entry.second.at("embeddedAssets").end();
+        decode(entry.first, (*entry.second));
+        if ((*entry.second).contains("embeddedAssets")) {
+            for (auto child = (*entry.second).at("embeddedAssets").begin();
+                 child != (*entry.second).at("embeddedAssets").end();
                  ++child) {
                 decode(entry.first + "#" + child.key(), child.value());
             }

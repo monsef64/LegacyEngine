@@ -9,10 +9,10 @@ int main(int argc, char** argv) {
         AssetManager assets;
         assets.root = file.parent_path().parent_path();
         const auto path = file.lexically_relative(assets.root).generic_string();
-        std::map<std::string, Json> documents;
+        ModelDocumentCache documents;
         const auto mesh = loadModelAsset(assets, path, 0, -1, 0, &documents);
         auto records = runtimeModelRecords(documents);
-        auto lodDoc = documents.at(path);
+        auto lodDoc = *documents.at(path);
         lodDoc["lodSourceScale"] = 2.f;
         lodDoc["importScale"] = 2.f;
         lodDoc["lods"] = Json::array({Json{{"distance", 25.f}, {"mesh", "Models/lower.mesh"}}});
@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
         const auto& root = records.at(path);
         std::size_t vertices = 0, metadata = 0, serialized = 0;
         for (const auto& entry : documents) {
-            serialized += entry.second.dump().size();
+            serialized += entry.second->dump().size();
         }
         for (const auto& entry : records) {
             metadata += entry.second.storageBytes();
@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
         if (root.version == 2 && vertices != mesh.vertices.size()) {
             return 1;
         }
-        const auto& document = documents.at(path);
+        const auto& document = *documents.at(path);
         if (root.skeleton) {
             for (int clip = -1; clip < int(document.at("animations").size()); ++clip) {
                 for (float time : {0.f, .2f, .5f}) {

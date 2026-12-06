@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <streambuf>
 
 std::string modelImportExtensions() {
     return "obj;gltf;glb;fbx";
@@ -307,14 +308,18 @@ Json decodeSourceModel(const std::filesystem::path& source) {
             if (mesh->mName.length) {
                 subAssetNames[meshPath] = mesh->mName.C_Str();
             }
-            embeddedAssets[embeddedAssetName(meshPath)] =
-                Json{{"format", "LegacyEngineMesh"},
-                     {"version", 1},
-                     {"settings", path},
-                     {"vertices", std::move(vertices)},
-                     {"weights", weights},
-                     {"bones", bones},
-                     {"node", meshNodes[instance].second}};
+            // Initializer-list JSON construction can copy even moved values
+            // through const list elements. Assign payloads directly to transfer
+            // ownership without a second complete vertex/weight tree.
+            auto& packedMesh = embeddedAssets[embeddedAssetName(meshPath)];
+            packedMesh = Json::object();
+            packedMesh["format"] = "LegacyEngineMesh";
+            packedMesh["version"] = 1;
+            packedMesh["settings"] = path;
+            packedMesh["vertices"] = std::move(vertices);
+            packedMesh["weights"] = std::move(weights);
+            packedMesh["bones"] = std::move(bones);
+            packedMesh["node"] = meshNodes[instance].second;
             auto found = materials.find(mesh->mMaterialIndex);
             if (found == materials.end()) {
                 MaterialProperties material;
@@ -430,17 +435,45 @@ Json decodeSourceModel(const std::filesystem::path& source) {
         remapPacked(remapPacked, embeddedAssets);
         auto subAssets = DocumentArray<std::string>{};
         subAssets.insert(subAssets.end(), embeddedReferences.begin(), embeddedReferences.end());
-        Json packed{{"format", "LegacyEngineMesh"},
-                    {"version", 2},
-                    {"importScale", 1},
-                    {"subAssets", subAssets},
-                    {"embeddedAssets", std::move(embeddedAssets)},
-                    {"subAssetNames", subAssetNames},
-                    {"parts", std::move(parts)},
-                    {"warnings", warnings},
-                    {"nodes", nodes},
-                    {"animations", animations}};
-        if (packed.dump().size() > 256 * 1024 * 1024) {
+        Json packed = Json::object();
+        packed["format"] = "LegacyEngineMesh";
+        packed["version"] = 2;
+        packed["importScale"] = 1;
+        packed["subAssets"] = std::move(subAssets);
+        packed["embeddedAssets"] = std::move(embeddedAssets);
+        packed["subAssetNames"] = std::move(subAssetNames);
+        packed["parts"] = std::move(parts);
+        packed["warnings"] = std::move(warnings);
+        packed["nodes"] = std::move(nodes);
+        packed["animations"] = std::move(animations);
+        // Count serialization bytes without retaining a second giant string.
+        class SizeBuffer final : public std::streambuf {
+            std::size_t count_ = 0;
+            bool exceeded_ = false;
+            std::streamsize xsputn(const char*, std::streamsize n) override {
+                constexpr std::size_t limit = 256ull * 1024 * 1024;
+                if (n < 0 || std::size_t(n) > limit - count_) {
+                    exceeded_ = true;
+                    return 0;
+                }
+                count_ += std::size_t(n);
+                return n;
+            }
+            int_type overflow(int_type value) override {
+                if (traits_type::eq_int_type(value, traits_type::eof())) {
+                    return traits_type::not_eof(value);
+                }
+                return xsputn(nullptr, 1) == 1 ? value : traits_type::eof();
+            }
+
+          public:
+            bool exceeded() const {
+                return exceeded_;
+            }
+        } buffer;
+        std::ostream counter(&buffer);
+        counter << packed;
+        if (!counter || buffer.exceeded()) {
             throw std::runtime_error("Packed model exceeds 256 MiB");
         }
         return packed;
