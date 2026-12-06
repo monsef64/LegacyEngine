@@ -1389,3 +1389,58 @@ light-shaft textures disable the baked-texture selection. Repaired editor scenes
 are marked unsaved using their pre-repair content signature, making the cleanup
 visible rather than treating it as already saved. Source files are changed only
 through explicit Save.
+
+### Preview and inspector stability follow-up
+
+Terrain render paths now retain one another's recent caches when switching
+between scene/game/asset-preview worlds. Empty preview worlds no longer clear
+scene terrain buffers. Deferred initial layered-terrain uploads use the reusable
+immediate buffer until residency is admitted, avoiding temporary geometry holes.
+This correctness fallback can increase synchronous CPU/upload work while loading;
+textures can still arrive progressively and real GPU appearance is unvalidated.
+
+Script/text previews use bounded reads independently of thumbnail inventory,
+GPU-generation throttling and disk thumbnail writeback. Their cache no longer
+invalidates merely because an unrelated model import revision changes. File
+metadata polling still refreshes edited text.
+
+The Hierarchy search clear button appears only for nonempty input. Object Tag
+and Layer selectors share a row. Inspector/add-component labels use FPS Camera
+and TPS Camera (serialized/API names are unchanged). Script headers now offer
+Remove in their context menu, with removal deferred until field drawing ends.
+No builds or tests were run for these changes.
+
+### Camera selection and typed script suggestions
+
+Camera components expose **Set Active Camera** directly in the inspector, using
+exclusive camera activation (other cameras are deactivated). The active camera
+shows its status; the context-menu activation control is still available.
+
+Integrated script-editor suggestion prefixes are case-insensitive for globals,
+keywords, engine types and members. Inserted identifiers retain their canonical
+spelling; Luau itself remains case-sensitive. Engine member suggestions now use
+the same checked-in Luau declarations as the external tooling, embedded at CMake
+configuration time. Members work with `.` and `:`. Examples:
+
+```lua
+local target: GameObject? = nil
+-- target: suggests GameObject methods
+local body = self:getComponent(RigidBody)
+-- body. suggests RigidBody fields and methods
+local other = GameObject.find("Target")
+-- other: suggests GameObject methods
+local alias = body
+-- alias. inherits the recognized body type
+```
+
+Optional annotations, casts such as `nil :: GameObject?`, typed parameters,
+common object factories, component lookups, simple aliases and recognized
+one-step member return types are supported. Comments/string literals are masked
+before scanning assignments. Unknown reassignments clear inferred types rather
+than retaining stale suggestions. Only declared members are offered for known
+engine receivers; unknown receivers do not get arbitrary global methods.
+
+This is a lightweight preceding-source inference pass, not a Luau language
+server: nested scope/control-flow, user-defined type aliases, arbitrary tables,
+complex call chains and generic expression inference are not fully analyzed.
+Optional values still need runtime nil checks. No builds or tests were run.

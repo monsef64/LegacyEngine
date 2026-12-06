@@ -638,7 +638,14 @@ class AssetPreviewRenderer {
 
     const AssetPreviewData& get(const AssetManager& assets, const std::string& path, int index) {
         static const AssetPreviewData pending;
-        if (inventoryRoot_ != assets.root || !signature_) {
+        const auto extension = AssetManager::extension(path);
+        const bool textPreview = extension == ".luau" || extension == ".lua" ||
+                                 extension == ".ls" || extension == ".txt" || extension == ".md" ||
+                                 extension == ".json";
+        // Bounded text reads need neither GPU work nor thumbnail inventory.
+        // A shared generation throttle let unrelated thumbnails repeatedly
+        // replace selected script previews with an empty pending descriptor.
+        if (!textPreview && (inventoryRoot_ != assets.root || !signature_)) {
             return pending;
         }
         if (iconFrame_ != ImGui::GetFrameCount()) {
@@ -685,7 +692,8 @@ class AssetPreviewRenderer {
             }
         }
         const auto key = assets.root.generic_string() + "/" + path;
-        const bool changed = slot.key != key || slot.revision != modelAssetRevision;
+        const bool changed =
+            slot.key != key || (!textPreview && slot.revision != modelAssetRevision);
         try {
             bool rebuild = changed || (slot.streaming && textureAsset(path));
             if (slot.waitingBounds && now >= slot.nextBounds) {
@@ -710,13 +718,16 @@ class AssetPreviewRenderer {
                 slot.modified = stamp;
             }
             if (rebuild) {
-                if (now < nextGeneration_ || readbacks_.size() >= 6 || writes_.size() >= 6) {
+                if (!textPreview &&
+                    (now < nextGeneration_ || readbacks_.size() >= 6 || writes_.size() >= 6)) {
                     // A detail slot is reusable, but its old image/text is not a
                     // valid response for a different asset (or asset revision).
                     // Leave the old key intact so the next request still rebuilds.
                     return changed ? pending : slot.data;
                 }
-                nextGeneration_ = now + std::chrono::milliseconds(100);
+                if (!textPreview) {
+                    nextGeneration_ = now + std::chrono::milliseconds(100);
+                }
                 slot.key = key;
                 slot.revision = modelAssetRevision;
                 slot.saved = false;
@@ -727,7 +738,7 @@ class AssetPreviewRenderer {
                     glDeleteTextures(1, &slot.cachedTexture);
                 }
                 slot.cachedTexture = 0;
-                if (!loadModelPreview(slot, assets, path, index == 2)) {
+                if (textPreview || !loadModelPreview(slot, assets, path, index == 2)) {
                     build(slot, assets, path, index == 2);
                 }
                 if (index == 2) {
@@ -783,7 +794,10 @@ class AssetPreviewRenderer {
                     throw;
                 }
             }
-            slot.streaming = textures_.streaming() || renderer_.streaming();
+            slot.streaming = !textPreview && (textures_.streaming() || renderer_.streaming());
+            if (textPreview) {
+                slot.saved = true; // No disk thumbnail/writeback for a text excerpt.
+            }
             if (!slot.streaming && !slot.waitingBounds && !slot.saved) {
                 saveModelPreview(slot, assets, path, index == 2);
                 slot.saved = true;
