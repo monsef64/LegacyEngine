@@ -3,6 +3,24 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+// Engine-owned losslessly compressed Radiance HDR panorama.
+inline bool compressedHDRAsset(const std::filesystem::path& path) {
+    auto extension = path.extension().string();
+    for (auto& c : extension) {
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return extension == ".lehdr";
+}
+inline bool compressedTextureAsset(const std::filesystem::path& path) {
+    auto extension = path.extension().string();
+    for (auto& c : extension) {
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return extension == ".letex";
+}
+inline bool compressedImageAsset(const std::filesystem::path& path) {
+    return compressedHDRAsset(path) || compressedTextureAsset(path);
+}
 // Original source models are decoded in memory; virtual members never require
 // converted mesh files on disk. Legacy engine containers remain readable.
 inline bool sourceModelAsset(const std::string& path) {

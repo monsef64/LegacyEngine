@@ -50,7 +50,8 @@ inline bool validLightCookie(const std::string& path) {
     for (auto& c : ext) {
         c = char(std::tolower(static_cast<unsigned char>(c)));
     }
-    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp";
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp" ||
+           ext == ".letex";
 }
 inline bool validLight(const LightSettings& l) {
     return l.mode >= 0 && l.mode <= 1 && std::isfinite(l.softness) && l.softness >= 0 &&

@@ -1,10 +1,10 @@
 # Build and manual verification
 Requires a C++17 compiler, CMake 3.20+, Git and platform development libraries.
-CMake fetches SDL3 (if not installed), Jolt, Dear ImGui, ImGuizmo and pinned LuaJIT.
-LuaJIT is built statically using GNU Make and the native GCC/Clang or MinGW compiler.
-MSVC and cross-compiling are not supported by this LuaJIT build integration.
-See [LuaJIT integration](luajit.md). Precompiled dependency mode requires the v5 SDK,
-which includes LuaJIT and matching headers; v4 and older SDKs are rejected.
+CMake fetches SDL3 (if not installed), Jolt, Dear ImGui and ImGuizmo. Luau uses
+[pinned precompiled SDKs](luau-prebuilt.md) for the supported Linux/MinGW-w64
+x64 platforms; normal engine builds do not clone or compile upstream Luau.
+Use the SDK's GCC major or newer on Linux (exact major on MinGW), or provide a compatible prebuilt
+`LEGACY_LUAU_ROOT` for an offline/custom toolchain.
 GLAD, Roboto/Font Awesome fonts, miniaudio, simdjson, nlohmann/json and stb_image
 are included under `third_party/`.
 

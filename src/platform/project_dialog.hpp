@@ -51,7 +51,7 @@ class ProjectDialog {
                                {"Wavefront OBJ", "obj"},
                                {"LegacyEngine Mesh", "lemesh"},
                                {"Script", "luau;lua;ls"},
-                               {"Images", "png;jpg;jpeg;bmp;tga;hdr"},
+                               {"Images", "png;jpg;jpeg;bmp;tga;hdr;lehdr;letex"},
                                {"Audio", "wav;mp3;ogg;flac"},
                                {"All files", "*"}};
         parent_ = window;

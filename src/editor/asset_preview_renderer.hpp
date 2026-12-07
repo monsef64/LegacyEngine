@@ -406,7 +406,7 @@ class AssetPreviewRenderer {
                 slot.world.reset();
                 return;
             }
-            if (AssetManager::extension(path) == ".hdr") {
+            if (AssetManager::extension(path) == ".hdr" || compressedHDRAsset(path)) {
                 thumbnails_.beginFrame(assets);
                 slot.data.texture = thumbnails_.texture(assets, path);
                 slot.data.width = slot.data.height = 128;

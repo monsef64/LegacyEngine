@@ -1,6 +1,7 @@
 #pragma once
 #include "assets/assets.hpp"
 #include "assets/cubemap.hpp"
+#include "assets/image_import.hpp"
 #include "assets/texture_preview.hpp"
 #include "audio/audio_preview.hpp"
 #include "editor/asset_icons.hpp"
@@ -162,6 +163,12 @@ class AssetBrowser {
                 selected = assets.import(path, currentFolder);
                 // Preserve source files and dependency layouts verbatim. Decode
                 // models only when previewing or instantiating, never convert here.
+            } else if (AssetManager::extension(path) == ".hdr") {
+                selected = importHDR(assets, path, currentFolder);
+            } else if (const auto extension = AssetManager::extension(path);
+                       extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
+                       extension == ".bmp" || extension == ".tga") {
+                selected = importTexture(assets, path, currentFolder);
             } else {
                 selected = importableModel(path) ? importModelProcess(assets, path, currentFolder)
                                                  : assets.import(path, currentFolder);
@@ -169,7 +176,7 @@ class AssetBrowser {
             assets.error.clear();
         } catch (const std::bad_alloc&) {
             assets.error =
-                "Not enough memory to import this model. Reduce the source size or close unused previews. "
+                "Not enough memory to import this asset. Reduce the source size or close unused previews. "
                 "Engine document/staging limits may also reject the allocation.";
         } catch (const std::exception& e) {
             assets.error = e.what();
@@ -293,7 +300,7 @@ class AssetBrowser {
             remap(a.model);
         });
 
-        world.each<LuaScript>([&](Entity, LuaScript& script) { remap(script.path); });
+        world.each<LuauScript>([&](Entity, LuauScript& script) { remap(script.path); });
         world.each<Animator>([&](Entity, Animator& a) { remap(a.controller); });
         world.each<PrefabInstance>([&](Entity, PrefabInstance& link) { remap(link.asset); });
         world.each<MeshRenderer>([&](Entity, MeshRenderer& r) {
@@ -1134,7 +1141,7 @@ class AssetBrowser {
                                                 nullptr,
                                                 false,
                                                 editable && world.alive(selectedObject))) {
-                                world.add(selectedObject, LuaScript{file, true});
+                                world.add(selectedObject, LuauScript{file, true});
                             }
                             if (ImGui::MenuItem("Copy", "Ctrl+C")) {
                                 copySelected(false);
@@ -1259,8 +1266,8 @@ class AssetBrowser {
                             }
                         }
 
-                        if (ImGui::MenuItem("Lua (.lua)")) {
-                            createFile(".lua");
+                        if (ImGui::MenuItem("Luau (.luau)")) {
+                            createFile(".luau");
                         }
                         if (ImGui::MenuItem("Text file (.txt)")) {
                             createFile(".txt");
@@ -1586,14 +1593,14 @@ class AssetBrowser {
     void createFile(const std::string& extension) {
         try {
             const auto prefix = std::filesystem::path(currentFolder);
-            auto name = (prefix / ((extension == ".lua" ? "NewScript" : "NewText") + extension))
+            auto name = (prefix / ((extension == ".luau" ? "NewScript" : "NewText") + extension))
                             .generic_string();
             int n = 2;
             while (std::filesystem::exists(assets.resolve(name))) {
                 if (n > 10000) {
                     throw std::runtime_error("Cannot allocate a unique text asset name");
                 }
-                name = (prefix / (std::string(extension == ".lua" ? "NewScript (" : "NewText (") +
+                name = (prefix / (std::string(extension == ".luau" ? "NewScript (" : "NewText (") +
                                   std::to_string(n++) + ")" + extension))
                            .generic_string();
             }
@@ -1602,17 +1609,17 @@ class AssetBrowser {
             if (!out) {
                 throw std::runtime_error("Cannot create text asset");
             }
-            if (extension == ".lua") {
-                out << R"lua(speed = 3
+            if (extension == ".luau") {
+                out << R"luau(speed = 3
 
 function onStart()
-    print("Lua started")
+    print("Luau started")
 end
 
 function onUpdate(dt)
     self:translate(speed * dt, 0, 0)
 end
-)lua";
+)luau";
             }
             out.close();
             if (!out) {

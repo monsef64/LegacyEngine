@@ -1,6 +1,6 @@
 # Gameplay scripting services
 
-Lua scripts run during editor Play and in the exported player. Gameplay UI,
+Luau scripts run during editor Play and in the exported player. Gameplay UI,
 runtime source evaluation and pre-quit hooks remain excluded.
 
 ## Objects and components

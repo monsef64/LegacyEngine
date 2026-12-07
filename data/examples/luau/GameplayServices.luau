@@ -3,7 +3,7 @@ speed = 3
 
 function onStart()
     on("RoundStarted", function(round)
-        print("Round " .. tostring(round))
+        print(`Round {round}`)
         Game.saveInt("round", round)
     end)
     task(function()

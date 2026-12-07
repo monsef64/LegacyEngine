@@ -5,10 +5,10 @@
 #include "prefabs/prefab.hpp"
 #include "project/layers.hpp"
 #include "scripting/input_host.hpp"
-#include "scripting/lua_runtime.hpp"
+#include "scripting/luau_runtime.hpp"
 #include <cstdlib>
 
-inline void configureScriptServices(LuaRuntime& runtime,
+inline void configureScriptServices(LuauRuntime& runtime,
                                     World& world,
                                     AssetManager& assets,
                                     Physics& physics,
@@ -150,7 +150,7 @@ inline void configureScriptServices(LuaRuntime& runtime,
     };
     runtime.setServices(std::move(services));
 }
-inline void dispatchScriptContacts(LuaRuntime& runtime, const Physics& physics) {
+inline void dispatchScriptContacts(LuauRuntime& runtime, const Physics& physics) {
     std::vector<ScriptContact> contacts;
     constexpr std::size_t limit = 4096;
     for (const auto& event : physics.triggerEvents) {

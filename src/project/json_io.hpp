@@ -92,9 +92,18 @@ inline Json readJsonFile(const std::filesystem::path& path,
     in.seekg(0);
     return readJsonText(in, limit);
 }
+// LEHZ0001 / LETZ0001: original encoded image bytes in a bounded, checksummed Zstd stream.
+std::size_t compressedImageBytes(const std::filesystem::path& path, std::size_t limit);
+std::vector<unsigned char> readCompressedImageAsset(const std::filesystem::path& path,
+                                                    std::size_t limit);
+void writeHDRAsset(std::ostream& out, const void* bytes, std::size_t size);
+void writeTextureAsset(std::ostream& out, const void* bytes, std::size_t size);
 // Encoded image bytes from a regular asset or a bounded packed model member.
 inline std::vector<unsigned char> readAssetBytes(const std::filesystem::path& path,
                                                  std::size_t limit) {
+    if (!embeddedAsset(path.generic_string()) && compressedImageAsset(path)) {
+        return readCompressedImageAsset(path, limit);
+    }
     if (embeddedAsset(path.generic_string())) {
         const auto doc = readJsonFile(path, limit * 2 + 1024);
         if (doc.value("format", "") == "LegacyEngineImage" && doc.contains("bytes")) {

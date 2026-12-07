@@ -17,8 +17,8 @@ if(NOT PRECOMPILED_LIBS_ROOT)
     else()
       message(FATAL_ERROR "No automatic SDK for this toolchain; use Linux GCC or MSYS2 UCRT64/MINGW64")
     endif()
-    set(_tag dependencies-v5)
-    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-v5.json" _packages)
+    set(_tag dependencies-v4)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-v4.json" _packages)
     string(JSON _hash ERROR_VARIABLE _error GET "${_packages}" "${_platform}" sha256)
     if(_error)
       # The immutable release publishes all three packages and checksums together.
@@ -29,12 +29,7 @@ if(NOT PRECOMPILED_LIBS_ROOT)
         "${_checksums}" TLS_VERIFY ON STATUS _checksum_status)
       list(GET _checksum_status 0 _checksum_code)
       if(NOT _checksum_code EQUAL 0)
-        message(FATAL_ERROR
-          "Cannot download ${_tag}/SHA256SUMS.txt (${_checksum_status}). "
-          "Automatic prebuilt dependencies require a successfully published ${_tag} release; "
-          "a failed SDK workflow does not publish it. Check "
-          "https://github.com/monsef64/LegacyEngine/actions/workflows/dependency-libraries.yml . "
-          "For an existing local SDK, set PRECOMPILED_LIBS_ROOT to its extracted directory.")
+        message(FATAL_ERROR "Dependency SDK release is not available yet (${_checksum_status}). See https://github.com/monsef64/LegacyEngine/actions/workflows/dependency-libraries.yml")
       endif()
       file(STRINGS "${_checksums}" _checksum_lines)
       set(_hash "")
@@ -78,9 +73,6 @@ endif()
 include("${_sdk_root}/LegacyDependenciesVersion.cmake")
 if(NOT DEFINED LEGACY_SDK_JOLT_MEMORY_REVISION OR NOT LEGACY_SDK_JOLT_MEMORY_REVISION EQUAL 2)
   message(FATAL_ERROR "SDK lacks Jolt memory fork revision 2; rebuild the dependency SDK from this source tree (or use PRECOMPILED_LIBS=OFF)")
-endif()
-if(NOT DEFINED LEGACY_SDK_LUAJIT_REVISION OR NOT LEGACY_SDK_LUAJIT_REVISION EQUAL 1)
-  message(FATAL_ERROR "SDK lacks LuaJIT revision 1; use the v5 SDK or PRECOMPILED_LIBS=OFF")
 endif()
 string(REGEX MATCH "^[0-9]+" _sdk_compiler_major "${CMAKE_CXX_COMPILER_VERSION}")
 foreach(_pair IN ITEMS

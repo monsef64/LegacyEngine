@@ -5,7 +5,7 @@
 #include "editor/editor_theme.hpp"
 #include "editor/script_completion.hpp"
 #include "script_editor_api.hpp"
-#include "scripting/lua_runtime.hpp"
+#include "scripting/luau_runtime.hpp"
 #include <chrono>
 #include <fstream>
 #include <future>
@@ -23,11 +23,11 @@ class ScriptEditor {
         bool dirty = false, needsCheck = true;
         double changedAt = 0;
         float diagnosticsExtraHeight = 0;
-        std::vector<LuaRuntime::Diagnostic> diagnostics;
+        std::vector<LuauRuntime::Diagnostic> diagnostics;
     };
     struct Result {
         unsigned id, revision;
-        std::vector<LuaRuntime::Diagnostic> diagnostics;
+        std::vector<LuauRuntime::Diagnostic> diagnostics;
     };
     std::vector<std::unique_ptr<Document>> documents;
     std::future<Result> checking;
@@ -263,7 +263,7 @@ class ScriptEditor {
     ScriptEditor() {
         try {
             api = parseJson(scriptEditorApi, 512 * 1024);
-            completionTypes.load(parseJson(scriptEditorTypes, 512 * 1024));
+            completionTypes.load(scriptEditorTypes);
         } catch (const std::exception& e) {
             error = e.what();
         }
@@ -285,7 +285,7 @@ class ScriptEditor {
                  AssetManager::extension(canonical) != ".lua" &&
                  AssetManager::extension(canonical) != ".ls") ||
                 std::filesystem::file_size(canonical) > maxBytes) {
-                throw std::runtime_error("Select a Lua asset of at most 64 KiB");
+                throw std::runtime_error("Select a Luau asset of at most 64 KiB");
             }
             auto doc = std::make_unique<Document>();
             doc->path = canonical;
@@ -295,7 +295,7 @@ class ScriptEditor {
                 throw std::runtime_error("Cannot read script");
             }
             doc->saved = {std::istreambuf_iterator<char>(in), {}};
-            doc->editor.SetLanguage(TextEditor::LookupLanguage("Lua"));
+            doc->editor.SetLanguage(TextEditor::LookupLanguage("Luau"));
             doc->editor.SetTabSize(4);
             doc->editor.SetInsertSpacesOnTabs(true);
             doc->editor.SetAutoIndentEnabled(true);
@@ -379,7 +379,7 @@ class ScriptEditor {
                 const auto id = doc->id, revision = doc->revision;
                 checking =
                     std::async(std::launch::async, [id, revision, source = std::move(source)] {
-                        return Result{id, revision, LuaRuntime::checkSourceOnWorker(source)};
+                        return Result{id, revision, LuauRuntime::checkSourceOnWorker(source)};
                     });
                 break;
             }

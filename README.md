@@ -1,5 +1,4 @@
-> **LuaJIT:** new scripts use `.lua` (Lua 5.1 syntax). See the [migration notes](docs/luajit.md)
-> and [Lua scripting](docs/scripting.md)
+> **Luau:** scripts use `.luau`, `.lua`, or `.ls` files. Start with [Luau scripting](docs/scripting.md)
 > and the [API reference](docs/scripting-reference.md). Back up older projects before resaving.
 
 # LegacyEngine
@@ -13,15 +12,15 @@ A C++17 3D editor built with SDL3, OpenGL, Dear ImGui, Jolt and miniaudio.
 - Dockable Scene/Game views, Hierarchy, Inspector, Asset Browser and read-only diagnostic console.
 - GameObjects, physics, cameras, audio, dynamic lights and filtered shadows.
 - Project-owned materials, textures, six-face/HDR skyboxes and JSON projects.
-- Embedded LuaJIT runtime: per-object scripts, lifecycle, transforms and named input.
-- Integrated Lua editor with syntax diagnostics and engine API completion; optional external editors.
+- Embedded native Luau: per-object scripts, lifecycle, transforms and named input.
+- [VS Code Luau companion](docs/vscode.md): engine definitions, typed component lookup and Inspector-field tooling.
 - Play/Pause/Stop, undo/redo, ImGui project dialogs and keyboard/mouse/gamepad input.
 
 ## Build
 
 Requires a compatible GCC/MinGW-w64 C++17 compiler, CMake 3.20+, Git and
-desktop/OpenGL development libraries, plus GNU Make. LuaJIT is pinned and built statically
-with the native toolchain. See [LuaJIT integration](docs/luajit.md).
+desktop/OpenGL development libraries. Luau uses [prebuilt static SDKs](docs/luau-prebuilt.md)
+with matching headers; Linux supports the SDK's GCC major or newer; MinGW requires its exact major.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

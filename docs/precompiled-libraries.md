@@ -18,7 +18,7 @@ cmake --build build --parallel 2
 ```
 
 No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
-or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v5` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
+or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v4` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
 SHA256 is checked before extraction. Checked-in digests take precedence; for the
 initial publication, checksums are retrieved from the same publisher's immutable
 HTTPS release asset. Missing/incomplete publications fail clearly; they never
@@ -29,12 +29,12 @@ switching source/binary modes, or remove the old CMake cache.
 All three producer jobs and relocated editor/player link checks passed in
 [GitHub Actions](https://github.com/monsef64/LegacyEngine/actions/runs/47351368838).
 Downloads are about 14 MB per platform. Release archive SHA256 digests are pinned
-in `cmake/dependency-packages-v5.json` after v4 publication. The older v3 digest manifest is retained for reference.
+in `cmake/dependency-packages-v4.json` after v4 publication. The older v3 digest manifest is retained for reference.
 
 Source mode remains the default. Only fetched libraries are precompiled; engine
 code and bundled small sources (GLAD, miniaudio, simdjson, text editor, Monocypher)
-still compile. The SDK includes LuaJIT built with the same compiler as its other
-libraries, rather than requiring a separately supplied LuaJIT path.
+still compile. The SDK includes Luau built with the same compiler as its other
+libraries, rather than requiring a separately supplied Luau path.
 
 Optional offline/custom overrides are still supported:
 
@@ -49,17 +49,17 @@ A custom archive can be specified with `PRECOMPILED_LIBS_URL` and its mandatory
 ## Building and publishing packages
 
 `.github/workflows/dependency-libraries.yml` builds Linux and both Windows CRT
-variants. `tools/build_dependencies.sh` configures
+variants. `tools/build_dependencies.sh` first builds pinned Luau, then configures
 the same dependency versions/options as the engine with physics IPO disabled.
 `legacy_dependency_binaries` builds only the exported external library graph.
 `tools/package_dependencies.py` packages matching headers, generated headers,
-archives and licenses, relocates the exported CMake targets, and bundles LuaJIT.
+archives and licenses, relocates the exported CMake targets, and bundles Luau.
 Producer source/build trees are then hidden and a clean consumer must link both
 LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automated
 tests or test targets are used.
 
 After all platforms succeed, the workflow publishes archives and SHA256SUMS.txt
-to the new immutable `dependencies-v5` GitHub release. It never overwrites a published
+to the new immutable `dependencies-v4` GitHub release. It never overwrites a published
 version; dependency/ABI changes require bumping the release tag and rebuilding.
 
 ## SDK provider contract, format 1
@@ -109,9 +109,9 @@ Required imported target names:
 | libzstd_static | 1.5.7 |
 | legacy_imgui_core | ImGui 1.92.5-docking core + imgui_impl_sdl3.cpp |
 | imguizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 |
-| legacy_luajit | b82d612fe6d4d9901e63cb9fb9d7ddd201b03180 |
+| Luau.VM, Luau.Compiler, Luau.Ast, Luau.Common | 97b2f4bf9cd935bed666f3e643a3b749b4d22f38 |
 
-Include any additional transitive targets (for example legacy_luajit). Each target
+Include any additional transitive targets (for example Luau.Bytecode). Each target
 must be IMPORTED, including aliases' underlying targets. Binary targets need an
 existing `IMPORTED_LOCATION_RELEASE` or `IMPORTED_LOCATION`. INTERFACE imported
 wrappers are allowed. Do not call FetchContent/add_subdirectory to compile sources
@@ -131,8 +131,8 @@ set_target_properties(meshoptimizer PROPERTIES
 The engine's custom OpenGL ImGui backend remains engine source, separate from
 `legacy_imgui_core`; do not include `src/ui/imgui_opengl3.cpp` in the SDK archive.
 ImGuizmo links against the core, not the engine's UI wrapper. Zlib/zstd include
-paths must be public on their imported targets. Published SDKs import their bundled LuaJIT, without downloading the separate LuaJIT package.
-Custom SDKs must include the static LuaJIT archive, matching headers and revision metadata; no source fallback occurs in precompiled mode.
+paths must be public on their imported targets. Published SDKs import their bundled Luau, without downloading the separate Luau package.
+Custom SDKs may omit Luau to use the existing separate pinned Luau downloader.
 
 ## Manual verification
 

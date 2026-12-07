@@ -1,20 +1,20 @@
-# Learn Lua
+# Learn Luau
 
-Start with a `.lua` asset created in the Asset Browser and attach it using
-**Script**. The engine also accepts legacy `.luau` and `.ls` paths (using LuaJIT syntax).
+Start with a `.luau` asset created in the Asset Browser and attach it using
+**Script**. The engine also accepts `.lua` and `.ls` assets.
 
 ## Values, functions and vectors
 
 ```lua
 speed = 30
-local elapsed = 0
+local elapsed: number = 0
 
 function onStart()
-    print("Started " .. self:getName())
+    print(`Started {self:getName()}`)
 end
 
 function onUpdate(dt)
-    elapsed = elapsed + dt
+    elapsed += dt
     self:translate(speed * dt, 0, 0)
 end
 ```
@@ -22,7 +22,7 @@ end
 Ordinary top-level global assignments expose supported Inspector values; local
 variables remain private. No custom syntax is used. Source initializes normally,
 then explicit Inspector overrides apply before onStart. Numbers, strings, booleans,
-nil and tables are normal Lua values. Use `:` for methods and `.` for properties.
+nil and tables are normal Luau values. Use `:` for methods and `.` for properties.
 
 ## Components
 
@@ -44,7 +44,7 @@ Play/Stop rollback rather than becoming authored edits automatically.
 ```lua
 function onStart()
     on("RoundStarted", function(round)
-        print("Round " .. tostring(round))
+        print(`Round {round}`)
     end)
     task(function()
         waitForSeconds(1)
