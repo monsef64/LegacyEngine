@@ -28,7 +28,7 @@ Json readJsonText(std::istream& stream, std::size_t limit);
 Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard = false);
 // Shared immutable container snapshot avoids decompressing/parsing the complete
 // model for each embedded material, image, animation and mesh request.
-Json decodeSourceModel(const std::filesystem::path& source);
+Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreaming = false);
 std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::path& source);
 std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path,
                                                const std::string& reference = {});
@@ -43,25 +43,30 @@ using DocumentMap =
     std::map<Key, Value, std::less<Key>, JsonAllocator<std::pair<const Key, Value>>>;
 
 DocumentBytes compressAssetZstd(const void* data, std::size_t size);
+// Count CBOR bytes through a bounded sink; never allocate a serialization copy.
+std::size_t assetDocumentBytes(const Json& document, std::size_t limit);
 void writeAssetDocument(std::ostream& out, const Json& document);
+// Random-access model envelope: bounded manifest plus independent compressed members.
+Json readChunkedModel(const std::filesystem::path& path);
+void writeChunkedModel(std::ostream& out, const Json& document);
+void rebaseModelReferences(Json& document, const std::string& old, const std::string& reference);
+std::shared_ptr<const Json> readModelMember(const std::filesystem::path& path,
+                                            const std::string& reference,
+                                            const std::string& member,
+                                            std::size_t limit = 256 * 1024 * 1024);
+
 inline Json readJsonFile(const std::filesystem::path& path,
                          std::size_t limit,
                          const std::string& reference = {}) {
     if (embeddedAsset(path.generic_string())) {
-        const auto root = readModelContainer(
-            assetContainerPath(path),
-            reference.empty() ? "" : assetContainerPath(reference).generic_string());
-        const auto& child = root->at("embeddedAssets").at(embeddedAssetName(path.generic_string()));
-        if (child.dump().size() > limit) {
-            throw std::runtime_error("Embedded JSON exceeds size limit");
-        }
-        return child;
+        return *readModelMember(assetContainerPath(path),
+                                reference.empty() ? ""
+                                                  : assetContainerPath(reference).generic_string(),
+                                embeddedAssetName(path.generic_string()),
+                                limit);
     }
     if (sourceModelAsset(path.generic_string())) {
         return *readModelContainer(path, reference);
-    }
-    if (std::filesystem::file_size(path) > limit) {
-        throw std::runtime_error("JSON file exceeds size limit");
     }
     std::ifstream in(path, std::ios::binary);
     if (!in) {
@@ -69,6 +74,14 @@ inline Json readJsonFile(const std::filesystem::path& path,
     }
     char magic[8]{};
     in.read(magic, 8);
+    if (in.gcount() == 8 && std::string(magic, 8) == "LEMC0001") {
+        auto root = readChunkedModel(path);
+        assetDocumentBytes(root, limit);
+        return root;
+    }
+    if (std::filesystem::file_size(path) > limit) {
+        throw std::runtime_error("JSON file exceeds size limit");
+    }
     if (in.gcount() == 8 &&
         (std::string(magic, 8) == "LEMZ0001" || std::string(magic, 8) == "LEMZ0002" ||
          std::string(magic, 8) == "TERZ0001")) {
@@ -84,6 +97,13 @@ inline std::vector<unsigned char> readAssetBytes(const std::filesystem::path& pa
                                                  std::size_t limit) {
     if (embeddedAsset(path.generic_string())) {
         const auto doc = readJsonFile(path, limit * 2 + 1024);
+        if (doc.value("format", "") == "LegacyEngineImage" && doc.contains("bytes")) {
+            if (!doc.at("bytes").is_binary() || doc.at("bytes").get_binary().size() > limit) {
+                throw std::runtime_error("Invalid packed image bytes");
+            }
+            const auto& bytes = doc.at("bytes").get_binary();
+            return {bytes.begin(), bytes.end()};
+        }
         if (doc.value("format", "") != "LegacyEngineImage" || !doc.at("hex").is_string()) {
             throw std::runtime_error("Invalid packed image");
         }
@@ -121,6 +141,10 @@ inline std::vector<unsigned char> readAssetBytes(const std::filesystem::path& pa
 }
 inline void writeJsonFile(const std::filesystem::path& path, const Json& document) {
     invalidateModelContainer();
+    if (document.is_object() && document.value("streamedModel", false)) {
+        throw std::runtime_error(
+            "Streamed model containers are read-only; reconvert the source to change them");
+    }
     if (embeddedAsset(path.generic_string())) {
         const auto container = assetContainerPath(path);
         if (sourceModelAsset(container.generic_string())) {
@@ -128,12 +152,16 @@ inline void writeJsonFile(const std::filesystem::path& path, const Json& documen
                 "Source-model subassets are read-only; save a standalone asset to edit");
         }
         auto root = readJsonFile(container, 256 * 1024 * 1024);
+        if (root.value("streamedModel", false)) {
+            throw std::runtime_error(
+                "Streamed model members are read-only; save a standalone asset to edit");
+        }
         const auto member = embeddedAssetName(path.generic_string());
         if (!root.at("embeddedAssets").contains(member)) {
             throw std::runtime_error("Missing embedded asset");
         }
         root["embeddedAssets"][member] = document;
-        if (root.dump().size() > 256 * 1024 * 1024) {
+        if (assetDocumentBytes(root, 256 * 1024 * 1024) > 256 * 1024 * 1024) {
             throw std::runtime_error("Packed model exceeds size limit");
         }
         writeJsonFile(container, root);
@@ -149,9 +177,9 @@ inline void writeJsonFile(const std::filesystem::path& path, const Json& documen
     try {
         std::ofstream out(temp, std::ios::binary);
         const auto extension = path.extension().string();
-        if (extension == ".mesh" || extension == ".lemesh" || extension == ".leanim" ||
-            extension == ".terrain" || extension == ".mat" || extension == ".prefab" ||
-            extension == ".controller") {
+        if (extension == ".mesh" || extension == ".model" || extension == ".lemesh" ||
+            extension == ".leanim" || extension == ".terrain" || extension == ".mat" ||
+            extension == ".prefab" || extension == ".controller") {
             writeAssetDocument(out, document);
         } else {
             out << document.dump() << '\n';

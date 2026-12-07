@@ -1,3 +1,4 @@
+#include "models/mesh_lod.hpp"
 #include "models/model_asset.hpp"
 #include <meshoptimizer.h>
 #include <numeric>
@@ -46,18 +47,19 @@ void generateMeshLODs(const AssetManager& assets, const std::string& path) {
         Json output = {{"format", "LegacyEngineMesh"},
                        {"version", 1},
                        {"importScale", 1},
-                       {"vertices", Json::array()}};
-        for (std::size_t i = 0; i < size; ++i) {
-            const auto& v = vertices.at(simplified[i]);
-            output["vertices"].push_back({v.position.x,
-                                          v.position.y,
-                                          v.position.z,
-                                          v.normal.x,
-                                          v.normal.y,
-                                          v.normal.z,
-                                          v.u,
-                                          v.v});
+                       {"vertexEncoding", "f32le-p3n3uv2"}};
+        DocumentBytes packedVertices, packedIndices;
+        packedVertices.reserve(vertices.size() * 32);
+        packedIndices.reserve(size * 4);
+        for (const auto& vertex : vertices) {
+            ModelBuffers::appendVertex(packedVertices, vertex);
         }
+        for (std::size_t i = 0; i < size; ++i) {
+            ModelBuffers::append(packedIndices, simplified[i]);
+        }
+        output["vertices"] = Json::binary(std::move(packedVertices));
+        output["indexEncoding"] = "u32le";
+        output["indices"] = Json::binary(std::move(packedIndices));
         // Reserve unused names, never overwrite user-authored meshes.
         const auto base =
             std::filesystem::path(path).parent_path() /
@@ -82,4 +84,88 @@ void generateMeshLODs(const AssetManager& assets, const std::string& path) {
     document["lodSourceScale"] = scale;
     writeJsonFile(assets.resolve(path), document); // publish only once both levels are complete
     ++modelAssetRevision;
+}
+
+DocumentArray<Json> generateChunkLODs(const Json& part) {
+    DocumentArray<Json> levels;
+    if (!part.value("rigidWeights", false) || !part.at("bones").empty()) {
+        return levels;
+    }
+    const ModelBuffers::Vertices source(part);
+    // A conversion-time working-set bound independent of the whole source model.
+    if (source.size() < 24 || source.size() > 8192 * 3) {
+        return levels;
+    }
+    MeshOwnedArray<Vertex> expanded;
+    expanded.reserve(source.size());
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        const auto v = source.at(i);
+        if (!validModelVertex(v)) {
+            throw std::runtime_error("Invalid chunk LOD vertex");
+        }
+        expanded.push_back(v);
+    }
+    MeshOwnedArray<unsigned> remap(expanded.size()), indices(expanded.size());
+    const auto count = meshopt_generateVertexRemap(
+        remap.data(), nullptr, expanded.size(), expanded.data(), expanded.size(), sizeof(Vertex));
+    MeshOwnedArray<Vertex> vertices(count);
+    meshopt_remapVertexBuffer(
+        vertices.data(), expanded.data(), expanded.size(), sizeof(Vertex), remap.data());
+    meshopt_remapIndexBuffer(indices.data(), nullptr, expanded.size(), remap.data());
+    decltype(expanded){}.swap(expanded);
+    std::size_t previous = indices.size();
+    for (int level = 1; level <= 2; ++level) {
+        MeshOwnedArray<unsigned> simplified(indices.size());
+        const auto target = std::max<std::size_t>(
+            3, (std::size_t(indices.size() * (level == 1 ? .5 : .2)) / 3) * 3);
+        const auto size = meshopt_simplify(simplified.data(),
+                                           indices.data(),
+                                           indices.size(),
+                                           &vertices[0].position.x,
+                                           vertices.size(),
+                                           sizeof(Vertex),
+                                           target,
+                                           .02f,
+                                           meshopt_SimplifyLockBorder);
+        if (!size || size >= previous) {
+            continue;
+        }
+        previous = size;
+        Json output = Json::object();
+        for (const auto* key : {"format",
+                                "version",
+                                "streamedPart",
+                                "settings",
+                                "importScale",
+                                "node",
+                                "rigidWeights",
+                                "bones",
+                                "weights"}) {
+            if (part.contains(key)) {
+                output[key] = part.at(key);
+            }
+        }
+        DocumentBytes packedVertices, packedIndices;
+        packedIndices.reserve(size * 4);
+        packedVertices.reserve(std::min(size, vertices.size()) * 32);
+        MeshOwnedArray<unsigned> compact(vertices.size(), UINT32_MAX);
+        for (std::size_t i = 0; i < size; ++i) {
+            const auto index = simplified[i];
+            if (index >= vertices.size()) {
+                throw std::runtime_error("Invalid simplified chunk index");
+            }
+            if (compact[index] == UINT32_MAX) {
+                compact[index] = unsigned(packedVertices.size() / 32);
+                ModelBuffers::appendVertex(packedVertices, vertices[index]);
+            }
+            ModelBuffers::append(packedIndices, compact[index]);
+        }
+        output["vertexEncoding"] = "f32le-p3n3uv2";
+        output["indexEncoding"] = "u32le";
+        output["vertices"] = Json::binary(std::move(packedVertices));
+        output["indices"] = Json::binary(std::move(packedIndices));
+        output["lodDistance"] = level == 1 ? 20 : 50;
+        levels.push_back(std::move(output));
+    }
+    return levels;
 }

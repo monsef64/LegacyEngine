@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
         for (const auto& part : root.parts) {
             const auto& typed = records.at(part);
             const auto& original = cachedModelDocument(assets, part, &documents);
-            if (typed.vertexCount != original.at("vertices").size() ||
+            if (typed.vertexCount != ModelBuffers::Vertices(original).size() ||
                 typed.scale != modelImportScale(original)) {
                 return 1;
             }

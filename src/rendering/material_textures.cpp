@@ -7,6 +7,7 @@
 #include "rendering/texture_quality.hpp"
 #include "rendering/texture_upload.hpp"
 #include <SDL3/SDL.h>
+#include <cstring>
 #include <glad/gl.h>
 #include <memory>
 #include <stb_image.h>
@@ -171,7 +172,9 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                                                                  : "|raw"};
     const auto cached = entries_.find(view);
     const auto lookupTime = std::chrono::steady_clock::now();
-    if (cached != entries_.end() && lookupTime - cached->second.checked < std::chrono::seconds(1) &&
+    if (cached != entries_.end() &&
+        (cached->second.mip < 0 || cached->second.mip <= (fullResolution ? 0 : quality_)) &&
+        lookupTime - cached->second.checked < std::chrono::seconds(1) &&
         pending_.find(view) == pending_.end() && failures_.find(view) == failures_.end()) {
         cached->second.used = frame_;
         return cached->second.texture;
@@ -253,6 +256,7 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                 ownership_ = std::make_unique<GpuOwnership>();
             }
             Entry entry;
+            entry.mip = image.mip;
             // Exception-safe handoff: upload failures or map allocation failures
             // destroy only this new texture, never leave an orphaned GPU handle.
             struct UploadGuard {
@@ -376,12 +380,13 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                 throw std::runtime_error("Texture ownership pool exhausted");
             }
             if (found != entries_.end()) {
-                releaseGpu(found->second);
-                bytes_ -= found->second.bytes;
-                entries_.erase(found);
-                found = entries_.end();
+                auto retired = found->second;
+                found->second = entry; // no map-node allocation during refinement
+                releaseGpu(retired);
+                bytes_ -= retired.bytes;
+            } else {
+                entries_.emplace(cacheKey, entry);
             }
-            entries_[cacheKey] = entry;
             guard.published = true;
             bytes_ += entry.bytes;
             budget_.report({0, bytes_});
@@ -394,7 +399,9 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             pending_.erase(cacheKey);
             return entry.texture;
         }
-        if (found != entries_.end() && now - found->second.checked < std::chrono::seconds(1)) {
+        if (found != entries_.end() &&
+            (found->second.mip < 0 || found->second.mip <= (fullResolution ? 0 : quality_)) &&
+            now - found->second.checked < std::chrono::seconds(1)) {
             return resident();
         }
         if (pending_.size() >= 2 || stagingRetryFrame_ == frame_) {
@@ -405,7 +412,8 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
         const auto stamp = hasOld ? found->second.stamp : std::filesystem::file_time_type{};
         const auto oldSize = hasOld ? found->second.size : 0;
         const int mipReduction = fullResolution ? 0 : quality_;
-        auto decode = [assets, path, hasOld, stamp, oldSize, mipReduction] {
+        const auto oldMip = hasOld ? found->second.mip : -1;
+        auto decode = [assets, path, hasOld, stamp, oldSize, mipReduction, oldMip, fullResolution] {
             if (!materialTexturePath(path)) {
                 throw std::runtime_error("Unsupported material texture");
             }
@@ -413,12 +421,77 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             Decoded result;
             result.stamp = std::filesystem::last_write_time(assetContainerPath(file));
             result.size = std::filesystem::file_size(assetContainerPath(file));
-            if (hasOld && result.stamp == stamp && result.size == oldSize) {
+            if (hasOld && result.stamp == stamp && result.size == oldSize &&
+                (oldMip < 0 || oldMip <= mipReduction)) {
                 result.unchanged = true;
                 return result;
             }
             if (!result.size || (!embeddedAsset(path) && result.size > 32 * 1024 * 1024)) {
                 throw std::runtime_error("Material texture exceeds 32 MiB or is empty");
+            }
+            if (embeddedAsset(path)) {
+                const auto reference = assetContainerPath(path).generic_string();
+                const auto root = readModelContainer(assetContainerPath(file), reference);
+                const auto& image = root->at("embeddedAssets").at(embeddedAssetName(path));
+                if (root->value("streamedModel", false) && image.contains("mips")) {
+                    const auto& mips = image.at("mips");
+                    if (!mips.is_array() || mips.empty() || mips.size() > 12) {
+                        throw std::runtime_error("Invalid texture mip manifest");
+                    }
+                    const int desired =
+                        !hasOld && !fullResolution ? std::max(3, mipReduction) : mipReduction;
+                    const Json* chosen = nullptr;
+                    int previous = 0;
+                    for (const auto& mip : mips) {
+                        const auto level = mip.at("level").get<int>();
+                        if (level != previous + 1) {
+                            throw std::runtime_error("Invalid mip sequence");
+                        }
+                        previous = level;
+                        if (level <= desired) {
+                            chosen = &mip;
+                        }
+                    }
+                    result.mip = chosen ? chosen->at("level").get<int>() : 0;
+                    if (chosen) {
+                        const auto member = chosen->at("member").get<std::string>();
+                        if (!embeddedAsset(member) ||
+                            assetContainerPath(member) != assetContainerPath(path)) {
+                            throw std::runtime_error("Invalid texture mip reference");
+                        }
+                        const auto mip = readModelMember(assetContainerPath(file),
+                                                         reference,
+                                                         embeddedAssetName(member),
+                                                         32 * 1024 * 1024);
+                        result.width = mip->at("width").get<int>();
+                        result.height = mip->at("height").get<int>();
+                        if (mip->value("format", "") != "LegacyEngineTextureMip" ||
+                            mip->at("version") != 1 ||
+                            mip->value("encoding", "") != "rgba8-bottom-up" ||
+                            mip->at("level").get<int>() != result.mip || result.width < 1 ||
+                            result.height < 1 || result.width > 2048 || result.height > 2048 ||
+                            chosen->at("width").get<int>() != result.width ||
+                            chosen->at("height").get<int>() != result.height ||
+                            !mip->at("bytes").is_binary() ||
+                            mip->at("bytes").get_binary().size() !=
+                                std::size_t(result.width) * result.height * 4) {
+                            throw std::runtime_error("Invalid cooked texture mip");
+                        }
+                        const auto& bytes = mip->at("bytes").get_binary();
+                        result.staging.reserve(bytes.size());
+                        result.pixels.reset(static_cast<unsigned char*>(std::malloc(bytes.size())));
+                        if (!result.pixels) {
+                            throw std::bad_alloc();
+                        }
+                        std::memcpy(result.pixels.get(), bytes.data(), bytes.size());
+                        if (std::filesystem::last_write_time(assetContainerPath(file)) !=
+                                result.stamp ||
+                            std::filesystem::file_size(assetContainerPath(file)) != result.size) {
+                            throw std::runtime_error("Texture changed while streaming; retrying");
+                        }
+                        return result;
+                    }
+                }
             }
             LowMemory::StagingReservation encodedStaging;
             encodedStaging.reserve(embeddedAsset(path) ? 32u * 1024 * 1024
@@ -522,9 +595,19 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             cancelPendingGpu(failed->second);
         }
         pending_.erase(cacheKey); // failed futures/results must not be polled again
-        // Remove deleted/corrupt resources once, not alternating stale IDs/fallback.
+        // A failed refinement must not discard an unchanged, valid coarse
+        // image. A changed/deleted source still follows normal stale removal.
         found = entries_.find(cacheKey);
-        if (found != entries_.end()) {
+        bool keepCoarse = false;
+        if (found != entries_.end() && found->second.mip > (fullResolution ? 0 : quality_)) {
+            try {
+                const auto source = assetContainerPath(assets.resolve(path));
+                keepCoarse = std::filesystem::last_write_time(source) == found->second.stamp &&
+                             std::filesystem::file_size(source) == found->second.size;
+            } catch (const std::exception&) { /* Missing/changed source invalidates fallback. */
+            }
+        }
+        if (found != entries_.end() && !keepCoarse) {
             if (found->second.texture) {
                 releaseGpu(found->second);
             }
@@ -537,6 +620,6 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             failures_.clear();
         }
         failures_[cacheKey] = {now, error};
-        return 0;
+        return keepCoarse ? found->second.texture : 0;
     }
 }

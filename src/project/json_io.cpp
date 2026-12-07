@@ -2,6 +2,7 @@
 #include "memory/staging_allocator.hpp"
 #include <cmath>
 #include <simdjson.h>
+#include <streambuf>
 namespace {
 Json convert(simdjson::dom::element element, int depth) {
     if (depth > 64) {
@@ -173,18 +174,174 @@ DocumentBytes compressAssetZstd(const void* data, std::size_t size) {
     packed.resize(count);
     return packed;
 }
+namespace {
+using CodecBytes = std::vector<char, LowMemory::StagingAllocator<char>>;
+class CountBuffer final : public std::streambuf {
+    std::size_t limit_, count_ = 0;
+    std::streamsize xsputn(const char*, std::streamsize n) override {
+        if (n < 0 || std::size_t(n) > limit_ - count_) {
+            throw std::length_error("Expanded asset exceeds size limit");
+        }
+        count_ += std::size_t(n);
+        return n;
+    }
+    int_type overflow(int_type c) override {
+        if (traits_type::eq_int_type(c, traits_type::eof())) {
+            return traits_type::not_eof(c);
+        }
+        xsputn(nullptr, 1);
+        return c;
+    }
+
+  public:
+    explicit CountBuffer(std::size_t limit) : limit_(limit) {}
+    std::size_t count() const {
+        return count_;
+    }
+};
+class ZstdWriteBuffer final : public std::streambuf {
+    std::ostream& target_;
+    std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context_;
+    CodecBytes input_{CodecBytes(64 * 1024)}, output_{CodecBytes(64 * 1024)};
+    void drain(ZSTD_EndDirective mode) {
+        ZSTD_inBuffer in{pbase(), std::size_t(pptr() - pbase()), 0};
+        std::size_t remaining;
+        do {
+            ZSTD_outBuffer out{output_.data(), output_.size(), 0};
+            remaining = ZSTD_compressStream2(context_.get(), &out, &in, mode);
+            if (ZSTD_isError(remaining)) {
+                throw std::runtime_error("Asset compression failed");
+            }
+            target_.write(output_.data(), std::streamsize(out.pos));
+            if (!target_) {
+                throw std::runtime_error("Cannot write compressed asset");
+            }
+        } while (in.pos < in.size || (mode == ZSTD_e_end && remaining));
+        setp(input_.data(), input_.data() + input_.size());
+    }
+    int_type overflow(int_type c) override {
+        drain(ZSTD_e_continue);
+        if (!traits_type::eq_int_type(c, traits_type::eof())) {
+            *pptr() = traits_type::to_char_type(c);
+            pbump(1);
+        }
+        return traits_type::not_eof(c);
+    }
+
+  public:
+    explicit ZstdWriteBuffer(std::ostream& target)
+        : target_(target), context_(ZSTD_createCCtx_advanced(assetCodecMemory), ZSTD_freeCCtx) {
+        if (!context_) {
+            throw std::bad_alloc();
+        }
+        for (const auto parameter : {std::pair{ZSTD_c_compressionLevel, 22},
+                                     std::pair{ZSTD_c_windowLog, 23},
+                                     std::pair{ZSTD_c_chainLog, 20},
+                                     std::pair{ZSTD_c_hashLog, 20},
+                                     std::pair{ZSTD_c_nbWorkers, 0},
+                                     std::pair{ZSTD_c_checksumFlag, 1}}) {
+            if (ZSTD_isError(
+                    ZSTD_CCtx_setParameter(context_.get(), parameter.first, parameter.second))) {
+                throw std::runtime_error("Cannot configure asset compression");
+            }
+        }
+        setp(input_.data(), input_.data() + input_.size());
+    }
+    void finish() {
+        drain(ZSTD_e_end);
+    }
+};
+class ZstdReadBuffer final : public std::streambuf {
+    std::istream& source_;
+    std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context_;
+    CodecBytes input_{CodecBytes(64 * 1024)}, output_{CodecBytes(64 * 1024)};
+    ZSTD_inBuffer in_{};
+    std::size_t expected_, produced_ = 0;
+    bool finished_ = false;
+    int_type underflow() override {
+        if (gptr() && gptr() < egptr()) {
+            return traits_type::to_int_type(*gptr());
+        }
+        if (finished_) {
+            return traits_type::eof();
+        }
+        for (;;) {
+            if (in_.pos == in_.size) {
+                source_.read(input_.data(), std::streamsize(input_.size()));
+                const auto n = source_.gcount();
+                if (source_.bad()) {
+                    throw std::runtime_error("Cannot read compressed asset");
+                }
+                // Empty input may still flush buffered decompressor output.
+                in_ = {input_.data(), std::size_t(n), 0};
+            }
+            ZSTD_outBuffer out{output_.data(), output_.size(), 0};
+            const auto remaining = ZSTD_decompressStream(context_.get(), &out, &in_);
+            if (ZSTD_isError(remaining) || out.pos > expected_ - produced_) {
+                throw std::runtime_error("Corrupt compressed asset");
+            }
+            if (remaining && !out.pos && in_.size == 0) {
+                throw std::runtime_error("Truncated compressed asset");
+            }
+            produced_ += out.pos;
+            if (!remaining) {
+                if (produced_ != expected_ || in_.pos != in_.size ||
+                    source_.peek() != std::char_traits<char>::eof() || source_.bad()) {
+                    throw std::runtime_error("Compressed asset size/trailing data mismatch");
+                }
+                finished_ = true;
+            }
+            if (out.pos) {
+                setg(output_.data(), output_.data(), output_.data() + out.pos);
+                return traits_type::to_int_type(*gptr());
+            }
+            if (finished_) {
+                return traits_type::eof();
+            }
+        }
+    }
+
+  public:
+    ZstdReadBuffer(std::istream& source, std::size_t expected)
+        : source_(source), context_(ZSTD_createDCtx_advanced(assetCodecMemory), ZSTD_freeDCtx),
+          expected_(expected) {
+        if (!context_) {
+            throw std::bad_alloc();
+        }
+        // Match the engine writer's 8 MiB window rather than trusting a file's request.
+        if (ZSTD_isError(ZSTD_DCtx_setParameter(context_.get(), ZSTD_d_windowLogMax, 23))) {
+            throw std::runtime_error("Cannot bound asset decompression window");
+        }
+    }
+};
+} // namespace
+std::size_t assetDocumentBytes(const Json& document, std::size_t limit) {
+    CountBuffer buffer(limit);
+    std::ostream out(&buffer);
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    Json::to_cbor(document, nlohmann::detail::output_adapter<char>(out));
+    return buffer.count();
+}
 void writeAssetDocument(std::ostream& out, const Json& document) {
-    DocumentBytes plain;
-    Json::to_cbor(document, plain);
-    if (plain.empty() || plain.size() > 256 * 1024 * 1024) {
-        throw std::runtime_error("Expanded asset exceeds 256 MiB limit");
+    if (document.is_object() && document.value("format", "") == "LegacyEngineMesh" &&
+        document.value("version", 0) == 2 && document.value("compactContainer", false) &&
+        document.contains("embeddedAssets") && !document.value("streamedModel", false)) {
+        writeChunkedModel(out, document);
+        return;
     }
-    const auto packed = compressAssetZstd(plain.data(), plain.size());
-    out.write("LEMZ0002", 8); // Existing CBOR/Zstd envelope; old readers already support it.
+    const auto count = assetDocumentBytes(document, 256 * 1024 * 1024);
+    if (!count) {
+        throw std::runtime_error("Empty asset document");
+    }
+    out.write("LEMZ0002", 8);
     for (unsigned i = 0; i < 8; ++i) {
-        out.put(char((std::uint64_t(plain.size()) >> (8 * i)) & 255));
+        out.put(char((std::uint64_t(count) >> (8 * i)) & 255));
     }
-    out.write(reinterpret_cast<const char*>(packed.data()), std::streamsize(packed.size()));
+    ZstdWriteBuffer buffer(out);
+    std::ostream compressed(&buffer);
+    compressed.exceptions(std::ios::badbit | std::ios::failbit);
+    Json::to_cbor(document, nlohmann::detail::output_adapter<char>(compressed));
+    buffer.finish();
 }
 Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard) {
     unsigned char size[8]{};
@@ -216,6 +373,13 @@ Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard)
         throw std::runtime_error("Cannot seek compressed asset");
     }
     const auto stored = std::size_t(end - start);
+    if (zstandard) {
+        // Parse directly from the bounded decompressor. No whole compressed-file
+        // or whole expanded-CBOR staging vectors overlap the resulting DOM.
+        ZstdReadBuffer buffer(stream, std::size_t(count));
+        std::istream decoded(&buffer);
+        return Json::from_cbor(decoded, true, true);
+    }
     const auto stagingLimit = std::min(LowMemory::coreBudget().usage(LowMemory::Tag::Staging).limit,
                                        LowMemory::coreBudget().limit());
     if (count > stagingLimit || stored > stagingLimit - std::size_t(count)) {
@@ -228,19 +392,6 @@ Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard)
         throw std::runtime_error("Compressed asset changed/truncated while reading");
     }
     Bytes plain(std::size_t(count), 0);
-    if (zstandard) {
-        std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(
-            ZSTD_createDCtx_advanced(assetCodecMemory), ZSTD_freeDCtx);
-        if (!context) {
-            throw std::bad_alloc();
-        }
-        const auto length = ZSTD_decompressDCtx(
-            context.get(), plain.data(), plain.size(), packed.data(), packed.size());
-        if (ZSTD_isError(length) || length != count) {
-            throw std::runtime_error("Corrupt Zstandard mesh");
-        }
-        return Json::from_cbor(plain, true, true);
-    }
     if (packed.size() > std::numeric_limits<uInt>::max() ||
         plain.size() > std::numeric_limits<uInt>::max()) {
         throw std::length_error("zlib asset exceeds stream limits");
@@ -297,8 +448,7 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
     const auto size = std::filesystem::file_size(file);
     const auto version = containerGeneration.load();
     const auto settingsFile = std::filesystem::path(file.string() + ".import.json");
-    const bool settingsExist =
-        sourceModelAsset(file.generic_string()) && std::filesystem::is_regular_file(settingsFile);
+    const bool settingsExist = std::filesystem::is_regular_file(settingsFile);
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (cached && key == file && referenceKey == reference && modified == stamp &&
@@ -330,6 +480,11 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
                                           std::filesystem::file_size(dependency)});
         }
     }
+    if (settingsExist && !sourceModelAsset(file.generic_string())) {
+        sourceDependencies.push_back({settingsFile,
+                                      std::filesystem::last_write_time(settingsFile),
+                                      std::filesystem::file_size(settingsFile)});
+    }
     Json decoded = sourceModelAsset(file.generic_string()) ? decodeSourceModel(file)
                                                            : readJsonFile(file, 256 * 1024 * 1024);
     if (settingsExist) {
@@ -344,34 +499,7 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
         }
         decoded["importScale"] = scale;
     }
-    if (sourceModelAsset(file.generic_string()) && !reference.empty()) {
-        const auto old = file.filename().generic_string();
-        auto remap = [&](auto&& self, Json& value) -> void {
-            if (value.is_string()) {
-                auto text = value.get<std::string>();
-                if (text == old || text.compare(0, old.size() + 1, old + "#") == 0) {
-                    value = reference + text.substr(old.size());
-                }
-            } else if (value.is_object() || value.is_array()) {
-                for (auto& child : value) {
-                    self(self, child);
-                }
-            }
-        };
-        remap(remap, decoded);
-        if (decoded.contains("subAssetNames")) {
-            Json labels = Json::object();
-            for (auto it = decoded["subAssetNames"].begin(); it != decoded["subAssetNames"].end();
-                 ++it) {
-                auto name = it.key();
-                if (name.compare(0, old.size() + 1, old + "#") == 0) {
-                    name = reference + name.substr(old.size());
-                }
-                labels[name] = it.value();
-            }
-            decoded["subAssetNames"] = std::move(labels);
-        }
-    }
+    rebaseModelReferences(decoded, file.filename().generic_string(), reference);
     auto document = std::make_shared<const Json>(std::move(decoded));
     // Large containers are still readable, but don't retain an unbounded DOM.
     // The import format's decoded byte limit remains enforced by readJsonFile.
@@ -389,7 +517,7 @@ std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path
             }
         }
     }
-    const bool retain = decodedBytes <= 32 * 1024 * 1024;
+    const bool retain = document->value("streamedModel", false) || decodedBytes <= 32 * 1024 * 1024;
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (retain && version == containerGeneration.load() &&

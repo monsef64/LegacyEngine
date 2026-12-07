@@ -664,7 +664,7 @@ class AnimationWindow {
                     sheetModel_ = clip_.model;
                     sheetAnimation_ = clip_.modelAnimation;
                     if (!clip_.model.empty()) {
-                        const auto docOwner = sharedModelDocument(assets, clip_.model);
+                        const auto docOwner = modelMetadata(assets, clip_.model);
                         const auto& doc = *docOwner;
                         const auto& channels =
                             doc.at("animations").at(clip_.modelAnimation).at("channels");

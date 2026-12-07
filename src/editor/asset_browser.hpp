@@ -11,6 +11,7 @@
 
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
+#include "platform/model_import_process.hpp"
 #include "platform/open_location.hpp"
 #include "platform/project_dialog.hpp"
 #include "platform/system_trash.hpp"
@@ -152,7 +153,7 @@ class AssetBrowser {
                 // Preserve source files and dependency layouts verbatim. Decode
                 // models only when previewing or instantiating, never convert here.
             } else {
-                selected = importableModel(path) ? importModel(assets, path, currentFolder, false)
+                selected = importableModel(path) ? importModelProcess(assets, path, currentFolder)
                                                  : assets.import(path, currentFolder);
             }
             assets.error.clear();
@@ -789,7 +790,7 @@ class AssetBrowser {
                             group = {};
                             group.stamp = stamp;
                             group.revision = modelAssetRevision;
-                            const auto docOwner = sharedModelDocument(assets, file);
+                            const auto docOwner = modelMetadata(assets, file);
                             const auto& doc = *docOwner;
                             if (doc.contains("subAssets") && doc["subAssets"].is_array() &&
                                 doc["subAssets"].size() <= 10000) {
@@ -1309,7 +1310,7 @@ class AssetBrowser {
                         receipts->emplace_back(assets.resolve(selected));
                         if (modelAsset(selected)) {
                             try {
-                                const auto docOwner = sharedModelDocument(assets, selected);
+                                const auto docOwner = modelMetadata(assets, selected);
                                 const auto& doc = *docOwner;
                                 if (!doc.contains("embeddedAssets") && doc.contains("subAssets") &&
                                     doc["subAssets"].is_array() &&
