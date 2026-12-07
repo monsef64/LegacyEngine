@@ -2,6 +2,7 @@
 #include "assets/cubemap.hpp"
 #include "assets/texture_preview.hpp"
 #include "editor/asset_preview_ui.hpp"
+#include "editor/rotation_editor.hpp"
 #include "models/model_asset.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/scene_surface.hpp"
