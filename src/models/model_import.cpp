@@ -18,6 +18,7 @@ bool importableModel(const std::filesystem::path& path) {
            extension == ".m3d" || extension == ".vox";
 }
 Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreaming) {
+    LowMemory::ModelAllocationScope modelMemory;
     if (!importableModel(source.string())) {
         throw std::runtime_error("Supported model formats: OBJ, GLB, glTF, M3D and VOX only");
     }
@@ -465,6 +466,7 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
 }
 
 std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::path& source) {
+    LowMemory::ModelAllocationScope modelMemory;
     if (!importableModel(source) || !std::filesystem::is_regular_file(source) ||
         std::filesystem::file_size(source) > 256ull * 1024 * 1024) {
         throw std::runtime_error("Expected a source model smaller than 256 MiB");
@@ -477,6 +479,7 @@ std::string importModel(AssetManager& assets,
                         const std::filesystem::path& source,
                         const std::string& folder,
                         bool publishRevision) {
+    LowMemory::ModelAllocationScope modelMemory;
     if (!importableModel(source)) {
         throw std::runtime_error("Expected OBJ, GLB, glTF, M3D or VOX");
     }
@@ -543,6 +546,7 @@ std::string importModel(AssetManager& assets,
 
 void convertModelAsset(const std::filesystem::path& source,
                        const std::filesystem::path& destination) {
+    LowMemory::ModelAllocationScope modelMemory;
     const auto extension = AssetManager::extension(destination);
     if (extension != ".mesh" && extension != ".lemesh" && extension != ".model") {
         throw std::runtime_error("Converted model destination must be .mesh, .lemesh or .model");

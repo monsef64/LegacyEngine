@@ -1,5 +1,6 @@
 #pragma once
 #include "memory/staging_reservation.hpp"
+#include "memory/tracked_allocator.hpp"
 #include <algorithm>
 #include <limits>
 #include <new>
@@ -25,21 +26,21 @@ template <class T> struct StagingAllocator {
             return nullptr;
         }
         auto& budget = coreBudget();
-        if (bytes > budget.usage(Tag::Staging).limit || bytes > budget.limit()) {
+        const auto tag = allocationTag(Tag::Staging);
+        if (tag != Tag::Meshes && (bytes > budget.usage(tag).limit || bytes > budget.limit())) {
             throw std::length_error("Staging buffer exceeds configured limit");
         }
-        if (!budget.acquire(Tag::Staging, bytes)) {
+        if (!budget.fits(tag, bytes)) {
             throw ResourceBudget::Deferred{};
         }
-        auto* pointer = ::operator new(bytes, std::align_val_t(alignment), std::nothrow);
+        auto* pointer = ownedAllocate(tag, bytes, alignment);
         if (!pointer) {
-            budget.release(Tag::Staging, bytes);
             throw std::bad_alloc();
         }
         return static_cast<T*>(pointer);
     }
-    void deallocate(T* pointer, std::size_t n) noexcept {
-        LowMemory::deallocate(coreBudget(), Tag::Staging, pointer, n * sizeof(T), alignment);
+    void deallocate(T* pointer, std::size_t) noexcept {
+        ownedFree(pointer); // actual tag survives scope exit and cross-thread moves
     }
 };
 template <class T, class U>

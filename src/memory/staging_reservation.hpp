@@ -1,6 +1,7 @@
 #pragma once
 #include "core/resource_deferred.hpp"
 #include "memory/budget.hpp"
+#include "memory/model_allocation_scope.hpp"
 #include <stdexcept>
 #include <utility>
 namespace LowMemory {
@@ -9,6 +10,7 @@ namespace LowMemory {
 // Reservations may conservatively cover simultaneous decode/filter copies.
 class StagingReservation {
     std::size_t bytes_ = 0;
+    Tag tag_ = Tag::Staging;
 
   public:
     StagingReservation() = default;
@@ -17,13 +19,15 @@ class StagingReservation {
     }
     StagingReservation(const StagingReservation&) = delete;
     StagingReservation& operator=(const StagingReservation&) = delete;
-    StagingReservation(StagingReservation&& other) noexcept : bytes_(other.bytes_) {
+    StagingReservation(StagingReservation&& other) noexcept
+        : bytes_(other.bytes_), tag_(other.tag_) {
         other.bytes_ = 0;
     }
     StagingReservation& operator=(StagingReservation&& other) noexcept {
         if (this != &other) {
             reset();
             bytes_ = other.bytes_;
+            tag_ = other.tag_;
             other.bytes_ = 0;
         }
         return *this;
@@ -36,19 +40,21 @@ class StagingReservation {
             return;
         }
         auto& budget = coreBudget();
-        const auto limit = budget.usage(Tag::Staging).limit;
-        if (sameJobHeld > limit || bytes > limit - sameJobHeld || sameJobHeld > budget.limit() ||
-            bytes > budget.limit() - sameJobHeld) {
+        tag_ = allocationTag(Tag::Staging);
+        const auto limit = budget.usage(tag_).limit;
+        if (sameJobHeld > limit || bytes > limit - sameJobHeld ||
+            (tag_ != Tag::Meshes &&
+             (sameJobHeld > budget.limit() || bytes > budget.limit() - sameJobHeld))) {
             throw std::length_error("Decoded staging request exceeds configured limit");
         }
-        if (!budget.acquire(Tag::Staging, bytes)) {
+        if (!budget.acquire(tag_, bytes)) {
             throw ResourceBudget::Deferred{};
         }
         bytes_ = bytes;
     }
     void reset() noexcept {
         if (bytes_) {
-            coreBudget().release(Tag::Staging, std::exchange(bytes_, 0));
+            coreBudget().release(tag_, std::exchange(bytes_, 0));
         }
     }
     std::size_t bytes() const noexcept {

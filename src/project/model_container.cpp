@@ -179,6 +179,7 @@ void rebaseModelReferences(Json& document, const std::string& old, const std::st
 }
 
 Json readChunkedModel(const std::filesystem::path& path) {
+    LowMemory::ModelAllocationScope modelMemory;
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         throw std::runtime_error("Cannot read chunked model");
@@ -205,6 +206,7 @@ std::shared_ptr<const Json> readModelMember(const std::filesystem::path& path,
                                             const std::string& reference,
                                             const std::string& member,
                                             std::size_t limit) {
+    LowMemory::ModelAllocationScope modelMemory;
     auto root = readModelContainer(path, reference);
     const auto* child = &root->at("embeddedAssets").at(member);
     if (!root->value("streamedModel", false)) {
@@ -228,6 +230,7 @@ std::shared_ptr<const Json> readModelMember(const std::filesystem::path& path,
 }
 
 void writeChunkedModel(std::ostream& out, const Json& document) {
+    LowMemory::ModelAllocationScope modelMemory;
     const auto& children = document.at("embeddedAssets");
     if (!children.is_object() || children.empty() || children.size() > maxMembers) {
         throw std::runtime_error("Invalid model member count");

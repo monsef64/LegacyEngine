@@ -3164,11 +3164,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                               0,
                               visibilityPreview ? selectedEntity : Entity{},
                               bool(prefabLevel));
-                if (visibilityPreview) {
-                    occlusionWindow.previewValid = true;
-                    occlusionWindow.previewCulled = renderer.occlusion.culled;
-                    occlusionWindow.previewTested = renderer.occlusion.tested;
-                }
+                occlusionWindow.recordSceneView(renderer, visibilityPreview);
                 // Camera frustum lines remain useful when inspecting its culling volume.
                 if (visibilityPreview) {
                     renderer.drawCamera(world.get<Transform>(selectedEntity),

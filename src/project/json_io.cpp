@@ -500,6 +500,7 @@ void invalidateModelContainer() {
 }
 std::shared_ptr<const Json> readModelContainer(const std::filesystem::path& path,
                                                const std::string& reference) {
+    LowMemory::ModelAllocationScope modelMemory;
     auto& mutex = containerCacheMutex;
     static std::filesystem::path key;
     static std::string referenceKey;

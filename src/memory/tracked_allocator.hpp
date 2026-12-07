@@ -29,10 +29,24 @@ template <class T, Tag tag> struct TrackedAllocator {
         if (n > std::numeric_limits<std::size_t>::max() / sizeof(T)) {
             throw std::bad_array_new_length();
         }
-        return static_cast<T*>(trackedAllocate(tag, n * sizeof(T), alignment()));
+        if constexpr (tag == Tag::Documents) {
+            // JSON frees nodes through newly constructed allocators. Store the
+            // effective tag in each block so model-owned DOMs can outlive scope.
+            auto* pointer = ownedAllocate(tag, n * sizeof(T), alignment());
+            if (!pointer) {
+                throw std::bad_alloc();
+            }
+            return static_cast<T*>(pointer);
+        } else {
+            return static_cast<T*>(trackedAllocate(tag, n * sizeof(T), alignment()));
+        }
     }
     void deallocate(T* p, std::size_t n) noexcept {
-        trackedFree(tag, p, n * sizeof(T), alignment());
+        if constexpr (tag == Tag::Documents) {
+            ownedFree(p);
+        } else {
+            trackedFree(tag, p, n * sizeof(T), alignment());
+        }
     }
     static constexpr std::size_t alignment() noexcept {
         return alignof(T) > alignof(std::max_align_t) ? alignof(T) : alignof(std::max_align_t);

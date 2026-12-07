@@ -7,6 +7,8 @@
 class OcclusionWindow {
     std::filesystem::path root_;
     std::string level_, status_;
+    std::size_t sceneCulled_ = 0, sceneTested_ = 0;
+    bool sceneStatsValid_ = false, sceneBakeValid_ = false;
     static std::string key(const std::string& level) {
         std::uint64_t hash = 14695981039346656037ull;
         for (unsigned char c : level) {
@@ -35,6 +37,19 @@ class OcclusionWindow {
     bool visible = false, visualizeSelectedCamera = false;
     std::size_t previewCulled = 0, previewTested = 0;
     bool previewValid = false;
+    // Renderer::occlusion is scratch state overwritten by Game/preview views.
+    // Snapshot only the Scene view so UI diagnostics cannot alternate by pass.
+    void recordSceneView(const Renderer& renderer, bool selectedCameraPreview) {
+        sceneCulled_ = renderer.occlusion.culled;
+        sceneTested_ = renderer.occlusion.tested;
+        sceneBakeValid_ = renderer.occlusion.valid;
+        sceneStatsValid_ = true;
+        previewValid = selectedCameraPreview;
+        if (previewValid) {
+            previewCulled = sceneCulled_;
+            previewTested = sceneTested_;
+        }
+    }
     void draw(World& world,
               Renderer& renderer,
               const AssetManager& assets,
@@ -50,6 +65,8 @@ class OcclusionWindow {
             renderer.setAssetRoot(assets.root);
             bake.clear();
             status_.clear();
+            sceneStatsValid_ = previewValid = false;
+            sceneCulled_ = sceneTested_ = 0;
             try {
                 if (std::filesystem::is_regular_file(file)) {
                     const auto doc = readJsonFile(file, 4 * 1024 * 1024);
@@ -102,11 +119,14 @@ class OcclusionWindow {
             }
         }
         ImGui::Text("Baked triangles: %zu / 2048", bake.triangles.size());
-        ImGui::Text("Last view: %zu culled / %zu tested", bake.culled, bake.tested);
-        if (bake.enabled && !bake.valid) {
-            ImGui::TextDisabled(
-                "Bypassed: stale/empty bake, pending assets, or orthographic view.");
-        }
+        ImGui::Text("Scene view: %zu culled / %zu tested", sceneCulled_, sceneTested_);
+        // Keep this row present even when state changes: controls below must not
+        // jump under the cursor or turn a fluctuating warning into flashing UI.
+        const char* viewStatus = !bake.enabled       ? "Scene bake: disabled."
+                                 : !sceneStatsValid_ ? "Scene bake: waiting for Scene render."
+                                 : sceneBakeValid_   ? "Scene bake: active."
+                                                     : "Scene bake: bypassed (see help below).";
+        ImGui::TextDisabled("%s", viewStatus);
         ImGui::BeginDisabled(!editAllowed || assets.root.empty());
         if (ImGui::Button("Bake static objects")) {
             try {
@@ -149,6 +169,7 @@ class OcclusionWindow {
                                                 {"generation", t.owner.generation}});
                 }
                 writeJsonFile(file, doc);
+                sceneStatsValid_ = false;
                 status_ = bake.status + " Saved to " + file.filename().string();
             } catch (const std::exception& e) {
                 bake.clear();
@@ -160,6 +181,7 @@ class OcclusionWindow {
             try {
                 std::filesystem::remove(file);
                 bake.clear();
+                sceneStatsValid_ = false;
                 status_ = "Bake cleared.";
             } catch (const std::exception& e) {
                 status_ = e.what();
@@ -167,7 +189,7 @@ class OcclusionWindow {
         }
         ImGui::EndDisabled();
         editorHelp(
-            "Full bounds must be behind a single baked triangle. Holes remain open; small triangles may yield little culling. Near-clipped/back-facing occluders and orthographic cameras are bypassed. Shadow casters remain visible to shadow passes. Static meshes use full detail while a valid bake is active.");
+            "Full bounds must be behind a single baked triangle. Holes remain open; small triangles may yield little culling. Near-clipped/back-facing occluders and orthographic cameras are bypassed. Stale or empty bakes and pending assets also bypass culling. Shadow casters remain visible to shadow passes. Static meshes use full detail while a valid bake is active.");
         if (!status_.empty()) {
             ImGui::TextWrapped("%s", status_.c_str());
         }
