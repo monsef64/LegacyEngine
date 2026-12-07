@@ -80,8 +80,7 @@ clusters vertices at lower values; 15 preserves original triangles. Simplificati
 can remove small details. Rendered geometry is unchanged.
 
 Blender `.blend` import is unsupported and rejected by the asset importer,
-including directory imports that contain Blender files. Export to glTF/GLB or OBJ first. Cached, fixed-size model icons frame the full geometry independent
-of import scale. Hover previews appear after 1.5 seconds.
+including directory imports that contain Blender files. Export to glTF/GLB or OBJ first.
 
 Loader notices are in `data/license/model-loaders/` and provenance is recorded
 in `third_party/model_loaders/UPSTREAM.md`. Model files themselves
@@ -94,20 +93,21 @@ filenames also use those names, replacing reserved filename characters and addin
 ` (2)`, ` (3)`, etc. only to distinguish duplicates. Unnamed clips use `Animation`.
 Existing imported files and saved references are not renamed automatically.
 
-Model icons are 128×128. Hover/detail model images remain 384×288. Completed
-previews of self-contained v2 containers are cached under the project's
-`.cache/thumbnails` directory, validated against the container's timestamp and
-size. Older externally linked models, prefabs and terrain are not persistently
-cached because their external dependencies may change independently. Texture
-thumbnails already use a project-local 128×128 cache; decoding and cache reads now
-run lazily on the shared CPU worker pool, with one pending texture/material job per
-cache. Material sphere icons also persist, tracking their albedo dependency.
-GPU uploads remain on the main thread. Clearing `.cache/thumbnails` is safe and
-forces regeneration (also useful after changing built-in preview lighting/shaders).
+The asset browser and reference pickers use type badges, not generated thumbnails.
+Importing, browsing, hovering and selecting assets do not render preview scenes.
+There is no editor thumbnail inventory scan, warmup queue, image readback, or disk
+thumbnail generation. Prefabs likewise have no generated thumbnail or hover preview.
+Old `.cache/thumbnails` files are unused by the editor and may be deleted manually.
 
-Model icon creation is limited to one new entry every 50 ms and one icon render
-per frame. Mesh decoding for preview bounds uses the existing background loading
-path, rather than synchronously creating the entire GPU mesh during selection.
+Double-click a texture, material, model/mesh or skybox, or choose **Open viewer**
+from its context menu, to inspect it explicitly. Models open an orbitable 3D
+viewer with **Model settings** and a bottom animation player when clips exist
+(clip selection, play/pause/stop, time scrubbing, loop and cross-fade controls).
+Materials use a lit sphere; skyboxes and HDR panoramas use an orbitable 3D view;
+ordinary textures display at their original aspect ratio. Closing a viewer releases
+its temporary scene and render target on the next frame. Shared renderer caches
+and assets owned by the level or Undo history have independent lifetimes.
+
 The MeshRenderer material Inspector caches material properties rather than
 re-reading the packed model each frame. Embedded member reads share one bounded
 immutable container snapshot across threads; disk metadata and engine writes
@@ -342,9 +342,9 @@ Asset revision changes (including Trash/delete, import, undo and redo) now detac
 renderer cache owners at the start of an active GL frame, even if Scene/Game
 views are not drawn. Pending upload destinations, model/skin records, materials,
 textures, skyboxes and the optional retained model-container DOM are invalidated.
-Preview servicing releases preview Worlds, cached images, framebuffer color/depth
-attachments, abandoned audio results and queued readback/write owners instead of
-merely clearing cache keys. Inventory changes also clear unused preview owners.
+Explicit asset viewers release their temporary Worlds, texture-cache owners and
+framebuffer attachments when closed or when the project changes. No background
+thumbnail scenes, readback buffers or thumbnail-write queues are created.
 
 Prepared meshes use generation-checked reusable mesh slots, just like cloned
 meshes, avoiding append-only slot growth across repeated load/delete cycles.

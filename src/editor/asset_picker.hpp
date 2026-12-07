@@ -209,25 +209,12 @@ inline bool assetPicker(const char* label,
                                     inspected = path;
                                 }
                                 if (visible) {
-                                    AssetPreviewData image;
-                                    if (assets && assetThumbnail) {
-                                        image = assetThumbnail(*assets, path);
-                                    }
                                     const float size = grid ? iconSize : rowHeight - 8;
                                     const ImVec2 origin(
                                         grid ? pos.x + std::max(0.f, (end.x - pos.x - size) * .5f)
                                              : pos.x + 4,
                                         pos.y + 3);
-                                    if (image.texture) {
-                                        ImGui::GetWindowDrawList()->AddImage(
-                                            static_cast<ImTextureID>(image.texture),
-                                            origin,
-                                            {origin.x + size, origin.y + size},
-                                            image.flip ? ImVec2(0, 1) : ImVec2(0, 0),
-                                            image.flip ? ImVec2(1, 0) : ImVec2(1, 1));
-                                    } else {
-                                        fileBadge(path, origin, false, 0, size);
-                                    }
+                                    fileBadge(path, origin, false, 0, size);
                                     auto name = std::filesystem::path(path).filename().string();
                                     // Ellipsize on UTF-8 codepoint boundaries; full relative path
                                     // is in the tooltip.
@@ -262,9 +249,6 @@ inline bool assetPicker(const char* label,
                                 }
                                 if (hovered && ImGui::BeginTooltip()) {
                                     ImGui::TextUnformatted(path.c_str());
-                                    if (!side && assets) {
-                                        drawAssetPreview(*assets, path, 230, 3);
-                                    }
                                     ImGui::EndTooltip();
                                 }
                                 if (clicked) {
@@ -286,16 +270,12 @@ inline bool assetPicker(const char* label,
                     if (assets && !inspected.empty() && supported(inspected)) {
                         ImGui::TextWrapped("%s", inspected.c_str());
                         ImGui::Separator();
-                        drawAssetPreview(*assets,
-                                         inspected,
-                                         std::max(40.f, ImGui::GetContentRegionAvail().x),
-                                         3);
-                        if (!assetPreview) {
-                            ImGui::TextDisabled("Preview renderer unavailable");
+                        if (ImGui::Button("Open viewer")) {
+                            assetViewerRequest = inspected;
                         }
                     } else {
                         ImGui::TextWrapped(
-                            "Hover or focus an asset to preview it. Click to assign.");
+                            "Click to assign. Open the viewer explicitly to inspect an asset.");
                     }
                 }
                 ImGui::EndChild();

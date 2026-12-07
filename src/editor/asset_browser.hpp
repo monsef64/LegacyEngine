@@ -49,7 +49,6 @@ class AssetBrowser {
 
     std::string transientError_;
     double errorUntil_ = 0;
-    unsigned thumbnailRevision_ = ~0u;
     std::string hoveredPreviewKey_;
     double hoveredPreviewSince_ = 0;
     int hoveredPreviewFrame_ = -2;
@@ -67,7 +66,7 @@ class AssetBrowser {
     AssetManager assets;
     Entity prefabCreation;
     std::string editPrefabRequest, spawnPrefabRequest, editCubemapRequest, spawnModelRequest,
-        editAnimationRequest, editAnimatorRequest, previewModelRequest;
+        editAnimationRequest, editAnimatorRequest;
     std::string editScriptRequest;
     std::string selected, currentFolder;
     std::pair<std::string, std::string> movedAsset;
@@ -76,7 +75,6 @@ class AssetBrowser {
     ProjectDialog dialog;
     ImGuiTextFilter search;
     AudioPreview preview;
-    TexturePreviewCache thumbnails;
     struct ImportResult {
         std::filesystem::path root;
         std::string selected, error;
@@ -125,11 +123,6 @@ class AssetBrowser {
                             result.error + "\n";
                     }
                     assets.error = importErrors_;
-                    if (assetPreviewImported) {
-                        assetPreviewImported(assets);
-                    }
-                    // GPU thumbnail invalidation is deferred to draw() via modelAssetRevision.
-                    // Import servicing must also work while rendering is suspended.
                 }
             } catch (const std::exception& e) {
                 SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
@@ -433,7 +426,6 @@ class AssetBrowser {
         });
         remap(currentFolder);
         preview.stop();
-        thumbnails.clear();
         movedAsset = {selected, relative};
         selected = relative;
         ++modelAssetRevision;
@@ -549,7 +541,6 @@ class AssetBrowser {
             selected = copied;
             ++modelAssetRevision;
         }
-        thumbnails.clear();
         assets.error.clear();
     }
     void setRoot(const std::filesystem::path& root) {
@@ -558,7 +549,6 @@ class AssetBrowser {
         importQueue_.clear();
         importErrors_.clear();
         preview.stop();
-        thumbnails.clear();
         clipboardPath_.clear();
         modelGroups_.clear();
         expandedModels_.clear();
@@ -625,9 +615,6 @@ class AssetBrowser {
                         target.lexically_relative(std::filesystem::weakly_canonical(assets.root))
                             .generic_string();
                     listingUntil_ = 0;
-                    if (assetPreviewImported) {
-                        assetPreviewImported(assets);
-                    }
                 }
             } catch (const std::exception& e) {
                 assets.error = e.what();
@@ -637,10 +624,6 @@ class AssetBrowser {
 
         pollImports();
         preview.update();
-        if (thumbnailRevision_ != modelAssetRevision) {
-            thumbnails.clear();
-            thumbnailRevision_ = modelAssetRevision;
-        }
         if (ImGui::GetTime() >= selectionCheckAt_) {
             selectionCheckAt_ = ImGui::GetTime() + 1.0;
             if (!selected.empty() &&
@@ -648,7 +631,6 @@ class AssetBrowser {
                 selected.clear();
             }
         }
-        thumbnails.beginFrame(assets);
         if (dockedEditor && !panelOpen[5]) {
             return;
         }
@@ -911,17 +893,8 @@ class AssetBrowser {
                                          : iconSize_ + 4));
                         const auto itemMin = ImGui::GetItemRectMin(),
                                    itemMax = ImGui::GetItemRectMax();
-                        unsigned thumbnail = folderItem || !ImGui::IsItemVisible()
-                                                 ? 0
-                                                 : thumbnails.texture(assets, file);
-                        bool thumbnailFlip = modelAsset(file);
-                        if (!folderItem && ImGui::IsItemVisible() && assetPreview &&
-                            (modelAsset(file) || materialAsset(file) || Prefabs::asset(file) ||
-                             cubemapAsset(file) || Terrains::asset(file))) {
-                            const auto& image = assetPreview(assets, file, 2);
-                            thumbnail = image.texture;
-                            thumbnailFlip = image.flip;
-                        }
+                        constexpr unsigned thumbnail = 0;
+                        constexpr bool thumbnailFlip = false;
                         if (!grid_) {
                             fileBadge(file,
                                       iconPosition,
@@ -961,13 +934,6 @@ class AssetBrowser {
                                                          ? "Prefab"
                                                          : AssetManager::extension(file);
                             ImGui::Text("Type: %s", type.c_str());
-                            if (!folderItem) {
-                                drawAssetPreview(
-                                    assets,
-                                    file,
-                                    std::min(384.f, ImGui::GetMainViewport()->WorkSize.x * .65f),
-                                    0);
-                            }
                             ImGui::EndTooltip();
                         }
                         {
@@ -1035,12 +1001,10 @@ class AssetBrowser {
                                 ImGui::IsMouseDoubleClicked(0)) {
                                 editAnimatorRequest = file;
                             }
-                            if (!folderItem && modelAsset(file) && ImGui::IsMouseDoubleClicked(0)) {
-                                previewModelRequest = file;
-                            }
-                            if (!folderItem && cubemapAsset(file) &&
-                                ImGui::IsMouseDoubleClicked(0)) {
-                                editCubemapRequest = file;
+                            if (!folderItem && ImGui::IsMouseDoubleClicked(0) &&
+                                (modelAsset(file) || textureAsset(file) || materialAsset(file) ||
+                                 cubemapAsset(file))) {
+                                assetViewerRequest = file;
                             }
                             if (!folderItem && AssetManager::extension(file) == ".prefab" &&
                                 ImGui::IsMouseDoubleClicked(0)) {
@@ -1053,6 +1017,13 @@ class AssetBrowser {
                         }
                         if (!folderItem && modelAsset(file) &&
                             ImGui::BeginPopupContextItem("Model actions")) {
+                            if (!folderItem &&
+                                (modelAsset(file) || textureAsset(file) || materialAsset(file) ||
+                                 cubemapAsset(file)) &&
+                                ImGui::MenuItem("Open viewer")) {
+                                assetViewerRequest = file;
+                            }
+
                             selected = file;
                             if (ImGui::MenuItem(folderItem ? "Open folder location"
                                                            : "Open asset location")) {
@@ -1094,19 +1065,48 @@ class AssetBrowser {
                             ImGui::TextUnformatted(file.c_str());
                             ImGui::EndDragDropSource();
                         }
-                        if (editable && embeddedAsset(file) && textureAsset(file) &&
+                        if (embeddedAsset(file) && materialAsset(file) &&
+                            ImGui::BeginPopupContextItem("Packed material actions")) {
+                            if (ImGui::MenuItem("Open viewer")) {
+                                assetViewerRequest = file;
+                            }
+                            ImGui::EndPopup();
+                        }
+                        if (embeddedAsset(file) && textureAsset(file) &&
                             ImGui::BeginPopupContextItem("Packed texture actions")) {
+                            if (!folderItem &&
+                                (modelAsset(file) || textureAsset(file) || materialAsset(file) ||
+                                 cubemapAsset(file)) &&
+                                ImGui::MenuItem("Open viewer")) {
+                                assetViewerRequest = file;
+                            }
+
                             if (ImGui::MenuItem("Copy texture to Assets folder...",
                                                 nullptr,
                                                 false,
-                                                !extractPicker_.pending())) {
+                                                editable && !extractPicker_.pending())) {
                                 extractingTexture_ = file;
                                 extractPicker_.chooseExportPath(window, true, nullptr, 0);
                             }
                             ImGui::EndPopup();
                         }
+                        if (!editable && !embeddedAsset(file) && !modelAsset(file) &&
+                            (textureAsset(file) || materialAsset(file) || cubemapAsset(file)) &&
+                            ImGui::BeginPopupContextItem("View asset")) {
+                            if (ImGui::MenuItem("Open viewer")) {
+                                assetViewerRequest = file;
+                            }
+                            ImGui::EndPopup();
+                        }
                         if (editable && !embeddedAsset(file) &&
                             ImGui::BeginPopupContextItem("Asset actions")) {
+                            if (!folderItem &&
+                                (modelAsset(file) || textureAsset(file) || materialAsset(file) ||
+                                 cubemapAsset(file)) &&
+                                ImGui::MenuItem("Open viewer")) {
+                                assetViewerRequest = file;
+                            }
+
                             selected = file;
                             if (ImGui::MenuItem(folderItem ? "Open folder location"
                                                            : "Open asset location")) {
@@ -1423,7 +1423,6 @@ class AssetBrowser {
 
                             selected.clear();
                             preview.stop();
-                            thumbnails.clear();
                         } else {
                             assets.error = history->error;
                             // A failed Trash move is never silently converted into data loss.
@@ -1471,7 +1470,6 @@ class AssetBrowser {
                                 selected.clear();
                             }
                             preview.stop();
-                            thumbnails.clear();
                             ++modelAssetRevision;
                             assets.error.clear();
                             permanentDelete_.clear();

@@ -715,7 +715,6 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
             error.clear();
         }
         ImGui::TextWrapped("Model import settings: %s", settings.c_str());
-        drawAssetPreview(assets, path, std::min(384.f, ImGui::GetContentRegionAvail().x), 1);
         if (sourceModelAsset(path)) {
             editorHelp(
                 "Scale is saved in a small .import.json sidecar. Original model bytes stay unchanged; no converted mesh is created.");
@@ -765,7 +764,7 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
             ImGui::TextWrapped("%s", warnings.c_str());
         }
         editorHelp(
-            "Skeletal clips can be previewed by clicking the model in Assets. Expand the model in Assets to access its materials and clips.");
+            "Double-click the model in Assets to open its 3D viewer and animation player. Expand the model in Assets to access its materials and clips.");
         if (!error.empty()) {
             ImGui::TextWrapped("%s", error.c_str());
         }
@@ -895,7 +894,10 @@ inline void drawInspector(World& world,
         }
         if (assets && modelAsset(selectedAsset)) {
             ImGui::BeginDisabled(editingGizmo || runtime);
-            drawModelImportInspector(world, *assets, selectedAsset);
+            ImGui::TextWrapped("%s", selectedAsset.c_str());
+            if (ImGui::Button("Open model viewer and settings")) {
+                assetViewerRequest = selectedAsset;
+            }
             ImGui::EndDisabled();
         } else if (assets && materialAsset(selectedAsset)) {
             ImGui::BeginDisabled(editingGizmo || runtime);

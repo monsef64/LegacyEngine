@@ -1039,7 +1039,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
         }
         ImGui::NewFrame();
-        assetPreviews.service(browser.assets, !playMode.active() && !browser.importing());
         ImGuizmo::BeginFrame();
         static bool confirmOpen = false, confirmExit = false;
         static std::string pendingRecent;
@@ -2239,11 +2238,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             modelPreviewWindow.visible = false;
         }
 
-        if (!browser.previewModelRequest.empty()) {
-            modelPreviewWindow.open(
-                browser.assets, std::exchange(browser.previewModelRequest, {}), renderer);
+        if (!assetViewerRequest.empty()) {
+            auto path = std::exchange(assetViewerRequest, {});
+            if (modelAsset(path)) {
+                modelPreviewWindow.open(browser.assets, path, renderer);
+            } else {
+                assetPreviews.open(browser.assets, path);
+            }
         }
-        modelPreviewWindow.draw(browser.assets, renderer, ImGui::GetIO().DeltaTime);
+        assetPreviews.draw(browser.assets);
+        modelPreviewWindow.draw(browser.assets, renderer, world, ImGui::GetIO().DeltaTime);
         navigationWindow.draw(world,
                               browser.assets,
                               projectMeshes,
