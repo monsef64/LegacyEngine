@@ -674,7 +674,7 @@ void build(const Settings& s,
     }
 }
 namespace {
-// A seekable package VFS with a native-file bridge for existing codecs/Assimp.
+// A seekable package VFS with a native-file bridge for existing model/image codecs.
 // No decrypted chunk is retained between requests. Serializing materialization
 // bounds overlapping authentication/decompression even across decode workers.
 class RuntimePackage final : public RuntimeFiles {
@@ -763,7 +763,7 @@ class RuntimePackage final : public RuntimeFiles {
         // before handing off a raw source model. Engine-native models/textures/
         // audio/scripts remain independently demand loaded.
         const auto ext = AssetManager::extension(asset);
-        if (ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".fbx") {
+        if (ext == ".gltf" || ext == ".glb" || ext == ".obj" || ext == ".m3d" || ext == ".vox") {
             const std::string prefix = "Assets/";
             for (auto it = entries.lower_bound(prefix);
                  it != entries.end() && it->first.compare(0, prefix.size(), prefix) == 0;

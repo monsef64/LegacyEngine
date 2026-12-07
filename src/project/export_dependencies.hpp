@@ -263,7 +263,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                 }
                 include(relative.generic_string());
             }
-            continue; // Assimp reads original GLB/FBX/OBJ/glTF; never parse as engine JSON.
+            continue; // Format loaders read original source models; never parse as engine JSON.
         }
         const bool json = ext == ".json" || ext == ".mat" || ext == ".model" || ext == ".mesh" ||
                           ext == ".lemesh" || ext == ".terrain" || ext == ".prefab" ||

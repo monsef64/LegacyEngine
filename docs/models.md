@@ -1,8 +1,8 @@
 # Importing static and animated 3D models
 
-Use **Assets > Import > Files / Models** for **OBJ, GLB, glTF and FBX**.
+Use **Assets > Import > Files / Models** for **OBJ, GLB, glTF, M3D and VOX**.
 Original model files remain in their source formats, byte-for-byte. No `.mesh`,
-`.model`, `.lemesh` or hidden converted cache is generated on disk. Assimp decodes
+`.model`, `.lemesh` or hidden converted cache is generated on disk. Format-specific loaders decode
 geometry, materials, skeletons and supported animation data in memory as needed.
 Existing converted engine model assets remain readable for backward compatibility.
 
@@ -17,8 +17,8 @@ Symbolic links and recursive imports into the source are rejected. Limits are
 new destination. Source files/directories are never modified.
 
 Directory imports copy the tree unchanged and preserve dependency layouts. Single
-model import copies the original plus companions opened by Assimp (OBJ MTL, glTF
-buffers, external textures). Keep dependencies under the source model's directory;
+model import copies the original plus companions discovered by the format loaders (OBJ MTL, glTF
+buffers/images, M3D external textures). Keep dependencies under the source model's directory;
 paths escaping it or colliding with existing destination files are rejected. Use
 **Import Directory** for complete multi-model packs. Existing files are never
 silently overwritten. Source edits can change virtual subasset names/references.
@@ -27,7 +27,7 @@ silently overwritten. Source edits can change virtual subasset names/references.
 
 Expand the original source file in the Asset Browser to inspect virtual mesh,
 material, texture and animation subassets. For example,
-`Models/Character.fbx#Walk.leanim` or `Models/Character.glb#Mesh_0.mesh`.
+`Models/Character.glb#Walk.leanim` or `Models/Character.glb#Mesh_0.mesh`.
 These are in-memory views, not converted files. Virtual `.mesh` names identify
 geometry inside the original source; there is no physical engine mesh file.
 Move/copy/rename the source owner rather than an individual virtual member.
@@ -79,11 +79,12 @@ static triangle-mesh sources. The **Mesh detail** slider (2–15, default 8)
 clusters vertices at lower values; 15 preserves original triangles. Simplification
 can remove small details. Rendered geometry is unchanged.
 
-Blender `.blend` import is disabled in Assimp and rejected by the asset importer,
+Blender `.blend` import is unsupported and rejected by the asset importer,
 including directory imports that contain Blender files. Export to glTF/GLB or OBJ first. Cached, fixed-size model icons frame the full geometry independent
 of import scale. Hover previews appear after 1.5 seconds.
 
-Assimp's bundled notice is in `data/license/assimp.txt`. Model files themselves
+Loader notices are in `data/license/model-loaders/` and provenance is recorded
+in `third_party/model_loaders/UPSTREAM.md`. Model files themselves
 remain subject to their creators' licenses.
 
 ### Animation names, previews and loading
@@ -149,15 +150,15 @@ GPU-driver allocations and scene complexity; no fixed RSS reduction is promised.
 ## Source formats and runtime cost
 
 Original sources and their external companions are packaged unchanged in exports
-(with outer Zstd chunk compression). Export dependency discovery asks Assimp for
-buffer/material/texture files, including binary GLB/FBX inputs; the standalone
+(with outer Zstd chunk compression). Export dependency discovery uses the format loaders for
+buffer/material/texture files, including binary GLB/M3D inputs; the standalone
 player uses the same loader. Update the player template when rebuilding.
 
 Source loading avoids disk conversion, not in-memory decoding. It can take longer
 and use more transient RAM than preconverted assets. Shared decoded containers
 are cached in memory, with source/companion size and timestamp invalidation. Large
 sources still have decoding and geometry limits. Source format support is not a
-promise of all FBX features: source cameras/lights, morph animation and full PBR
+promise of all format features: source cameras/lights, morph animation and full PBR
 remain unsupported. Inspect geometry, materials, skeletons and animation on desktop.
 
 
@@ -165,7 +166,7 @@ remain unsupported. Inspect geometry, materials, skeletons and animation on desk
 
 Select the original model in Assets, change **Import scale**, then click
 **Apply import scale**. This writes only a versioned `LegacyModelImport` JSON
-sidecar, for example `Character.fbx.import.json`, containing `importScale`.
+sidecar, for example `Character.glb.import.json`, containing `importScale`.
 It never writes converted vertices or animation data. Scale applies to decoded
 geometry and animations through the same existing import-scale path; shared model
 instances and fitted Box collider bounds update together. Valid range is
@@ -191,9 +192,67 @@ Animation clips and interrupted crossfades also use typed skeleton/key data rath
 than JSON trees. The profiler reports runtime records, pending skin arrays and
 skin GPU buffers instead of labeling those data as model JSON.
 
-Assimp and the legacy document reader still use transient JSON during loading.
+The neutral import staging layer and legacy document reader still use transient JSON during loading.
 The optional shared container DOM cache is released after runtime staging,
 animation loading and embedded image byte extraction. Editor/import/physics APIs
 can still request documents as needed; this is not a claim that the entire engine
 is JSON-free or that load-time peak memory has been eliminated. Original-format
 files and the scale-only settings sidecar remain unchanged.
+
+
+## Format-specific loaders (Assimp replacement)
+
+| Extension | Decoder | Engine integration |
+| --- | --- | --- |
+| `.obj` / `.mtl` | tinyobj_loader_c | Triangulation, groups/materials, normals/UVs and diffuse/bump maps; missing normals generated |
+| `.gltf` / `.glb` | cgltf | Scene transforms, triangle lists/strips/fans, skins/inverse bind matrices, skeletal/TRS animations, external/data-URI/GLB buffers and images |
+| `.m3d` | m3d.h | Binary/ASCII Model3D, triangle materials/textures, skinning and action keyframes |
+| `.vox` | vox_loader | One MagicaVoxel volume, visible surface mesh, palette colors/alpha converted into material groups |
+
+Assimp is no longer fetched or linked. zlib remains a standalone dependency for
+engine documents, not a model importer. FBX and IQM are not supported by this
+checkout. Existing FBX-backed projects must export their source to GLB/glTF or OBJ
+and reassign references; changing a filename extension is not conversion. Previously
+cooked engine-native model containers remain readable.
+
+### Boundaries and material conversion
+
+- OBJ texture paths resolve relative to the source model directory. Keep companions
+  below that directory; filesystem links, absolute paths, network URIs and escapes
+  outside it are rejected. Reading OBJ/MTL does not change the process directory.
+  Tinyobj's triangulator is not a general-purpose robust tessellator for arbitrary
+  self-intersecting/nonplanar polygons; export triangulated meshes for predictable results.
+- glTF material conversion uses base color/alpha, base-color texture and normal
+  map. Full metallic/roughness PBR, sampler modes, double-sided rendering and
+  source lights/cameras are not reproduced by the engine's existing shaders.
+  Alpha MASK is approximated by the transparent shader and reports a warning.
+  Textures require TEXCOORD_0 without texture transforms. Required unsupported
+  extensions, Draco/meshopt-compressed geometry, morph targets and GPU-instancing
+  extensions are rejected rather than decoded as incorrect geometry. Sparse
+  accessors use cgltf's accessor readers. Only the selected/default scene's mesh
+  instances are imported; skeleton/animation node references retain their identity.
+- glTF LINEAR keys use the engine's existing linear/vector and normalized quaternion
+  interpolation. STEP segments are represented by held keys up to the preceding
+  floating-point instant. CUBICSPLINE is baked at 60 Hz plus original key times,
+  reports a warning, and is an approximation between baked samples. The combined
+  animation-key count limit still applies.
+- M3D uses its declared metre scale for positions/bone translations, material
+  colors, embedded PNG or external textures (packed as TGA), and authored action
+  timestamps. Procedural shapes and per-vertex color gradients are not reproduced
+  by the triangle/material bridge. Decoder warnings/errors reject incomplete models.
+- VOX supports one SIZE/XYZI model, versions 150/200, dimensions up to 256 per axis,
+  and custom/default palettes. Multi-volume PACK files are rejected. A single
+  model in a file with nTRN/nGRP/nSHP chunks imports in local space with a warning:
+  graph transforms, instances, animation and advanced voxel materials are not
+  applied. The loader uses Y-up geometry and its 0.25-metre voxel scale; engine
+  Import scale remains available. Generated indices are widened to 32 bits to avoid
+  wrapping at 65,535 vertices; existing generated geometry/part caps still apply.
+
+Sources are preserved byte-for-byte, and the shared compact cooker still supplies
+mesh chunks, LOD generation, mip generation, virtual subassets, reference rebasing
+and exports. Format-specific parsers still allocate staging data; this change is
+not a claim of bounded-memory streaming or measured performance/size savings.
+
+**Verification:** no builds, compilation, tests or runtime checks were performed
+for this loader migration, per instruction. Formatting and static source/diff
+inspection do not establish that every format works end-to-end.

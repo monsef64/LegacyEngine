@@ -1296,7 +1296,7 @@ inline bool missingAsset(const AssetManager& assets, const std::string& path) {
         }
         if (embeddedAsset(path) && !sourceModelAsset(path)) {
             // Baked members are cheap to inspect. Source-model member lookup
-            // requires a full Assimp import and all sidecars; it must not become
+            // requires a full source-model decode and all sidecars; it must not become
             // a prerequisite for opening an editable project.
             const auto container = readModelContainer(assetContainerPath(resolved));
             return !container->contains("embeddedAssets") ||

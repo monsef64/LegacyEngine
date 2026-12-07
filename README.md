@@ -62,7 +62,7 @@ Create and switch project-owned levels through **Project > Levels**.
 Toggle VSync in **Project > Project Settings > Rendering**. Engine GLSL lives in
 `data/shaders/`; keep the packaged `data/` directory beside the executable.
 
-Model source imports support OBJ, GLB, glTF and FBX, including supported skeletal animations. Original model files stay unchanged; Assimp decodes them in memory without generating engine mesh files.
+Model source imports use tinyobj_loader_c (OBJ), cgltf (glTF/GLB), m3d.h (M3D), and vox_loader (MagicaVoxel VOX). Assimp and FBX support are removed. Original files stay unchanged; supported geometry/materials/animations decode in memory. See [model import](docs/models.md) for format limits and migration status.
 See [Jolt migration and manual checks](docs/manual/jolt-and-model-imports.md) for physics details.
 
 ## License

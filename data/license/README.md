@@ -12,7 +12,9 @@ license remains in the repository/package root `LICENSE`.
 | Monocypher | 4.0.2, used under BSD-2-Clause | Monocypher.txt |
 | SDL | release-3.4.20 (CMake default) | SDL3.txt |
 | Jolt Physics | v5.3.0 | Jolt.txt |
-| Assimp | v5.4.3 | assimp.txt |
+| tinyobj_loader_c | pinned upstream; see third_party/model_loaders/UPSTREAM.md | model-loaders/tinyobj_loader_c.h.txt |
+| cgltf / Model3D / vox_loader | pinned raylib headers; see third_party/model_loaders/UPSTREAM.md | model-loaders/*.txt |
+| zlib | v1.3.1 standalone | zlib.txt |
 | meshoptimizer | v0.22 | meshoptimizer.txt |
 | Recast Navigation / Detour | v1.6.0 | RecastNavigation.txt |
 | Dear ImGui | v1.92.5-docking | DearImGui.txt |
@@ -27,18 +29,12 @@ license remains in the repository/package root `LICENSE`.
 | Roboto font | vendored `third_party/roboto` | Roboto.txt |
 | Font Awesome Free | vendored `third_party/fontawesome` | FontAwesome.txt |
 
-`assimp-bundled/` includes notices supplied by Assimp's bundled dependencies,
-including zlib, MiniZip, miniz/zip, pugixml, Open3DGC, stb, poly2tri, Clipper,
-OpenDDLParser, RapidJSON, UTF8-CPP, and optional dependency sources. Some optional
-or test-only sources (for example Draco and GoogleTest) are not enabled in the
-engine build; retaining their upstream notices does not mean they are linked.
-
 `sdl3-bundled/` contains SDL's bundled HIDAPI alternative-license notices and
 yuv2rgb license. HIDAPI offers a choice of licenses; including its GPL alternative
 text does not mean that alternative has been selected for the engine.
 
 The upstream notice texts are preserved. A few source-embedded license comments
-(Khronos, pugixml, MiniZip, miniz, Open3DGC, and Assimp's stb_image) are extracted
+(Khronos and the format-loader headers) are extracted
 without rewriting their terms. Apache-2.0.txt provides the full Apache license text
 also referenced by glad.
 

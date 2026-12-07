@@ -310,3 +310,15 @@ verify their release checksums before installing.
 CI uses pinned FPM 1.16.0 to package the already staged portable directory through
 `tools/package_linux.sh`. Native package versions map SemVer prereleases to
 manager-specific spellings; filenames retain the original release version.
+
+
+## Model loader dependencies
+
+OBJ, glTF/GLB, M3D and MagicaVoxel VOX loaders are vendored headers in
+`third_party/model_loaders`; Assimp is not fetched or linked. Source builds fetch
+standalone zlib 1.3.1 for document compression. Previously published dependency
+SDKs can supply their existing zlib ABI without linking their unused importer
+archive. Reconfigure an old build directory after changing importer dependencies;
+old build outputs/caches are not automatically deleted. FBX is no longer supported.
+See [model formats and boundaries](models.md#format-specific-loaders-assimp-replacement).
+No builds or tests were run for this migration.
