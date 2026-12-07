@@ -12,10 +12,9 @@ inline void drawLowMemoryPanel(const World& world) {
     }
     const auto& budget = LowMemory::coreBudget();
     constexpr double mib = 1024. * 1024.;
-    ImGui::Text("Tracked %.2f MiB; peak %.2f; budget %.2f",
+    ImGui::Text("Tracked %.2f MiB; peak %.2f; no engine memory ceiling",
                 budget.current() / mib,
-                budget.peak() / mib,
-                budget.limit() / mib);
+                budget.peak() / mib);
     editorHelp(
         "Not process RSS or GPU memory. ECS pages/metadata, particle storage, mesh metadata and material cache nodes are tracked. Nested strings, most asset maps and driver allocations are not fully tracked.");
     const auto roots = LowMemory::LevelRoot::totals();
@@ -24,10 +23,9 @@ inline void drawLowMemoryPanel(const World& world) {
                 roots.reserved / mib,
                 roots.peakReserved / mib);
     const auto& root = world.levelMemory();
-    ImGui::Text("World level root: %.2f MiB used / %.2f reserved; cap %.2f",
+    ImGui::Text("World level root: %.2f MiB used / %.2f reserved; uncapped",
                 root.used() / mib,
-                root.reserved() / mib,
-                root.limit() / mib);
+                root.reserved() / mib);
     ImGui::Text("Loaded sample: %.2f MiB used; load reservation peak %.2f MiB",
                 root.steady() / mib,
                 root.loadPeak() / mib);
@@ -38,7 +36,7 @@ inline void drawLowMemoryPanel(const World& world) {
                 reclaim.usedReclaims(),
                 reclaim.remainingReclaims());
     editorHelp(
-        "Reclaim callback count is bounded, not its byte/time cost. Legacy resident-cache limits are separate from tracked CPU and process RAM.");
+        "Reclaim callback count is bounded, not its byte/time cost. CPU/GPU residency is accounting-only; actual allocation failures can still occur.");
     const auto& streaming = Streaming::shared();
     const auto& work = streaming.stats();
     ImGui::Text("Streaming: %u ops; %.2f MiB; %.3f ms; %u deferred",
@@ -56,10 +54,9 @@ inline void drawLowMemoryPanel(const World& world) {
     for (std::size_t i = 0; i < LowMemory::tagCount; ++i) {
         auto t = static_cast<LowMemory::Tag>(i);
         const auto r = budget.usage(t);
-        ImGui::Text("%s: %.3f / %.1f MiB; peak %.3f; %u blocks",
+        ImGui::Text("%s: %.3f MiB (uncapped); peak %.3f; %u blocks",
                     LowMemory::Budget::name(t),
                     r.current / mib,
-                    r.limit / mib,
                     r.peak / mib,
                     r.blocks);
     }

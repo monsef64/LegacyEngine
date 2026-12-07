@@ -18,7 +18,7 @@ void* LuauVM::allocate(void* user, void* pointer, std::size_t oldSize, std::size
         self.allocated_ -= oldSize;
         return nullptr;
     }
-    if (newSize > memoryLimit || self.allocated_ - oldSize > memoryLimit - newSize) {
+    if (oldSize > self.allocated_ || newSize > SIZE_MAX - (self.allocated_ - oldSize)) {
         return nullptr;
     }
     void* result = LowMemory::trackedReallocate(LowMemory::Tag::Scripts, pointer, oldSize, newSize);

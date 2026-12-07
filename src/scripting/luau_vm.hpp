@@ -30,7 +30,7 @@ class LuauVM {
     static constexpr std::size_t maxSourceBytes = 64 * 1024;
     static constexpr std::size_t maxLines = 1000;
     static constexpr std::size_t maxLineBytes = 8192;
-    static constexpr std::size_t memoryLimit = 32 * 1024 * 1024;
+    static constexpr std::size_t memoryLimit = SIZE_MAX; // accounting/representation only
 
     LuauVM();
     ~LuauVM();

@@ -28,12 +28,15 @@ std::vector<float> decodeClip(const AssetManager& assets,
             ma_decoder_uninit(decoder);
         }
     } close{&decoder};
-    constexpr std::size_t maxSamples = 128 * 1024 * 1024 / sizeof(float);
+    const auto maxSamples = std::vector<float>{}.max_size();
     ma_uint64 length = 0;
     const bool knownLength =
         ma_decoder_get_length_in_pcm_frames(&decoder, &length) == MA_SUCCESS && length;
     if (knownLength && length > maxSamples / 2) {
-        throw std::runtime_error("Decoded audio exceeds 128 MiB");
+        throw std::runtime_error("Decoded audio size exceeds representable storage");
+    }
+    if (knownLength && length > SIZE_MAX / (2 * sizeof(float))) {
+        throw std::length_error("Decoded audio byte size overflow");
     }
     if (staging) {
         if (!knownLength) {
@@ -53,9 +56,9 @@ std::vector<float> decodeClip(const AssetManager& assets,
             throw std::runtime_error(std::string("Cannot read audio: ") +
                                      ma_result_description(read));
         }
-        if (frames > 4096 || samples.size() + frames * 2 > maxSamples ||
+        if (frames > 4096 || frames * 2 > maxSamples - samples.size() ||
             (staging && samples.size() + frames * 2 > std::size_t(length) * 2)) {
-            throw std::runtime_error("Decoded audio exceeds 128 MiB");
+            throw std::runtime_error("Decoded audio size exceeds representable storage");
         }
         samples.insert(
             samples.end(), block.begin(), block.begin() + static_cast<std::size_t>(frames) * 2);

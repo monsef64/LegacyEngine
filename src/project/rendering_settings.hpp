@@ -21,8 +21,7 @@ struct RenderingSettings {
     }
     void applyBudget() const {
         PoseThrottling::enabled = animationThrottling;
-        ResourceBudget::shared().limit = {std::size_t(cacheCpuMiB) * 1024 * 1024,
-                                          std::size_t(cacheGpuMiB) * 1024 * 1024};
+        ResourceBudget::shared().limit = {SIZE_MAX, SIZE_MAX};
     }
     void apply(bool gameplay = false) {
         if (!SDL_GL_SetSwapInterval(gameplay && vsync ? 1 : 0)) {
@@ -77,18 +76,8 @@ struct RenderingSettings {
                     }
                     animationThrottling = json.at("animationThrottling").get<bool>();
                 }
-                if (json.at("version") >= 10) {
-                    if (!json.at("cacheCpuMiB").is_number_integer() ||
-                        !json.at("cacheGpuMiB").is_number_integer()) {
-                        throw std::runtime_error("Invalid resource budgets");
-                    }
-                    cacheCpuMiB = json.at("cacheCpuMiB").get<int>();
-                    cacheGpuMiB = json.at("cacheGpuMiB").get<int>();
-                    if (cacheCpuMiB < 64 || cacheCpuMiB > 8192 || cacheGpuMiB < 64 ||
-                        cacheGpuMiB > 8192) {
-                        throw std::runtime_error("Cache budgets must be 64–8192 MiB");
-                    }
-                }
+                // Legacy cacheCpuMiB/cacheGpuMiB values are ignored. They must
+                // not reintroduce residency limits in old projects.
                 if (json.at("version") >= 9) {
                     if (!json.at("textureCompression").is_boolean()) {
                         throw std::runtime_error("Invalid texture compression setting");

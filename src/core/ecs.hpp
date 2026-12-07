@@ -85,7 +85,7 @@ class World {
         }
         return bytes;
     }
-    explicit World(std::size_t rootLimit = 24 * 1024 * 1024)
+    explicit World(std::size_t rootLimit = SIZE_MAX)
         : levelRoot_(LowMemory::makeLevelRoot(rootLimit)),
           occupied_(LowMemory::RootAllocator<bool>(levelRoot_)),
           generations_(LowMemory::RootAllocator<std::uint16_t>(levelRoot_)),

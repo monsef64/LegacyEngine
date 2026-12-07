@@ -59,9 +59,7 @@ class Budget {
             return {};
         }
         auto result = rows_[i];
-        if (tag == Tag::Meshes) {
-            result.limit = SIZE_MAX; // accounting-only domain
-        }
+        result.limit = SIZE_MAX; // every domain is accounting-only
         return result;
     }
     std::size_t current() const noexcept {
@@ -76,7 +74,7 @@ class Budget {
         std::lock_guard<std::mutex> lock(mutex_);
         return totalLimit_;
     }
-    // Startup only. Strict key=MiB configuration, atomic update on success.
+    // Startup only. Validate legacy key=MiB configuration; ceilings are ignored.
     bool configure(const std::filesystem::path&, std::string& error);
     bool clean() const noexcept {
         return current() == 0;

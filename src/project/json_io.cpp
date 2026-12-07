@@ -98,10 +98,8 @@ Json readJsonText(std::istream& stream, std::size_t limit) {
         throw std::length_error("JSON parser workspace size overflow");
     }
     const auto workspace = capacity * 16 + 64 * 1024;
-    auto& budget = LowMemory::coreBudget();
-    const auto ceiling = std::min(budget.usage(LowMemory::Tag::Staging).limit, budget.limit());
-    if (workspace > ceiling || size > ceiling - workspace) {
-        throw std::length_error("JSON input/parser working set exceeds staging limit");
+    if (size > SIZE_MAX - workspace) {
+        throw std::length_error("JSON input/parser working set size overflow");
     }
     std::vector<char, LowMemory::StagingAllocator<char>> text(size);
     if (size) {
@@ -451,10 +449,8 @@ Json readCompressedMesh(std::istream& stream, std::size_t limit, bool zstandard)
         std::istream decoded(&buffer);
         return Json::from_cbor(decoded, true, true);
     }
-    const auto stagingLimit = std::min(LowMemory::coreBudget().usage(LowMemory::Tag::Staging).limit,
-                                       LowMemory::coreBudget().limit());
-    if (count > stagingLimit || stored > stagingLimit - std::size_t(count)) {
-        throw std::length_error("Compressed asset input/output exceeds staging limit");
+    if (count > SIZE_MAX || stored > SIZE_MAX - std::size_t(count)) {
+        throw std::length_error("Compressed asset input/output size overflow");
     }
     using Bytes = std::vector<unsigned char, LowMemory::StagingAllocator<unsigned char>>;
     Bytes packed(stored);

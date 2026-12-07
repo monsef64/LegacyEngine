@@ -110,13 +110,6 @@ class AudioSystem {
             auto& samples = pending->second.get().samples;
             const auto bytes = samples.size() * sizeof(float);
             Streaming::Work streamWork(bytes);
-            while (cachedBytes + bytes > 256 * 1024 * 1024) {
-                const auto before = cachedBytes;
-                budget_.reclaim();
-                if (cachedBytes >= before) {
-                    throw std::runtime_error("Audio cache active set exceeds 256 MiB budget");
-                }
-            }
             for (;;) {
                 const auto before = memoryBytes();
                 budget_.report({before, 0});
