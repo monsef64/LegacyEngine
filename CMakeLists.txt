@@ -287,7 +287,8 @@ target_link_libraries(legacy_json PUBLIC legacy_low_memory PRIVATE legacy_simdjs
 # Level storage/transitions have no dependency on Lua or the editor.
 add_library(legacy_levels STATIC src/levels/level_system.cpp)
 target_include_directories(legacy_levels PUBLIC src)
-target_link_libraries(legacy_levels PUBLIC legacy_json legacy_audio legacy_low_memory Threads::Threads)
+target_link_libraries(legacy_levels PUBLIC legacy_json legacy_audio legacy_low_memory Threads::Threads
+                                    PRIVATE SDL3::SDL3)
 target_link_libraries(legacy_imgui PUBLIC legacy_json)
 
 add_library(legacy_material_textures STATIC src/rendering/material_textures.cpp src/rendering/skybox_renderer.cpp)
