@@ -1,4 +1,5 @@
 #pragma once
+#include "editor/inspector.hpp"
 #include "models/model_asset.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/scene_surface.hpp"
@@ -35,6 +36,8 @@ class ModelPreviewWindow {
             return;
         }
         error_.clear();
+        root_ = assets.root;
+        path_ = path;
         try {
             const auto docOwner = modelMetadata(assets, path);
             const auto& doc = *docOwner;
@@ -110,14 +113,22 @@ class ModelPreviewWindow {
         } catch (const std::exception& e) {
             error_ = e.what();
             world_.reset();
+            document_ = {};
+            surface_.clear();
         }
     }
-    void draw(const AssetManager& assets, Renderer& renderer, float dt) {
+    void draw(const AssetManager& assets, Renderer& renderer, World& level, float dt) {
         if (!visible) {
+            world_.reset();
+            document_ = {};
+            surface_.clear();
+            playing_ = false;
             return;
         }
         if (root_ != assets.root) {
             world_.reset();
+            document_ = {};
+            surface_.clear();
             visible = false;
             return;
         }
@@ -125,7 +136,7 @@ class ModelPreviewWindow {
             open(assets, path_, renderer);
         }
         ImGui::SetNextWindowSize(ImVec2(760, 600), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Model Preview", &visible)) {
+        if (ImGui::Begin("Model Viewer", &visible)) {
             ImGui::TextWrapped("%s", path_.c_str());
             if (world_) {
                 static const Json emptyClips = Json::array();
@@ -202,7 +213,16 @@ class ModelPreviewWindow {
                     streaming_ = renderer.streaming();
                     lastView_ = view;
                 }
-                float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+                ImGui::BeginChild(
+                    "Model view and settings",
+                    ImVec2(0,
+                           hasClips ? std::max(1.f, ImGui::GetContentRegionAvail().y - 230.f) : 0),
+                    false);
+                const float availableWidth = std::max(1.f, ImGui::GetContentRegionAvail().x);
+                const float reserved = 50.f;
+                float width = std::min(availableWidth,
+                                       std::max(1.f, ImGui::GetContentRegionAvail().y - reserved) *
+                                           720 / 405);
                 ImGui::Image(static_cast<ImTextureID>(surface_.texture),
                              ImVec2(width, width * 405 / 720),
                              ImVec2(0, 1),
@@ -216,97 +236,103 @@ class ModelPreviewWindow {
                     }
                     camera_.zoom(ImGui::GetIO().MouseWheel);
                 }
-                ImGui::BeginDisabled(!hasClips);
-                const auto label =
-                    hasClips ? clips[clip_].at("name").get<std::string>() : "No animations";
-                if (ImGui::BeginCombo("Animation", label.c_str())) {
-                    for (int i = 0; i < int(clips.size()); ++i) {
-                        ImGui::PushID(i);
-                        if (ImGui::Selectable(clips[i].at("name").get<std::string>().c_str(),
-                                              clip_ == i)) {
-                            if (i != clip_ && blendClips_ && playing_ && fadeSeconds_ > 0) {
-                                if (a.blendWeight < 1) {
-                                    auto source = a.blendFrozenPose.empty()
-                                                      ? modelLocalTRS(document_,
-                                                                      a.blendSourceAnimation,
-                                                                      a.blendSourceTime)
-                                                      : a.blendFrozenPose;
-                                    auto target = modelLocalTRS(document_, clip_, time_);
-                                    for (std::size_t n = 0; n < target.size(); ++n) {
-                                        float w = a.blendWeight;
-                                        target[n] = {
-                                            source[n].position +
-                                                (target[n].position - source[n].position) * w,
-                                            source[n].scale +
-                                                (target[n].scale - source[n].scale) * w,
-                                            nlerp(source[n].rotation, target[n].rotation, w)};
+                if (ImGui::CollapsingHeader("Model settings")) {
+                    drawModelImportInspector(level, assets, path_);
+                }
+                ImGui::EndChild();
+                if (hasClips) {
+                    ImGui::SeparatorText("Animation player");
+                    const auto label =
+                        hasClips ? clips[clip_].at("name").get<std::string>() : "No animations";
+                    if (ImGui::BeginCombo("Animation", label.c_str())) {
+                        for (int i = 0; i < int(clips.size()); ++i) {
+                            ImGui::PushID(i);
+                            if (ImGui::Selectable(clips[i].at("name").get<std::string>().c_str(),
+                                                  clip_ == i)) {
+                                if (i != clip_ && blendClips_ && playing_ && fadeSeconds_ > 0) {
+                                    if (a.blendWeight < 1) {
+                                        auto source = a.blendFrozenPose.empty()
+                                                          ? modelLocalTRS(document_,
+                                                                          a.blendSourceAnimation,
+                                                                          a.blendSourceTime)
+                                                          : a.blendFrozenPose;
+                                        auto target = modelLocalTRS(document_, clip_, time_);
+                                        for (std::size_t n = 0; n < target.size(); ++n) {
+                                            float w = a.blendWeight;
+                                            target[n] = {
+                                                source[n].position +
+                                                    (target[n].position - source[n].position) * w,
+                                                source[n].scale +
+                                                    (target[n].scale - source[n].scale) * w,
+                                                nlerp(source[n].rotation, target[n].rotation, w)};
+                                        }
+                                        a.blendFrozenPose = std::move(target);
+                                    } else {
+                                        a.blendFrozenPose.clear();
                                     }
-                                    a.blendFrozenPose = std::move(target);
+                                    a.blendSourceAnimation = bind_ ? -1 : clip_;
+                                    a.blendSourceTime = time_;
+                                    sourceDuration_ = duration;
+                                    fadeElapsed_ = 0;
+                                    fadeDuration_ = std::min(fadeSeconds_,
+                                                             clips[i].at("duration").get<float>());
+                                    a.blendWeight = 0;
                                 } else {
+                                    a.blendWeight = 1;
                                     a.blendFrozenPose.clear();
+                                    fadeDuration_ = 0;
                                 }
-                                a.blendSourceAnimation = bind_ ? -1 : clip_;
-                                a.blendSourceTime = time_;
-                                sourceDuration_ = duration;
-                                fadeElapsed_ = 0;
-                                fadeDuration_ =
-                                    std::min(fadeSeconds_, clips[i].at("duration").get<float>());
-                                a.blendWeight = 0;
-                            } else {
-                                a.blendWeight = 1;
-                                a.blendFrozenPose.clear();
-                                fadeDuration_ = 0;
+                                clip_ = i;
+                                time_ = 0;
+                                bind_ = false;
                             }
-                            clip_ = i;
-                            time_ = 0;
-                            bind_ = false;
+                            ImGui::PopID();
                         }
-                        ImGui::PopID();
+                        ImGui::EndCombo();
                     }
-                    ImGui::EndCombo();
-                }
-                ImGui::Checkbox("Blend clip changes", &blendClips_);
-                ImGui::SliderFloat("Cross-fade seconds", &fadeSeconds_, 0, 5, "%.2f s");
-                if (ImGui::SliderFloat("Time", &time_, 0, std::max(duration, .001f), "%.3f s")) {
-                    bind_ = false;
-                    playing_ = false;
-                    fadeDuration_ = 0;
-                    a.blendWeight = 1;
-                    a.blendFrozenPose.clear();
-                }
-                ImGui::Text("Duration: %.3f seconds", duration);
-                if (ImGui::Button("Play")) {
-                    if (time_ >= duration) {
+                    ImGui::Checkbox("Blend clip changes", &blendClips_);
+                    ImGui::SliderFloat("Cross-fade seconds", &fadeSeconds_, 0, 5, "%.2f s");
+                    if (ImGui::SliderFloat(
+                            "Time", &time_, 0, std::max(duration, .001f), "%.3f s")) {
+                        bind_ = false;
+                        playing_ = false;
+                        fadeDuration_ = 0;
+                        a.blendWeight = 1;
+                        a.blendFrozenPose.clear();
+                    }
+                    ImGui::Text("Duration: %.3f seconds", duration);
+                    if (ImGui::Button("Play")) {
+                        if (time_ >= duration) {
+                            time_ = 0;
+                        }
+                        playing_ = true;
+                        bind_ = false;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Pause")) {
+                        playing_ = false;
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Stop")) {
+                        fadeDuration_ = 0;
+                        a.blendWeight = 1;
+                        a.blendFrozenPose.clear();
+                        playing_ = false;
                         time_ = 0;
+                        bind_ = false;
                     }
-                    playing_ = true;
-                    bind_ = false;
+                    ImGui::SameLine();
+                    if (ImGui::Button("Reset")) {
+                        fadeDuration_ = 0;
+                        a.blendWeight = 1;
+                        a.blendFrozenPose.clear();
+                        playing_ = false;
+                        time_ = 0;
+                        bind_ = true;
+                    }
+                    ImGui::SameLine();
+                    ImGui::Checkbox("Loop", &loop_);
                 }
-                ImGui::SameLine();
-                if (ImGui::Button("Pause")) {
-                    playing_ = false;
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Stop")) {
-                    fadeDuration_ = 0;
-                    a.blendWeight = 1;
-                    a.blendFrozenPose.clear();
-                    playing_ = false;
-                    time_ = 0;
-                    bind_ = false;
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Reset")) {
-                    fadeDuration_ = 0;
-                    a.blendWeight = 1;
-                    a.blendFrozenPose.clear();
-                    playing_ = false;
-                    time_ = 0;
-                    bind_ = true;
-                }
-                ImGui::SameLine();
-                ImGui::Checkbox("Loop", &loop_);
-                ImGui::EndDisabled();
                 ImGui::TextDisabled(
                     "Left/right-drag to orbit; scroll to zoom. Reset restores bind pose.");
             }
