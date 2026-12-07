@@ -3,6 +3,7 @@
 #include "core/worker_pool.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/export_dependencies.hpp"
+#include <SDL3/SDL.h>
 
 std::string LevelSystem::read(const std::filesystem::path& file) {
     if (std::filesystem::file_size(file) > ProjectIO::maxBytes) {
@@ -336,7 +337,18 @@ LevelSystem::Transition LevelSystem::prepare(AssetManager assets,
         ProjectIO::encode(result.level->world, result.level->source, result.level->camera, meshes);
     std::set<std::string> members;
     result.assets = GameExport::exportDependencies(assets, scene, "", false, &members);
-    result.assets.insert(members.begin(), members.end());
+    for (const auto& member : members) {
+        // A container/member may have disappeared after the scene was pruned.
+        // The missing-only probe preserves corruption, permissions and unsafe
+        // path failures rather than treating every decoder error as absence.
+        if (ProjectIO::missingAsset(assets, member)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "Play preload: skipping missing model member '%s'",
+                        member.c_str());
+            continue;
+        }
+        result.assets.insert(member);
+    }
     std::size_t audioBytes = 0;
     for (const auto& path : result.assets) {
         if (Animators::controllerAsset(path)) {

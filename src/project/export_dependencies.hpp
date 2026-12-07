@@ -57,7 +57,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
     }
     std::set<std::string> used;
     std::deque<std::string> pending;
-    auto include = [&](const std::string& key) {
+    auto include = [&](const std::string& key) -> bool {
         for (const auto& prefix : linkedDirectories) {
             if (key.rfind(prefix, 0) == 0) {
                 throw std::runtime_error(
@@ -66,14 +66,25 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
         }
         auto found = inventory.find(key);
         if (found == inventory.end()) {
-            return;
+            return false;
         }
         // resolve checks the canonical destination, including symbolic-link escapes.
         auto checked = assets.resolve(key);
         if (std::filesystem::is_symlink(found->second)) {
             throw std::runtime_error("Referenced export asset is a symbolic link: " + key);
         }
-        if (!std::filesystem::is_regular_file(checked)) {
+        std::error_code statusError;
+        const auto status = std::filesystem::status(checked, statusError);
+        if (statusError == std::errc::no_such_file_or_directory ||
+            statusError == std::errc::not_a_directory ||
+            (!statusError && !std::filesystem::exists(status))) {
+            return false;
+        }
+        if (statusError) {
+            throw std::filesystem::filesystem_error(
+                "Referenced export asset", checked, statusError);
+        }
+        if (!std::filesystem::is_regular_file(status)) {
             throw std::runtime_error("Referenced export asset is not a file: " + key);
         }
         if (used.insert(key).second) {
@@ -82,17 +93,21 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
             }
             pending.push_back(key);
         }
+        return true;
     };
     auto reference = [&](std::string value, const std::string& owner) {
         if (value.empty() || value.size() > 4096 || value.find('\0') != value.npos ||
             value.find("://") != value.npos) {
             return;
         }
-        // Packed members travel with their indivisible model container.
+        // Only publish packed members after their container was resolved.
+        // A model in Models/foo.lemesh may contain local foo.lemesh#... strings;
+        // adding that unresolved alias to packedMembers makes preload stat a
+        // nonexistent Assets/foo.lemesh even though Models/foo.lemesh exists.
         const auto hash = value.find('#');
-        if (hash != value.npos && packedMembers && materialPathValid(value)) {
-            packedMembers->insert(value);
-        }
+        const bool packed =
+            hash != value.npos && packedMembers && materialPathValid(value) && embeddedAsset(value);
+        const auto suffix = hash == value.npos ? std::string{} : value.substr(hash);
         if (hash != value.npos) {
             value.resize(hash);
         }
@@ -103,14 +118,18 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
         if (path.is_absolute() || value.find(':') != value.npos) {
             return;
         }
-        include(path.lexically_normal().generic_string());
+        auto candidate = [&](const std::filesystem::path& file) {
+            const auto key = file.lexically_normal().generic_string();
+            if (include(key) && packed) {
+                packedMembers->insert(key + suffix);
+            }
+        };
+        candidate(path);
         if (value.rfind("Assets/", 0) == 0) {
-            include(std::filesystem::path(value.substr(7)).lexically_normal().generic_string());
+            candidate(std::filesystem::path(value.substr(7)));
         }
         if (!owner.empty()) {
-            include((std::filesystem::path(owner).parent_path() / path)
-                        .lexically_normal()
-                        .generic_string());
+            candidate(std::filesystem::path(owner).parent_path() / path);
         }
     };
     auto textReferences = [&](const std::string& text, const std::string& owner) {
