@@ -7,6 +7,68 @@
 #include <memory>
 namespace SourceModels {
 namespace {
+const char* resultName(cgltf_result result) {
+    switch (result) {
+    case cgltf_result_success:
+        return "success";
+    case cgltf_result_data_too_short:
+        return "truncated glTF/GLB data";
+    case cgltf_result_unknown_format:
+        return "unrecognized file format";
+    case cgltf_result_invalid_json:
+        return "invalid glTF JSON chunk";
+    case cgltf_result_invalid_gltf:
+        return "invalid glTF structure/accessor data";
+    case cgltf_result_invalid_options:
+        return "invalid decoder options";
+    case cgltf_result_file_not_found:
+        return "companion file not found";
+    case cgltf_result_io_error:
+        return "file I/O error";
+    case cgltf_result_out_of_memory:
+        return "decoder allocation failed";
+    case cgltf_result_legacy_gltf:
+        return "glTF 1.x is unsupported; export glTF 2.0";
+    default:
+        return "unknown cgltf failure";
+    }
+}
+struct Mapping {
+    int texcoord = 0;
+    float ox = 0, oy = 0, sx = 1, sy = 1, rotation = 0;
+};
+Mapping textureMapping(const cgltf_texture_view& view) {
+    Mapping out;
+    out.texcoord = view.texcoord;
+    if (view.has_transform) {
+        const auto& t = view.transform;
+        if (t.has_texcoord) {
+            out.texcoord = t.texcoord;
+        }
+        out.ox = t.offset[0];
+        out.oy = t.offset[1];
+        out.sx = t.scale[0];
+        out.sy = t.scale[1];
+        out.rotation = t.rotation;
+    }
+    if (out.texcoord < 0) {
+        throw std::runtime_error("Negative glTF texture coordinate set");
+    }
+    for (float v : {out.ox, out.oy, out.sx, out.sy, out.rotation}) {
+        if (!std::isfinite(v)) {
+            throw std::runtime_error("Invalid glTF texture transform");
+        }
+    }
+    return out;
+}
+bool sameMapping(const Mapping& a, const Mapping& b) {
+    return a.texcoord == b.texcoord && a.ox == b.ox && a.oy == b.oy && a.sx == b.sx &&
+           a.sy == b.sy && a.rotation == b.rotation;
+}
+const cgltf_texture_view& diffuseView(const cgltf_material& m) {
+    return m.has_pbr_specular_glossiness ? m.pbr_specular_glossiness.diffuse_texture
+                                         : m.pbr_metallic_roughness.base_color_texture;
+}
 std::string uriPath(const char* uri) {
     if (!uri) {
         throw std::runtime_error("Missing glTF URI");
@@ -91,8 +153,10 @@ Scene loadGltf(const std::filesystem::path& source) {
     auto input = readFile(source);
     cgltf_options options{};
     cgltf_data* parsed = nullptr;
-    if (cgltf_parse(&options, input.data(), input.size(), &parsed) != cgltf_result_success) {
-        throw std::runtime_error("cgltf could not parse model");
+    const auto parseResult = cgltf_parse(&options, input.data(), input.size(), &parsed);
+    if (parseResult != cgltf_result_success) {
+        throw std::runtime_error("Cannot parse '" + source.filename().string() +
+                                 "': " + resultName(parseResult));
     }
     std::unique_ptr<cgltf_data, decltype(&cgltf_free)> owned(parsed, cgltf_free);
     auto& d = *parsed;
@@ -103,7 +167,7 @@ Scene loadGltf(const std::filesystem::path& source) {
     for (std::size_t i = 0; i < d.extensions_required_count; ++i) {
         std::string ext = d.extensions_required[i];
         if (ext != "KHR_mesh_quantization" && ext != "KHR_materials_unlit" &&
-            ext != "KHR_texture_transform") {
+            ext != "KHR_texture_transform" && ext != "KHR_materials_pbrSpecularGlossiness") {
             throw std::runtime_error("Unsupported required glTF extension: " + ext);
         }
     }
@@ -138,8 +202,10 @@ Scene loadGltf(const std::filesystem::path& source) {
         std::memcpy(b.data, bytes.data(), bytes.size());
         b.data_free_method = cgltf_data_free_method_memory_free;
     }
-    if (cgltf_validate(&d) != cgltf_result_success) {
-        throw std::runtime_error("glTF validation failed");
+    const auto validation = cgltf_validate(&d);
+    if (validation != cgltf_result_success) {
+        throw std::runtime_error("Invalid '" + source.filename().string() +
+                                 "': " + resultName(validation));
     }
     for (std::size_t i = 0; i < d.buffer_views_count; ++i) {
         if (d.buffer_views[i].has_meshopt_compression) {
@@ -210,10 +276,6 @@ Scene loadGltf(const std::filesystem::path& source) {
         if (!view.texture) {
             return out;
         }
-        if (view.texcoord != 0 || view.has_transform) {
-            throw std::runtime_error(
-                "glTF textures currently require TEXCOORD_0 without KHR_texture_transform");
-        }
         auto* image = view.texture->image;
         if (!image) {
             throw std::runtime_error("Unsupported glTF texture encoding");
@@ -258,8 +320,18 @@ Scene loadGltf(const std::filesystem::path& source) {
         if (m.alpha_mode == cgltf_alpha_mode_blend || m.alpha_mode == cgltf_alpha_mode_mask) {
             out.values.shader = 2;
         }
-        out.diffuse = texture(p.base_color_texture);
+        if (m.has_pbr_specular_glossiness) {
+            const auto* f = m.pbr_specular_glossiness.diffuse_factor;
+            out.values.color = {f[0], f[1], f[2]};
+            out.values.alpha = f[3];
+            scene.warnings +=
+                "glTF specular/glossiness material uses diffuse/alpha approximation.\n";
+        }
+        out.diffuse = texture(diffuseView(m));
         out.normal = texture(m.normal_texture);
+        if (m.normal_texture.texture) {
+            out.values.normalStrength = std::clamp(m.normal_texture.scale, 0.f, 4.f);
+        }
         if (out.values.shader == 0 && !out.normal.name.empty()) {
             out.values.shader = 1;
         }
@@ -308,7 +380,34 @@ Scene loadGltf(const std::filesystem::path& source) {
             }
             auto* pos = attribute(primitive, cgltf_attribute_type_position);
             auto* normal = attribute(primitive, cgltf_attribute_type_normal);
-            auto* uv = attribute(primitive, cgltf_attribute_type_texcoord);
+            Mapping mapping;
+            bool textured = false;
+            if (primitive.material) {
+                const auto& diffuse = diffuseView(*primitive.material);
+                const auto& bump = primitive.material->normal_texture;
+                if (diffuse.texture) {
+                    mapping = textureMapping(diffuse);
+                    textured = true;
+                }
+                if (bump.texture) {
+                    auto normalMapping = textureMapping(bump);
+                    if (textured && !sameMapping(mapping, normalMapping)) {
+                        throw std::runtime_error(
+                            "Material '" +
+                            std::string(primitive.material->name ? primitive.material->name
+                                                                 : "unnamed") +
+                            "' uses different base-color/normal UV mappings; engine meshes currently have one UV channel");
+                    }
+                    mapping = normalMapping;
+                    textured = true;
+                }
+            }
+            auto* uv = attribute(primitive, cgltf_attribute_type_texcoord, mapping.texcoord);
+            if (textured && !uv) {
+                throw std::runtime_error("Textured glTF primitive is missing TEXCOORD_" +
+                                         std::to_string(mapping.texcoord));
+            }
+            const auto cosine = std::cos(mapping.rotation), sine = std::sin(mapping.rotation);
             if (!pos || pos->count > maxModelVertices) {
                 throw std::runtime_error("Invalid glTF vertex count");
             }
@@ -326,7 +425,11 @@ Scene loadGltf(const std::filesystem::path& source) {
                 }
                 if (uv) {
                     values(uv, v, a, 2);
-                    mesh.uv.push_back({a[0], 1 - a[1], 0});
+                    const float u =
+                        mapping.ox + cosine * mapping.sx * a[0] - sine * mapping.sy * a[1];
+                    const float v =
+                        mapping.oy + sine * mapping.sx * a[0] + cosine * mapping.sy * a[1];
+                    mesh.uv.push_back({u, 1 - v, 0});
                 }
             }
             auto index = [&](std::size_t i) {

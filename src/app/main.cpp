@@ -3644,16 +3644,24 @@ int main(int argc, char** argv) {
     // out of the interactive editor. No window, GL context or project is opened.
     if (argc >= 2 && std::strcmp(argv[1], "--convert-model") == 0) {
         if (argc != 4) {
-            std::fprintf(stderr, "Usage: LegacyEngine --convert-model SOURCE OUTPUT.lemesh\n");
+            EngineLog::terminal(nullptr,
+                                SDL_LOG_CATEGORY_APPLICATION,
+                                SDL_LOG_PRIORITY_ERROR,
+                                "Usage: LegacyEngine --convert-model SOURCE OUTPUT.lemesh");
             return 2;
         }
         try {
             convertModelAsset(std::filesystem::u8path(argv[2]), std::filesystem::u8path(argv[3]));
             return 0;
         } catch (const std::bad_alloc&) {
-            std::fprintf(stderr, "Model conversion exceeded available memory or engine limits.\n");
+            EngineLog::terminal(nullptr,
+                                SDL_LOG_CATEGORY_APPLICATION,
+                                SDL_LOG_PRIORITY_ERROR,
+                                "Model conversion exceeded available memory or engine limits.");
         } catch (const std::exception& error) {
-            std::fprintf(stderr, "Model conversion failed: %s\n", error.what());
+            const auto message = std::string("Model conversion failed: ") + error.what();
+            EngineLog::terminal(
+                nullptr, SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_ERROR, message.c_str());
         }
         return 1;
     }

@@ -42,6 +42,59 @@ inline const char* severity(SDL_LogPriority priority) {
         return "LOG";
     }
 }
+// Color only a real terminal, never redirected log files or converter pipes.
+// Respect NO_COLOR and TERM=dumb. Windows consoles use their native attributes.
+class ErrorColor {
+    bool ansi_ = false;
+#ifdef _WIN32
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+    WORD previous_ = 0;
+    bool native_ = false;
+#endif
+  public:
+    explicit ErrorColor(bool enabled) {
+        if (!enabled || std::getenv("NO_COLOR")) {
+            return;
+        }
+        const auto* term = std::getenv("TERM");
+        if (term && std::string(term) == "dumb") {
+            return;
+        }
+#ifdef _WIN32
+        if (!_isatty(_fileno(stderr))) {
+            return;
+        }
+        handle_ = GetStdHandle(STD_ERROR_HANDLE);
+        CONSOLE_SCREEN_BUFFER_INFO info{};
+        if (GetConsoleScreenBufferInfo(handle_, &info)) {
+            previous_ = info.wAttributes;
+            native_ =
+                SetConsoleTextAttribute(handle_,
+                                        (previous_ & ~(FOREGROUND_RED | FOREGROUND_GREEN |
+                                                       FOREGROUND_BLUE | FOREGROUND_INTENSITY)) |
+                                            FOREGROUND_RED | FOREGROUND_INTENSITY) != 0;
+        } else if (term) {
+            ansi_ = true;
+            std::fputs("\033[31m", stderr);
+        }
+#else
+        if (::isatty(STDERR_FILENO)) {
+            ansi_ = true;
+            std::fputs("\033[31m", stderr);
+        }
+#endif
+    }
+    ~ErrorColor() {
+        if (ansi_) {
+            std::fputs("\033[0m", stderr);
+        }
+#ifdef _WIN32
+        if (native_) {
+            SetConsoleTextAttribute(handle_, previous_);
+        }
+#endif
+    }
+};
 inline void SDLCALL terminal(void*, int category, SDL_LogPriority priority, const char* message) {
     Diagnostics::record(
         severity(priority),
@@ -58,12 +111,17 @@ inline void SDLCALL terminal(void*, int category, SDL_LogPriority priority, cons
 #endif
     char stamp[32]{};
     std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
-    std::fprintf(stderr,
-                 "[%s] [LegacyEngine] [%s] [category:%d] %s\n",
-                 stamp,
-                 severity(priority),
-                 category,
-                 message ? message : "");
+    {
+        ErrorColor color(priority >= SDL_LOG_PRIORITY_ERROR);
+        std::fprintf(stderr,
+                     "[%s] [LegacyEngine] [%s] [category:%d] %s\n",
+                     stamp,
+                     severity(priority),
+                     category,
+                     message ? message : "");
+        std::fflush(stderr);
+    }
+    // Flush the reset escape too, so a partial following write cannot stay red.
     std::fflush(stderr);
 }
 // Crash handlers must not allocate, lock, invoke SDL or attempt engine cleanup.

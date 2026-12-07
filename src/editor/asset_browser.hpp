@@ -107,6 +107,12 @@ class AssetBrowser {
             try {
                 auto result = importJob_.get();
                 ++modelAssetRevision;
+                if (!result.error.empty()) {
+                    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                                 "Import '%s': %s",
+                                 activeImportPath_.c_str(),
+                                 result.error.c_str());
+                }
                 if (result.root == assets.root) {
                     if (!result.selected.empty()) {
                         selected = result.selected;
@@ -125,6 +131,10 @@ class AssetBrowser {
                     // Import servicing must also work while rendering is suspended.
                 }
             } catch (const std::exception& e) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                             "Import '%s': %s",
+                             activeImportPath_.c_str(),
+                             e.what());
                 importErrors_ += std::string("Import failed: ") + e.what() + "\n";
                 assets.error = importErrors_;
             }
