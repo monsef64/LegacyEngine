@@ -295,3 +295,20 @@ editor as warnings. A malformed/unsupported original texture may still fail to
 render; this fallback only makes optional mip decoding nonfatal. Allocation errors
 while building later mip levels or packing the model still propagate normally.
 This fix was statically inspected only; no compilation or runtime checks were run.
+
+### Packed-member paths during Play preload
+
+Dependency traversal resolves a packed model's container before adding its
+virtual mesh/image/animation members to preload. A local `file.lemesh#Walk.leanim`
+reference inside `Models/file.lemesh` becomes
+`Models/file.lemesh#Walk.leanim`; it must not also enqueue a nonexistent
+`Assets/file.lemesh` alias. Only candidates whose containers were found in the
+asset inventory are published as packed-member dependencies. Paths retain their
+actual normalized asset-relative location in exports too.
+
+Before staging packed members, level preparation skips members whose container
+or baked member is missing, with a warning. These probes do not suppress malformed
+containers, unsafe paths or permission/I/O failures. This
+addresses stale/misresolved references rather than creating replacement files or
+modifying source models. The patch was statically inspected only; no builds or
+runtime checks were performed.
