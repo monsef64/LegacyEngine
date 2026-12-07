@@ -14,10 +14,10 @@ end
 function onFixedUpdate(dt)
     if not controller then return end
     local x, z = 0, 0
-    if isButtonDown("MoveForward") then z -= 1 end
-    if isButtonDown("MoveBackward") then z += 1 end
-    if isButtonDown("MoveLeft") then x -= 1 end
-    if isButtonDown("MoveRight") then x += 1 end
+    if isButtonDown("MoveForward") then z = z - 1 end
+    if isButtonDown("MoveBackward") then z = z + 1 end
+    if isButtonDown("MoveLeft") then x = x - 1 end
+    if isButtonDown("MoveRight") then x = x + 1 end
     controller:move(x, z)
     controller:sprint(isButtonDown("Sprint"))
     if isButtonPressed("Jump") then controller:jump() end

@@ -408,24 +408,6 @@ ResourceBudget::Usage Renderer::modelBudgetUsage() const {
     }
     return usage;
 }
-void Renderer::admitModelBudget(std::size_t cpu, std::size_t gpu) {
-    for (;;) {
-        const auto usage = modelBudgetUsage();
-        modelBudget_.report(usage);
-        try {
-            modelBudget_.admit({usage.cpu + cpu, usage.gpu + gpu});
-            return;
-        } catch (const ResourceBudget::Deferred&) {
-            throw;
-        } catch (const std::runtime_error&) {
-            const auto after = modelBudget_.reclaim();
-            modelBudget_.report(after);
-            if (after.cpu >= usage.cpu && after.gpu >= usage.gpu) {
-                throw;
-            }
-        }
-    }
-}
 void Renderer::protectModel(const std::string& path) {
     if (!protectedModels_.insert(path).second) {
         return;
@@ -851,19 +833,6 @@ void Renderer::pumpModels(bool blocking) {
         auto& future = it->second;
         try {
             auto& result = future.get();
-            std::size_t cpu = 0, gpu = 0;
-            for (const auto& record : result.records) {
-                cpu += record.second.storageBytes();
-            }
-            for (const auto& entry : result.skinSources) {
-                const auto& source = entry.second;
-                cpu += source.data.capacity() * sizeof(Vertex) +
-                       source.ranges.capacity() * sizeof(unsigned) +
-                       source.influences.capacity() * sizeof(float);
-            }
-            if (!modelMeshes_.count(path) && !partialModelUploads_.count(path)) {
-                gpu += result.upload.gpuBytes(result.mesh);
-            }
             const auto& vertices = result.upload.indexed.indices.empty()
                                        ? result.mesh.vertices
                                        : result.upload.indexed.vertices;
@@ -883,7 +852,6 @@ void Renderer::pumpModels(bool blocking) {
             // One ticket covers setup, one bounded copy and final publication.
             // Do not consume a separate setup operation: operations=1 must progress.
             Streaming::Work streamWork(copyBytes);
-            admitModelBudget(cpu, gpu);
             // Explicit editor bounds requests may have loaded it in the meantime.
             const auto uploadedVertices = result.mesh.vertices.size();
             if (!modelMeshes_.count(path)) {
@@ -1364,13 +1332,6 @@ void Renderer::draw(World& world,
                     ++poseReused;
                     return;
                 }
-                std::size_t extraGpu = gpuSkinning_.pendingGpuBytes() + 4096 * 128;
-                if (found == modelMeshes_.end()) {
-                    extraGpu +=
-                        std::size_t(meshes_.at(modelMeshes_.at(mesh.model).index()).vertexCount) *
-                        sizeof(Vertex);
-                }
-                admitModelBudget(0, extraGpu);
                 if (found == modelMeshes_.end()) {
                     const auto clone = cloneModelMesh(modelMeshes_.at(mesh.model));
                     try {

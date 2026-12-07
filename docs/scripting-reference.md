@@ -1,8 +1,7 @@
-# Luau API reference
+# Lua API reference
 
-LegacyEngine runs unchanged Lua/Luau source through the official native Luau
-compiler/VM. Script extensions are `.luau`, `.lua`, `.ls`. There are no custom
-keywords, declaration annotations or source preprocessing. Definitions used by
+LegacyEngine runs Lua 5.1 source through its embedded LuaJIT runtime. Script extensions are `.luau`, `.lua`, `.ls`. There are no custom
+runtime keywords or source preprocessing. Inspector-only hints are ordinary comments. Definitions used by
 language servers are tooling files, never executable gameplay scripts.
 
 ## Getting started
@@ -54,7 +53,7 @@ trusted project source, not a hostile-code isolation boundary.
 
 `LegacyScriptCheck` compiles unchanged source from stdin without execution. It
 does not provide semantic API/type checking. The [VS Code companion](vscode.md)
-supplies selected engine definitions and ordinary project-global types to Luau
+supplies selected engine definitions and ordinary project-global types to Lua
 Language Server without rewriting scripts.
 
 ## Scope and verification
@@ -1090,9 +1089,9 @@ mesh:resetMaterialOverrides() - restore shared asset properties
 
 ObjectName - component type token
 
-### 257. `LuauScript`
+### 257. `LuaScript`
 
-LuauScript - attached script component (path, enabled)
+LuaScript - attached script component (path, enabled)
 
 ### 258. `self`
 
@@ -1100,11 +1099,11 @@ self - GameObject owning the attached Lua Script
 
 ### 259. `enabled`
 
-LuauScript.enabled: boolean
+LuaScript.enabled: boolean
 
 ### 260. `path`
 
-LuauScript.path: relative asset path
+LuaScript.path: relative asset path
 
 ### 261. `parent`
 
@@ -1197,7 +1196,7 @@ ObjectName.value: string
 ## Timer component
 
 See [Timer fields, controls and callback](components-scripting.md#timer) and
-`data/examples/luau/CreateTimer.luau` for native component creation from Lua/Luau.
+`data/examples/luau/CreateTimer.luau` for native component creation from Lua.
 
 ## Time, DiscordRPC, Color and Debug
 
@@ -1208,8 +1207,10 @@ functions, calendar constants and the project-enabled DiscordRPC service.
 
 ## Optional asset/component slots
 
-`bigNoAnim = nil :: AnimationClip?` and `body = nil :: RigidBody?` expose empty
-Inspector slots using standard Luau syntax. Supported asset aliases are Asset,
-Texture, AudioClip, AnimationClip and Prefab; assigned asset values are paths.
+Use a `-- @export bigNoAnim AnimationClip` comment followed by `bigNoAnim = nil`
+to expose an empty asset slot; `-- @export body RigidBody` plus `body = nil`
+exposes a component slot. Luau `::` type assertions are not supported.
+Supported asset hints are Asset, Texture, AudioClip, AnimationClip and Prefab;
+assigned asset values are paths.
 See [empty typed slots](scripting.md#empty-typed-inspector-slots) for nil behavior,
 matching filters and inference limits.

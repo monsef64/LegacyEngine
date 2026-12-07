@@ -1,13 +1,13 @@
-# Zed and Luau
+# Zed and LuaJIT
 
 The script editor is the default. Select Zed in the engine's external
 script-editor preference to open assets externally. Ensure the editor's command
 is installed and available on PATH.
 
-Use a Luau-capable language extension or file association for `.luau`, `.lua`
-and `.ls`. Engine-specific completion definitions are in `data/luau-api.json`;
-external extensions need the engine definitions for native component bindings.
-Source uses standard Lua/Luau assignments, without engine-specific syntax.
+Use Lua language support configured for LuaJIT. New assets use `.lua`; legacy
+`.luau` and `.ls` paths may need a manual Lua file association. The engine API
+catalog is `data/lua-api.json`; it is not a language-server definition package.
+Source uses Lua 5.1 syntax. See [migration notes](luajit.md).
 
 The engine does not currently ship a dedicated Zed extension package.
 `LegacyScriptCheck` is a standalone compiler-only tool: it reads source from

@@ -306,8 +306,8 @@ if(WIN32)
   target_link_libraries(legacy_game_export PRIVATE bcrypt)
 endif()
 
-# --- Luau -------------------------------------------------------------
-include(cmake/Luau.cmake)
+# --- LuaJIT -------------------------------------------------------------
+include(cmake/LuaJIT.cmake)
 
 # --- LegacyEngine -----------------------------------------------------------
 
@@ -328,13 +328,13 @@ endif()
 # Native integrated editor is editor-only; no UI is linked into gameplay scripts.
 target_sources(LegacyEngine PRIVATE third_party/texteditor/TextEditor.cpp)
 target_include_directories(LegacyEngine PRIVATE third_party/texteditor)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/luau-api.json" LEGACY_EDITOR_API)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/extensions/legacyengine-luau/definitions/legacyengine.d.luau" LEGACY_EDITOR_TYPES)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/lua-api.json" LEGACY_EDITOR_API)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/script-completion.json" LEGACY_EDITOR_TYPES)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/script_editor_api.hpp"
   "#pragma once\ninline constexpr const char* scriptEditorApi = R\"LEGACYAPI(${LEGACY_EDITOR_API})LEGACYAPI\";\ninline constexpr const char* scriptEditorTypes = R\"LEGACYTYPES(${LEGACY_EDITOR_TYPES})LEGACYTYPES\";\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/data/luau-api.json"
-  "${CMAKE_CURRENT_SOURCE_DIR}/extensions/legacyengine-luau/definitions/legacyengine.d.luau")
+  "${CMAKE_CURRENT_SOURCE_DIR}/data/lua-api.json"
+  "${CMAKE_CURRENT_SOURCE_DIR}/data/script-completion.json")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/robotomono/RobotoMono.ttf" LEGACY_CODE_FONT_HEX HEX)
 string(REGEX REPLACE "(..)" "0x\\1," LEGACY_CODE_FONT_BYTES "${LEGACY_CODE_FONT_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_code_font.hpp"

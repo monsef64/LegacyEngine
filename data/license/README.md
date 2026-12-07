@@ -7,7 +7,7 @@ license remains in the repository/package root `LICENSE`.
 
 | Component | Source/version used by this checkout | Notice |
 | --- | --- | --- |
-| Luau VM/compiler (prebuilt SDK with matching headers) | pinned 97b2f4bf9cd935bed666f3e643a3b749b4d22f38, MIT + Lua notices | Luau.txt, Luau-Lua.txt |
+| LuaJIT | pinned b82d612fe6d4d9901e63cb9fb9d7ddd201b03180, MIT + Lua notices | LuaJIT.txt |
 | LZ4 | vendored v1.10.0, BSD-2-Clause | lz4.txt |
 | Monocypher | 4.0.2, used under BSD-2-Clause | Monocypher.txt |
 | SDL | release-3.4.20 (CMake default) | SDL3.txt |

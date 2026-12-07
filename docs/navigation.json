@@ -13,7 +13,7 @@
   },
   {
     "file": "luau-prebuilt.md",
-    "title": "Prebuilt Luau libraries"
+    "title": "LuaJIT integration"
   },
   {
     "file": "architecture.md",
@@ -61,11 +61,11 @@
   },
   {
     "file": "learn-luau.md",
-    "title": "Learn Luau"
+    "title": "Learn LuaJIT"
   },
   {
     "file": "scripting.md",
-    "title": "Luau integration"
+    "title": "LuaJIT integration"
   },
   {
     "file": "time-and-discord.md",
@@ -97,7 +97,7 @@
   },
   {
     "file": "scripting-reference.md",
-    "title": "Luau API reference"
+    "title": "LuaJIT API reference"
   },
   {
     "file": "components-scripting.md",
@@ -117,11 +117,11 @@
   },
   {
     "file": "vscode.md",
-    "title": "VS Code Luau"
+    "title": "VS Code LuaJIT"
   },
   {
     "file": "zed.md",
-    "title": "Zed Luau"
+    "title": "Zed LuaJIT"
   },
   {
     "file": "json.md",

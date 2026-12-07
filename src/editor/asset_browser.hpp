@@ -293,7 +293,7 @@ class AssetBrowser {
             remap(a.model);
         });
 
-        world.each<LuauScript>([&](Entity, LuauScript& script) { remap(script.path); });
+        world.each<LuaScript>([&](Entity, LuaScript& script) { remap(script.path); });
         world.each<Animator>([&](Entity, Animator& a) { remap(a.controller); });
         world.each<PrefabInstance>([&](Entity, PrefabInstance& link) { remap(link.asset); });
         world.each<MeshRenderer>([&](Entity, MeshRenderer& r) {
@@ -1134,7 +1134,7 @@ class AssetBrowser {
                                                 nullptr,
                                                 false,
                                                 editable && world.alive(selectedObject))) {
-                                world.add(selectedObject, LuauScript{file, true});
+                                world.add(selectedObject, LuaScript{file, true});
                             }
                             if (ImGui::MenuItem("Copy", "Ctrl+C")) {
                                 copySelected(false);
@@ -1259,8 +1259,8 @@ class AssetBrowser {
                             }
                         }
 
-                        if (ImGui::MenuItem("Luau (.luau)")) {
-                            createFile(".luau");
+                        if (ImGui::MenuItem("Lua (.lua)")) {
+                            createFile(".lua");
                         }
                         if (ImGui::MenuItem("Text file (.txt)")) {
                             createFile(".txt");
@@ -1586,14 +1586,14 @@ class AssetBrowser {
     void createFile(const std::string& extension) {
         try {
             const auto prefix = std::filesystem::path(currentFolder);
-            auto name = (prefix / ((extension == ".luau" ? "NewScript" : "NewText") + extension))
+            auto name = (prefix / ((extension == ".lua" ? "NewScript" : "NewText") + extension))
                             .generic_string();
             int n = 2;
             while (std::filesystem::exists(assets.resolve(name))) {
                 if (n > 10000) {
                     throw std::runtime_error("Cannot allocate a unique text asset name");
                 }
-                name = (prefix / (std::string(extension == ".luau" ? "NewScript (" : "NewText (") +
+                name = (prefix / (std::string(extension == ".lua" ? "NewScript (" : "NewText (") +
                                   std::to_string(n++) + ")" + extension))
                            .generic_string();
             }
@@ -1602,17 +1602,17 @@ class AssetBrowser {
             if (!out) {
                 throw std::runtime_error("Cannot create text asset");
             }
-            if (extension == ".luau") {
-                out << R"luau(speed = 3
+            if (extension == ".lua") {
+                out << R"lua(speed = 3
 
 function onStart()
-    print("Luau started")
+    print("Lua started")
 end
 
 function onUpdate(dt)
     self:translate(speed * dt, 0, 0)
 end
-)luau";
+)lua";
             }
             out.close();
             if (!out) {

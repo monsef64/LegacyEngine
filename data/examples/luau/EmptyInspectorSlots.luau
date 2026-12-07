@@ -1,15 +1,22 @@
--- Standard Luau: ordinary global assignment plus a type assertion.
+-- LuaJIT: ordinary assignments with optional Inspector-only comment hints.
 -- Click Override in Inspector, then drag an object/component or asset into the slot.
-body = nil :: RigidBody?
-target = nil :: GameObject?
-bigNoAnim = nil :: AnimationClip?
-sound = nil :: AudioClip?
-texture = nil :: Texture?
-prefabToSpawn = nil :: Prefab?
-otherAsset = nil :: Asset?
+-- @export body RigidBody
+body = nil
+-- @export target GameObject
+target = nil
+-- @export bigNoAnim AnimationClip
+bigNoAnim = nil
+-- @export sound AudioClip
+sound = nil
+-- @export texture Texture
+texture = nil
+-- @export prefabToSpawn Prefab
+prefabToSpawn = nil
+-- @export otherAsset Asset
+otherAsset = nil
 
--- Locals are private even when annotated.
-local timer: Timer? = nil
+-- Locals are private even with an Inspector hint.
+local timer = nil
 
 function onStart()
     if body then body:setVelocity(Vector3(1, 0, 0)) end

@@ -412,9 +412,10 @@ class Renderer {
     std::set<std::string> protectedModels_;
     ResourceBudget::Usage modelBudgetUsage() const;
     ResourceBudget::Usage trimModelBudget();
-    void admitModelBudget(std::size_t cpu, std::size_t gpu);
     void protectModel(const std::string& path);
-    ResourceBudget::Client modelBudget_{"models", [this] { return trimModelBudget(); }, false};
+    // Model/mesh residency is accounting-only in both CPU and GPU domains.
+    ResourceBudget::Client modelBudget_{
+        "models", [this] { return trimModelBudget(); }, false, false};
 
     // Flat colour, for lines.
     unsigned int unlitProgram_ = 0;

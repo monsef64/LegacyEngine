@@ -92,7 +92,7 @@ inline std::string sceneSignature(World& world,
             scalar(p.texture.size());
             result += p.texture;
         });
-        component(e, LuauScript{}, [&](const LuauScript& script) {
+        component(e, LuaScript{}, [&](const LuaScript& script) {
             scalar(script.enabled);
             scalar(script.path.size());
             result += script.path;

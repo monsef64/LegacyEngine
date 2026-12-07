@@ -9,8 +9,8 @@
 #include "project/discord_settings.hpp"
 #include "project/project_creation.hpp"
 #include "scripting/gameplay_host.hpp"
-#include "scripting/luau_platform.hpp"
-#include "scripting/luau_runtime.hpp"
+#include "scripting/lua_platform.hpp"
+#include "scripting/lua_runtime.hpp"
 #include <cctype>
 #include <cstdio>
 #include <imgui_internal.h>
@@ -330,14 +330,14 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     bool projectDirty = true;
     InputState input;
     bool gameplayMouseReleased = false;
-    LuauRuntime scripting;
+    LuaRuntime scripting;
     ScriptEditor scriptEditor;
     configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] {
         return browser.assets.root.parent_path().filename().string();
     });
     scripting.setLogger([&](const std::string& text) {
         diagnostics.message(text);
-        SDL_Log("LuauScript: %s", text.c_str());
+        SDL_Log("LuaScript: %s", text.c_str());
     });
     scripting.setInputQuery(
         [&](const std::string& name, int phase) { return input.button(name, phase); });
@@ -1474,7 +1474,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     openManual("index.html");
                 }
 
-                if (ImGui::MenuItem("Luau Script Reference")) {
+                if (ImGui::MenuItem("Lua Script Reference")) {
                     openManual("scripting-reference.html");
                 }
                 if (ImGui::MenuItem("GitHub")) {
@@ -1887,7 +1887,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (ImGui::BeginPopupModal(
                 "About LegacyEngine", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::Text("LegacyEngine %s", EngineVersion::version);
-            ImGui::TextUnformatted("3D scene editor with LuauScript");
+            ImGui::TextUnformatted("3D scene editor with LuaScript");
             ImGui::TextUnformatted("SDL3 / OpenGL / Dear ImGui / Jolt");
             if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 ImGui::CloseCurrentPopup();

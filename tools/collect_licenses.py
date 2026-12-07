@@ -41,9 +41,15 @@ for folder, filename, target in [
     ('lz4', 'LICENSE', 'lz4.txt'), ('stb', 'LICENSE', 'stb.txt'), ('monocypher', 'LICENCE.md', 'Monocypher.txt')]:
     copy(ROOT / 'third_party' / folder / filename, target)
 copy(ROOT / 'LICENSE', 'LegacyEngine.txt')
-luau_sdk = Path((args.build / 'luau-sdk-root.txt').read_text().strip())
-copy(luau_sdk / 'licenses/LICENSE.txt', 'Luau.txt')
-copy(luau_sdk / 'licenses/lua_LICENSE.txt', 'Luau-Lua.txt')
+luajit_license = args.build / '_deps/legacy_luajit_source-src/COPYRIGHT'
+if not luajit_license.exists():
+    cache = (args.build / 'CMakeCache.txt').read_text()
+    root = re.search(r'^PRECOMPILED_LIBS_ROOT:PATH=(.+)$', cache, re.M)
+    if root and root[1].strip():
+        luajit_license = Path(root[1].strip()) / 'luajit/COPYRIGHT'
+    else:
+        luajit_license = args.build / '_deps/legacy_binary_dependencies-src/luajit/COPYRIGHT'
+copy(luajit_license, 'LuaJIT.txt')
 comments(ROOT / 'third_party/glad/include/KHR/khrplatform.h', 'Khronos.txt')
 # simdjson distributes the complete Apache-2.0 text, also referenced by glad.
 copy(ROOT / 'third_party/simdjson/LICENSE', 'Apache-2.0.txt')

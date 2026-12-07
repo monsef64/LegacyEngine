@@ -312,3 +312,17 @@ containers, unsafe paths or permission/I/O failures. This
 addresses stale/misresolved references rather than creating replacement files or
 modifying source models. The patch was statically inspected only; no builds or
 runtime checks were performed.
+
+### Model and mesh residency budgets
+
+Model/mesh CPU and GPU residency are accounting-only: model uploads, skinning
+buffers and mesh clones are not rejected or deferred by configured resident-cache
+byte ceilings, and their usage is excluded from shared cache admission totals.
+Usage counters and reclaimable-cache cleanup remain available. Actual allocation
+failures still propagate; removing admission ceilings cannot guarantee unlimited
+RAM or VRAM. Other resource domains keep their budgets.
+
+Import file/count limits, overflow checks, document/decode staging safeguards,
+and bounded per-frame streaming work remain in place; these are not model/mesh
+resident-byte quotas. The legacy `meshes` configuration key remains accepted but
+does not impose a CPU RAM ceiling.
