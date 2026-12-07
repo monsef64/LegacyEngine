@@ -29,7 +29,12 @@ if(NOT PRECOMPILED_LIBS_ROOT)
         "${_checksums}" TLS_VERIFY ON STATUS _checksum_status)
       list(GET _checksum_status 0 _checksum_code)
       if(NOT _checksum_code EQUAL 0)
-        message(FATAL_ERROR "Dependency SDK release is not available yet (${_checksum_status}). See https://github.com/monsef64/LegacyEngine/actions/workflows/dependency-libraries.yml")
+        message(FATAL_ERROR
+          "Cannot download ${_tag}/SHA256SUMS.txt (${_checksum_status}). "
+          "Automatic prebuilt dependencies require a successfully published ${_tag} release; "
+          "a failed SDK workflow does not publish it. Check "
+          "https://github.com/monsef64/LegacyEngine/actions/workflows/dependency-libraries.yml . "
+          "For an existing local SDK, set PRECOMPILED_LIBS_ROOT to its extracted directory.")
       endif()
       file(STRINGS "${_checksums}" _checksum_lines)
       set(_hash "")

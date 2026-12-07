@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${PLATFORM:?Set PLATFORM}"
-extra=()
+# LuaJIT's producer uses GNU Make even though the engine uses Ninja. Resolve
+# the actual executable in the build shell; native Windows CMake can otherwise
+# miss MSYS2's /usr/bin tools. Consumers import the archive and need no Make.
+luajit_make="$(command -v gmake || command -v make || true)"
+if [[ -z "$luajit_make" ]]; then
+  echo "GNU Make is required to produce the LuaJIT dependency SDK (install MSYS2 make or build-essential)." >&2
+  exit 1
+fi
+if [[ "$PLATFORM" == windows-* ]]; then
+  luajit_make="$(cygpath -m "$luajit_make")"
+fi
+extra=("-DLEGACY_LUAJIT_MAKE:FILEPATH=$luajit_make")
 if [[ "$PLATFORM" == windows-x86_64-msvcrt ]]; then
   extra+=(-DLEGACY_WINDOWS7=ON)
 fi

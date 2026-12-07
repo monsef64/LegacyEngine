@@ -74,3 +74,22 @@ produced v5 SDK or the default source-dependency mode.
 
 No executable-size reduction is claimed without measuring a matching release
 build. Archive sizes alone do not measure linked executable contributions.
+
+### SDK producer prerequisites
+
+The SDK publication matrix installs GNU Make explicitly on both Windows MSYS2
+and Linux. `tools/build_dependencies.sh` resolves that executable before starting
+configuration and passes its absolute path to the LuaJIT producer (converted to a
+native Windows path under MSYS2). Ninja remains the engine build tool. Prebuilt
+consumers do not invoke Make or compile LuaJIT.
+
+The automatic prebuilt command remains:
+
+```sh
+cmake -S . -B build-prebuilt -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=ON
+cmake --build build-prebuilt --parallel 2
+```
+
+All SDK matrix jobs must succeed before the workflow publishes `dependencies-v5`.
+A failed Windows job blocks that release even when the Linux artifact succeeded;
+repeating the consumer configuration cannot repair a missing release.
