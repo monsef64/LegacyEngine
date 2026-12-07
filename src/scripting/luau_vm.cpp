@@ -239,7 +239,10 @@ void LuauVM::beginBudget() {
     remainingInstructions_ = 100000;
     deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
     lua_callbacks(state_)->interrupt = [](lua_State* L, int gc) {
-        if (gc) {
+        // Luau passes -1 for VM safepoints and nonnegative GC phase IDs,
+        // including 0. Never raise an error from a GC notification: formatting
+        // that error can step GC again and recursively re-enter this callback.
+        if (gc >= 0) {
             return;
         }
         auto* self = static_cast<LuauVM*>(legacyLuaOwner(L));
