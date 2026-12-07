@@ -9,6 +9,7 @@ import tarfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--build', type=pathlib.Path, required=True)
 parser.add_argument('--platform', required=True)
+parser.add_argument('--luau', type=pathlib.Path, required=True)
 parser.add_argument('--output', type=pathlib.Path, required=True)
 args = parser.parse_args()
 build = args.build.resolve()
@@ -52,17 +53,15 @@ for fragment in (stage / '_deps').rglob('*.cmake'):
     replacement = '${CMAKE_CURRENT_LIST_DIR}/' + str(relative)
     fragment.write_text(text.replace(cmake_build, replacement))
 
-# LuaJIT is produced by its native makefile, not a CMake export target.
-luajit = build / '_deps/legacy_luajit_source-src'
-(stage / 'luajit').mkdir()
-for name in ('libluajit.a', 'lua.h', 'luaconf.h', 'lauxlib.h', 'lualib.h', 'luajit.h'):
-    shutil.copy2(luajit / 'src' / name, stage / 'luajit' / name)
-shutil.copy2(luajit / 'COPYRIGHT', stage / 'luajit' / 'COPYRIGHT')
 shutil.copy2(build / 'LegacyDependenciesVersion.cmake', stage)
+shutil.copytree(args.luau, stage / 'luau')
+shutil.copy2(pathlib.Path(__file__).resolve().parent.parent / 'cmake/LuauPrebuilt.cmake', stage / 'LuauPrebuilt.cmake')
 (stage / 'LegacyDependenciesConfig.cmake').write_text(
     'include("${CMAKE_CURRENT_LIST_DIR}/_deps/sdl3-build/SDL3Config.cmake")\n' +
     'include("${CMAKE_CURRENT_LIST_DIR}/sdk-targets.cmake")\n' +
-    (build / 'sdk-aliases.cmake').read_text())
+    (build / 'sdk-aliases.cmake').read_text() +
+    'set(LEGACY_LUAU_ROOT "${CMAKE_CURRENT_LIST_DIR}/luau")\n'
+    'include("${CMAKE_CURRENT_LIST_DIR}/LuauPrebuilt.cmake")\n')
 archive = out / (stage.name + '.tar.gz')
 with tarfile.open(archive, 'w:gz') as package:
     package.add(stage, arcname=stage.name)

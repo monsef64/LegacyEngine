@@ -7,7 +7,6 @@ on:
     paths:
       - .github/workflows/dependency-libraries.yml
       - cmake/ExportDependencySDK.cmake
-      - cmake/LuaJIT.cmake
       - tools/package_dependencies.py
       - tools/build_dependencies.sh
       - tools/run_dependency_build.sh
@@ -43,7 +42,7 @@ jobs:
           msystem: ${{ matrix.msystem }}
           update: true
           install: >-
-            git python make
+            git python
             ${{ matrix.prefix }}-gcc
             ${{ matrix.prefix }}-cmake
             ${{ matrix.prefix }}-ninja
@@ -51,7 +50,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev libasound2-dev libpulse-dev libudev-dev libdrm-dev libgbm-dev libegl1-mesa-dev libgl-dev
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev libasound2-dev libpulse-dev libudev-dev libdrm-dev libgbm-dev libegl1-mesa-dev libgl-dev
       - name: Build and verify Linux SDK
         if: runner.os == 'Linux'
         shell: bash
@@ -91,4 +90,4 @@ jobs:
           cd packages
           cat *.sha256 > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release create dependencies-v5 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK v5" --notes "Release GCC/MinGW x86_64 dependency libraries with static LuaJIT and Jolt memory fork revision 2 and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt
+          gh release create dependencies-v4 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK v4" --notes "Release GCC/MinGW x86_64 dependency libraries with Jolt memory fork revision 2 and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt

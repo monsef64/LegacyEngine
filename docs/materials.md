@@ -86,3 +86,30 @@ the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
 [base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).
+
+## Lossless texture compression on import
+
+Individually importing a PNG, JPEG/JPG, BMP or TGA through the Asset Browser or a
+file drop produces an engine-owned `.letex` asset. The original source is not
+modified or deleted. Folder imports preserve raw files and companion paths;
+import a texture individually to produce the compressed form. Existing raw
+textures and model-embedded images remain supported and are not rewritten.
+
+The `.letex` envelope stores the **original encoded file bytes**, not a resized or
+re-encoded image, using checksummed Zstandard level 22 with a bounded 8 MiB window.
+It preserves existing alpha, metadata and source precision in the stored payload.
+An originally lossy JPEG stays lossy; the wrapper adds no further quality loss.
+PNG/JPEG files are already compressed, so additional size reduction is not
+guaranteed, and the wrapper can be larger. External tools should use the untouched
+original file, not `.letex`.
+
+Material albedo/normal maps, light cookies, lightmap references, cubemap faces,
+texture pickers, thumbnails and previews accept `.letex`. Exported projects retain
+the compressed asset and decode it on demand. Import retains the existing
+4096 x 4096 texture and 32 MiB encoded-input limits. The reader bounds expanded
+bytes and rejects invalid headers, checksum failures, truncation and trailing data.
+Name collisions create numbered files; failed writes leave no published asset.
+
+This is disk compression only. It does not change the existing runtime pixel
+conversion, mip-generation policy, GPU texture format or decoded RAM usage.
+HDR panoramas use the separate [`.lehdr` skybox format](skybox.md#hdr-compression-during-import).

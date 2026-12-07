@@ -1,0 +1,38 @@
+name: Luau VS Code companion
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths:
+      - extensions/legacyengine-luau/**
+      - .github/workflows/luau-vscode.yml
+  pull_request:
+    paths:
+      - extensions/legacyengine-luau/**
+      - .github/workflows/luau-vscode.yml
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate JavaScript syntax
+        run: |
+          node --check extensions/legacyengine-luau/src/extension.js
+          node --check extensions/legacyengine-luau/src/exports.js
+      - name: Package companion VSIX
+        working-directory: extensions/legacyengine-luau
+        run: |
+          mkdir -p ../../build
+          npx --yes @vscode/vsce@3.6.2 package --no-dependencies --out ../../build/legacyengine-luau-0.1.0.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacyengine-luau-vsix
+          path: build/legacyengine-luau-*.vsix
+          if-no-files-found: error

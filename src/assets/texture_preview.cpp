@@ -12,7 +12,8 @@
 
 bool textureAsset(const std::string& path) {
     const auto e = AssetManager::extension(path);
-    return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".bmp" || e == ".tga" || e == ".hdr";
+    return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".bmp" || e == ".tga" ||
+           e == ".hdr" || e == ".lehdr" || e == ".letex";
 }
 std::filesystem::path thumbnailCachePath(const AssetManager& assets, const std::string& path) {
     assets.resolve(path);
@@ -47,7 +48,9 @@ TextureThumbnail loadTextureThumbnail(const AssetManager& assets,
     }
     const auto source = assets.resolve(path);
     const auto bytes = std::filesystem::file_size(assetContainerPath(source));
-    if (!embeddedAsset(path) && bytes > 32 * 1024 * 1024) {
+    const bool hdr = AssetManager::extension(path) == ".hdr" || compressedHDRAsset(source);
+    const std::size_t inputLimit = hdr ? 64u * 1024 * 1024 : 32u * 1024 * 1024;
+    if (!embeddedAsset(path) && !compressedImageAsset(source) && bytes > inputLimit) {
         throw std::runtime_error("Texture exceeds thumbnail input limit");
     }
     const auto stamp =
@@ -84,8 +87,8 @@ TextureThumbnail loadTextureThumbnail(const AssetManager& assets,
     }
     int width = 0, height = 0, channels = 0;
     // Bounded encoded read also handles Unicode filenames on Windows.
-    auto encoded = readAssetBytes(source, 32 * 1024 * 1024);
-    if ((!embeddedAsset(path) && encoded.size() != bytes) ||
+    auto encoded = readAssetBytes(source, inputLimit);
+    if ((!embeddedAsset(path) && !compressedImageAsset(source) && encoded.size() != bytes) ||
         !stbi_info_from_memory(encoded.data(), int(encoded.size()), &width, &height, &channels) ||
         width <= 0 || height <= 0 || std::uint64_t(width) * height > 16 * 1024 * 1024) {
         throw std::runtime_error("Invalid or oversized texture");

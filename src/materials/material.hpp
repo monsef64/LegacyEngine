@@ -67,7 +67,8 @@ inline bool materialTexturePath(const std::string& path) {
     return materialPathValid(path) &&
            (path.empty() || materialExtensionEquals(path, ".png") ||
             materialExtensionEquals(path, ".jpg") || materialExtensionEquals(path, ".jpeg") ||
-            materialExtensionEquals(path, ".bmp") || materialExtensionEquals(path, ".tga"));
+            materialExtensionEquals(path, ".bmp") || materialExtensionEquals(path, ".tga") ||
+            materialExtensionEquals(path, ".letex"));
 }
 inline bool validMaterial(const MaterialProperties& p) {
     auto color = [](float x) { return std::isfinite(x) && x >= 0 && x <= 100; };

@@ -315,6 +315,77 @@ class ZstdReadBuffer final : public std::streambuf {
     }
 };
 } // namespace
+namespace {
+std::size_t readImageHeader(std::istream& in, std::size_t limit, bool hdr) {
+    char magic[8]{};
+    unsigned char size[8]{};
+    in.read(magic, 8);
+    in.read(reinterpret_cast<char*>(size), 8);
+    if (!in || std::string(magic, 8) != (hdr ? "LEHZ0001" : "LETZ0001")) {
+        throw std::runtime_error("Invalid compressed image header");
+    }
+    std::uint64_t count = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        count |= std::uint64_t(size[i]) << (i * 8);
+    }
+    if (!count || count > limit || count > (hdr ? 64u : 32u) * 1024 * 1024) {
+        throw std::runtime_error("Expanded image asset exceeds byte limit");
+    }
+    return std::size_t(count);
+}
+} // namespace
+std::size_t compressedImageBytes(const std::filesystem::path& path, std::size_t limit) {
+    // Bound both the stored input and advertised output before any allocation.
+    const auto stored = std::filesystem::file_size(path);
+    if (stored <= 16 || stored > 65u * 1024 * 1024) {
+        throw std::runtime_error("Compressed image asset exceeds stored byte limit");
+    }
+    std::ifstream in(path, std::ios::binary);
+    return readImageHeader(in, limit, compressedHDRAsset(path));
+}
+std::vector<unsigned char> readCompressedImageAsset(const std::filesystem::path& path,
+                                                    std::size_t limit) {
+    const auto count = compressedImageBytes(path, limit);
+    std::ifstream in(path, std::ios::binary);
+    if (readImageHeader(in, limit, compressedHDRAsset(path)) != count) {
+        throw std::runtime_error("Image asset changed while reading");
+    }
+    ZstdReadBuffer buffer(in, count);
+    std::istream decoded(&buffer);
+    decoded.exceptions(std::ios::badbit);
+    std::vector<unsigned char> bytes(count);
+    decoded.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(count));
+    if (decoded.gcount() != std::streamsize(count) ||
+        decoded.peek() != std::char_traits<char>::eof() || decoded.bad()) {
+        throw std::runtime_error("Corrupt compressed image asset");
+    }
+    return bytes;
+}
+namespace {
+void writeImageAsset(std::ostream& out, const void* bytes, std::size_t size, bool hdr) {
+    if (!size || size > (hdr ? 64u : 32u) * 1024 * 1024) {
+        throw std::runtime_error("Encoded image exceeds import byte limit");
+    }
+    out.write(hdr ? "LEHZ0001" : "LETZ0001", 8);
+    for (unsigned i = 0; i < 8; ++i) {
+        out.put(char((std::uint64_t(size) >> (i * 8)) & 255));
+    }
+    ZstdWriteBuffer buffer(out);
+    std::ostream compressed(&buffer);
+    compressed.exceptions(std::ios::badbit | std::ios::failbit);
+    compressed.write(static_cast<const char*>(bytes), std::streamsize(size));
+    buffer.finish();
+    if (!out) {
+        throw std::runtime_error("Cannot write compressed image asset");
+    }
+}
+} // namespace
+void writeHDRAsset(std::ostream& out, const void* bytes, std::size_t size) {
+    writeImageAsset(out, bytes, size, true);
+}
+void writeTextureAsset(std::ostream& out, const void* bytes, std::size_t size) {
+    writeImageAsset(out, bytes, size, false);
+}
 std::size_t assetDocumentBytes(const Json& document, std::size_t limit) {
     CountBuffer buffer(limit);
     std::ostream out(&buffer);

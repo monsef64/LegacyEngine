@@ -41,7 +41,7 @@ inline bool skyboxHDRPath(const std::string& path) {
     if (path.empty()) {
         return true;
     }
-    return materialExtensionEquals(path, ".hdr");
+    return materialExtensionEquals(path, ".hdr") || materialExtensionEquals(path, ".lehdr");
 }
 inline bool validSkybox(const Skybox& s) {
     auto color = [](float v) { return std::isfinite(v) && v >= 0 && v <= 100; };

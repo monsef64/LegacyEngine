@@ -426,7 +426,8 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
                 result.unchanged = true;
                 return result;
             }
-            if (!result.size || (!embeddedAsset(path) && result.size > 32 * 1024 * 1024)) {
+            if (!result.size || (!embeddedAsset(path) && !compressedTextureAsset(file) &&
+                                 result.size > 32 * 1024 * 1024)) {
                 throw std::runtime_error("Material texture exceeds 32 MiB or is empty");
             }
             if (embeddedAsset(path)) {
@@ -495,7 +496,9 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             }
             LowMemory::StagingReservation encodedStaging;
             encodedStaging.reserve(embeddedAsset(path) ? 32u * 1024 * 1024
-                                                       : std::size_t(result.size));
+                                   : compressedTextureAsset(file)
+                                       ? compressedImageBytes(file, 32u * 1024 * 1024)
+                                       : std::size_t(result.size));
             auto encoded = readAssetBytes(file, 32 * 1024 * 1024);
             int channels = 0;
             if (!stbi_info_from_memory(encoded.data(),

@@ -1,8 +1,8 @@
 #include "memory/budget.hpp"
 #include "project/tags.hpp"
 #include "scripting/gameplay_host.hpp"
-#include "scripting/lua_platform.hpp"
-#include "scripting/lua_runtime.hpp"
+#include "scripting/luau_platform.hpp"
+#include "scripting/luau_runtime.hpp"
 // Standalone game player: no editor windows, asset browser, project saving or tools.
 #include "animation/animation_system.hpp"
 #include "animation/bone_attachment_system.hpp"
@@ -109,12 +109,12 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     Navigation::System navigation;
     AudioSystem audio;
     InputState input;
-    LuaRuntime scripting;
+    LuauRuntime scripting;
     scripting.setEditorMode(false);
     configureScriptServices(scripting, world, assets, physics, levels, meshes, [&] {
         return package.metadata.value("name", std::string("Game"));
     });
-    scripting.setLogger([](const std::string& text) { SDL_Log("LuaScript: %s", text.c_str()); });
+    scripting.setLogger([](const std::string& text) { SDL_Log("LuauScript: %s", text.c_str()); });
 
     scripting.setInputQuery(
         [&](const std::string& name, int phase) { return input.button(name, phase); });

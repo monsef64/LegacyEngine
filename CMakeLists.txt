@@ -272,9 +272,9 @@ target_include_directories(legacy_audio PUBLIC src)
 target_link_libraries(legacy_audio PUBLIC legacy_miniaudio legacy_low_memory)
 
 
-add_library(legacy_thumbnails STATIC src/assets/texture_preview.cpp)
+add_library(legacy_thumbnails STATIC src/assets/texture_preview.cpp src/assets/image_import.cpp)
 target_include_directories(legacy_thumbnails PUBLIC src PRIVATE third_party/stb)
-target_link_libraries(legacy_thumbnails PUBLIC SDL3::SDL3 glad Threads::Threads)
+target_link_libraries(legacy_thumbnails PUBLIC SDL3::SDL3 glad Threads::Threads legacy_json)
 target_link_libraries(legacy_imgui PUBLIC legacy_thumbnails)
 
 # SIMD parser with a compatibility DOM bridge (no second text parse).
@@ -306,8 +306,8 @@ if(WIN32)
   target_link_libraries(legacy_game_export PRIVATE bcrypt)
 endif()
 
-# --- LuaJIT -------------------------------------------------------------
-include(cmake/LuaJIT.cmake)
+# --- Luau -------------------------------------------------------------
+include(cmake/Luau.cmake)
 
 # --- LegacyEngine -----------------------------------------------------------
 
@@ -328,13 +328,13 @@ endif()
 # Native integrated editor is editor-only; no UI is linked into gameplay scripts.
 target_sources(LegacyEngine PRIVATE third_party/texteditor/TextEditor.cpp)
 target_include_directories(LegacyEngine PRIVATE third_party/texteditor)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/lua-api.json" LEGACY_EDITOR_API)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/script-completion.json" LEGACY_EDITOR_TYPES)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/luau-api.json" LEGACY_EDITOR_API)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/extensions/legacyengine-luau/definitions/legacyengine.d.luau" LEGACY_EDITOR_TYPES)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/script_editor_api.hpp"
   "#pragma once\ninline constexpr const char* scriptEditorApi = R\"LEGACYAPI(${LEGACY_EDITOR_API})LEGACYAPI\";\ninline constexpr const char* scriptEditorTypes = R\"LEGACYTYPES(${LEGACY_EDITOR_TYPES})LEGACYTYPES\";\n")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/data/lua-api.json"
-  "${CMAKE_CURRENT_SOURCE_DIR}/data/script-completion.json")
+  "${CMAKE_CURRENT_SOURCE_DIR}/data/luau-api.json"
+  "${CMAKE_CURRENT_SOURCE_DIR}/extensions/legacyengine-luau/definitions/legacyengine.d.luau")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/robotomono/RobotoMono.ttf" LEGACY_CODE_FONT_HEX HEX)
 string(REGEX REPLACE "(..)" "0x\\1," LEGACY_CODE_FONT_BYTES "${LEGACY_CODE_FONT_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_code_font.hpp"

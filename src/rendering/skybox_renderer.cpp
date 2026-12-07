@@ -71,18 +71,7 @@ std::vector<unsigned char> readImage(const AssetManager& assets, const std::stri
     if (path.empty()) {
         throw std::runtime_error("Assign all six skybox faces, or an HDR panorama");
     }
-    auto file = assets.resolve(path);
-    auto bytes = std::filesystem::file_size(file);
-    if (bytes > 64 * 1024 * 1024) {
-        throw std::runtime_error("Skybox image exceeds 64 MiB");
-    }
-    std::ifstream in(file, std::ios::binary);
-    std::vector<unsigned char> data(static_cast<std::size_t>(bytes));
-    in.read(reinterpret_cast<char*>(data.data()), bytes);
-    if (!in) {
-        throw std::runtime_error("Cannot read skybox image");
-    }
-    return data;
+    return readAssetBytes(assets.resolve(path), 64u * 1024 * 1024);
 }
 std::string resourceStamp(const AssetManager& assets,
                           const std::string& key,
@@ -124,7 +113,10 @@ SkyboxDecoded decodeSkybox(const Skybox& sky, const AssetManager& assets, const 
     int faceSize = 0;
     for (std::size_t face = 0; face < out.paths.size(); ++face) {
         LowMemory::StagingReservation encodedStaging;
-        const auto encodedBytes = std::filesystem::file_size(assets.resolve(out.paths[face]));
+        const auto imagePath = assets.resolve(out.paths[face]);
+        const auto encodedBytes = compressedImageAsset(imagePath)
+                                      ? compressedImageBytes(imagePath, 64u * 1024 * 1024)
+                                      : std::filesystem::file_size(imagePath);
         if (encodedBytes > 64 * 1024 * 1024) {
             throw std::runtime_error("Skybox image exceeds 64 MiB");
         }
