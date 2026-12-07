@@ -13,4 +13,7 @@ std::string importModel(AssetManager& assets,
 void convertModelAsset(const std::filesystem::path& source,
                        const std::filesystem::path& destination);
 
-DocumentArray<Json> generateTextureMips(const DocumentBytes& encoded);
+// Returns no levels on an image decode failure, preserving the original texture.
+// Optional diagnostic explains the skip; later allocation/packing errors still propagate.
+DocumentArray<Json> generateTextureMips(const DocumentBytes& encoded,
+                                        std::string* diagnostic = nullptr);

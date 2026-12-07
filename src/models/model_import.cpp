@@ -3,6 +3,7 @@
 #include "models/mesh_lod.hpp"
 #include "models/source_scene.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <map>
 #include <set>
 #include <sstream>
@@ -402,8 +403,12 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                 auto& packedImage = embeddedAssets[embeddedAssetName(reference)];
                 packedImage = Json::object();
                 packedImage["format"] = "LegacyEngineImage";
-                auto mips = cookForStreaming ? generateTextureMips(generatedImages.at(file))
+                std::string mipWarning;
+                auto mips = cookForStreaming ? generateTextureMips(image, &mipWarning)
                                              : DocumentArray<Json>{};
+                if (!mipWarning.empty()) {
+                    warnings += file + ": " + mipWarning + "\n";
+                }
                 if (!mips.empty()) {
                     packedImage["mips"] = Json::array();
                     for (auto& mip : mips) {
@@ -570,6 +575,10 @@ void convertModelAsset(const std::filesystem::path& source,
     }
     rebaseModelReferences(
         document, source.filename().generic_string(), output.filename().generic_string());
+    // Prepare diagnostic strings before publishing. A diagnostic allocation
+    // failure must not report a failed conversion after the output exists.
+    const auto conversionWarnings = document.value("warnings", std::string{});
+    const auto sourceLabel = source.filename().string();
     std::filesystem::create_directories(output.parent_path());
     const auto staging =
         output.parent_path() /
@@ -596,4 +605,13 @@ void convertModelAsset(const std::filesystem::path& source,
         throw;
     }
     releaseModelContainerCache();
+    if (!conversionWarnings.empty()) {
+        // The editor captures converter stderr on success as well as failure;
+        // retain the same warnings in the cooked container for later inspection.
+        std::fprintf(stderr,
+                     "Model conversion warnings for '%s':\n%s",
+                     sourceLabel.c_str(),
+                     conversionWarnings.c_str());
+        std::fflush(stderr);
+    }
 }

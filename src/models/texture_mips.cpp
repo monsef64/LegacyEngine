@@ -3,31 +3,61 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+namespace {
+void* mipAllocate(std::size_t bytes) noexcept {
+    return LowMemory::ownedAllocate(LowMemory::Tag::Staging, bytes, alignof(std::max_align_t));
+}
+void* mipReallocate(void* pointer, std::size_t bytes) noexcept {
+    // stb uses realloc(NULL, size), notably for the first PNG IDAT chunk.
+    // The generic ownedReallocate helper intentionally cannot infer an allocation
+    // tag for a null pointer, so supply it here rather than changing its contract.
+    return pointer ? LowMemory::ownedReallocate(pointer, bytes) : mipAllocate(bytes);
+}
+} // namespace
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
-#define STBI_MALLOC(n)                                                                             \
-    LowMemory::ownedAllocate(LowMemory::Tag::Staging, (n), alignof(std::max_align_t))
-#define STBI_REALLOC(p, n) LowMemory::ownedReallocate((p), (n))
+#define STBI_MALLOC(n) mipAllocate(n)
+#define STBI_REALLOC(p, n) mipReallocate((p), (n))
 #define STBI_FREE(p) LowMemory::ownedFree(p)
 #include <stb_image.h>
 
 // Offline-only decode. Each reduced level becomes a separate independently
 // compressed container member. Level zero retains the original encoded image.
-DocumentArray<Json> generateTextureMips(const DocumentBytes& encoded) {
+DocumentArray<Json> generateTextureMips(const DocumentBytes& encoded, std::string* diagnostic) {
+    if (diagnostic) {
+        diagnostic->clear();
+    }
+    auto decodeWarning = [&] {
+        if (diagnostic) {
+            const auto* reason = stbi_failure_reason();
+            *diagnostic =
+                std::string(
+                    "Mip generation skipped; original encoded texture retained. Decoder: ") +
+                (reason ? reason : "unknown image decoding failure");
+        }
+    };
     DocumentArray<Json> levels;
     int width = 0, height = 0, channels = 0;
-    if (encoded.empty() || encoded.size() > 32 * 1024 * 1024 ||
-        !stbi_info_from_memory(encoded.data(), int(encoded.size()), &width, &height, &channels) ||
-        width <= 0 || height <= 0 || width > 4096 || height > 4096 || (width == 1 && height == 1)) {
-        return levels; // Preserve the original asset's existing runtime decoder path.
+    if (encoded.empty() || encoded.size() > 32 * 1024 * 1024) {
+        return levels;
+    }
+    if (!stbi_info_from_memory(encoded.data(), int(encoded.size()), &width, &height, &channels)) {
+        decodeWarning();
+        return levels;
+    }
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || (width == 1 && height == 1)) {
+        return levels;
     }
     using Pixels = std::unique_ptr<unsigned char, decltype(&LowMemory::ownedFree)>;
     Pixels pixels(
         stbi_load_from_memory(encoded.data(), int(encoded.size()), &width, &height, &channels, 4),
         LowMemory::ownedFree);
     if (!pixels) {
-        throw std::runtime_error("Cannot decode imported texture mip source");
+        // Mips are an optional optimization. Keep level zero and its material
+        // binding even if this decoder cannot allocate/decode the image.
+        decodeWarning();
+        return levels;
     }
     // Match the material loader's bottom-up upload convention.
     const auto row = std::size_t(width) * 4;

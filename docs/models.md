@@ -278,3 +278,20 @@ the same terminal formatter, even though it does not initialize the editor.
 These diagnostic/UV compatibility edits have not been compiled or run. A specific
 GLB failure still requires its full captured error or source file to establish
 the root cause; no blanket compatibility claim is made.
+
+
+### Optional texture mip decode failures
+
+The offline mip decoder supplies the full realloc contract to stb_image, including
+realloc(NULL, size) for the first PNG IDAT allocation. The generic tagged allocator
+cannot infer a tag for a null pointer, so the stb adapter performs that initial
+allocation explicitly with its Staging tag.
+
+If image header/pixel decoding still fails, conversion retains the original
+encoded image and material reference, omits precomputed mips for that texture,
+and records a warning with the texture member and stb failure reason. Successful
+conversion warnings are also emitted to converter stderr and relayed by the
+editor as warnings. A malformed/unsupported original texture may still fail to
+render; this fallback only makes optional mip decoding nonfatal. Allocation errors
+while building later mip levels or packing the model still propagate normally.
+This fix was statically inspected only; no compilation or runtime checks were run.
