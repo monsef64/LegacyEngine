@@ -180,30 +180,14 @@ if(NOT PRECOMPILED_LIBS)
     endif()
   endif()
 
-  # --- Assimp: static OBJ and glTF/GLB model import --------------------------
-  set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_INSTALL OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_NO_EXPORT ON CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
-  get_cmake_property(legacy_cache_variables CACHE_VARIABLES)
-  foreach(variable IN LISTS legacy_cache_variables)
-    if(variable MATCHES "^ASSIMP_BUILD_.*_IMPORTER$" AND NOT variable MATCHES "^ASSIMP_BUILD_(OBJ|GLTF|FBX)_IMPORTER$")
-      set(${variable} OFF CACHE BOOL "" FORCE)
-    endif()
-  endforeach()
-  set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_OBJ_IMPORTER ON CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_GLTF_IMPORTER ON CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_FBX_IMPORTER ON CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_MDL_IMPORTER OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_MD2_IMPORTER OFF CACHE BOOL "" FORCE)
-  set(ASSIMP_BUILD_BLEND_IMPORTER OFF CACHE BOOL "" FORCE)
-  FetchContent_Declare(assimp
-    URL https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz)
-  FetchContent_MakeAvailable(assimp)
+  # zlib is an engine document dependency, independent of model importers.
+  set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(zlib
+    URL https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz)
+  FetchContent_MakeAvailable(zlib)
+  set_target_properties(zlib PROPERTIES EXCLUDE_FROM_ALL TRUE)
+  target_include_directories(zlibstatic PUBLIC
+    $<BUILD_INTERFACE:${zlib_SOURCE_DIR}> $<BUILD_INTERFACE:${zlib_BINARY_DIR}>)
   set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
   set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
@@ -215,11 +199,13 @@ if(NOT PRECOMPILED_LIBS)
 
 endif()
 
-add_library(legacy_models STATIC src/models/model_import.cpp)
+add_library(legacy_models STATIC src/models/model_import.cpp
+  src/models/source_scene.cpp src/models/source_obj.cpp src/models/source_gltf.cpp
+  src/models/source_m3d.cpp src/models/source_vox.cpp)
 target_include_directories(legacy_models PUBLIC src)
 target_sources(legacy_models PRIVATE src/models/mesh_lod.cpp src/models/texture_mips.cpp)
-target_include_directories(legacy_models PRIVATE third_party/stb)
-target_link_libraries(legacy_models PUBLIC assimp::assimp legacy_json PRIVATE meshoptimizer)
+target_include_directories(legacy_models PRIVATE third_party/stb third_party/model_loaders)
+target_link_libraries(legacy_models PUBLIC legacy_json PRIVATE meshoptimizer)
 
 # Opt-in allocation poisoning and shutdown leak diagnostics for low-memory adopters.
 option(LEGACY_MEMORY_DEBUG "Poison low-memory allocations and report live owners" OFF)
@@ -297,9 +283,6 @@ target_include_directories(legacy_simdjson SYSTEM PUBLIC third_party/simdjson)
 add_library(legacy_json STATIC src/project/json_io.cpp src/project/model_container.cpp)
 target_sources(legacy_json PRIVATE src/assets/image_write.cpp)
 target_include_directories(legacy_json PUBLIC src)
-if(NOT PRECOMPILED_LIBS)
-  target_include_directories(legacy_json PRIVATE ${assimp_SOURCE_DIR}/contrib/zlib ${assimp_BINARY_DIR}/contrib/zlib)
-endif()
 target_link_libraries(legacy_json PUBLIC legacy_low_memory PRIVATE legacy_simdjson zlibstatic libzstd_static legacy_models)
 # Level storage/transitions have no dependency on Lua or the editor.
 add_library(legacy_levels STATIC src/levels/level_system.cpp)

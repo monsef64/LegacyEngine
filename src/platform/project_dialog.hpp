@@ -46,7 +46,8 @@ class ProjectDialog {
         const std::string extensions = modelImportExtensions();
         const Filter filters[]{{"3D Models", extensions.c_str()},
                                {"glTF / GLB", "gltf;glb"},
-                               {"Autodesk FBX", "fbx"},
+                               {"Model3D", "m3d"},
+                               {"MagicaVoxel", "vox"},
                                {"Wavefront OBJ", "obj"},
                                {"LegacyEngine Mesh", "lemesh"},
                                {"Script", "luau;lua;ls"},

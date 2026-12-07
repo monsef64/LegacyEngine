@@ -163,7 +163,7 @@ jobs:
           python3 tools/collect_licenses.py build
           cp -r data "$package/"
           test -s "$package/data/license/SDL3.txt"
-          test -s "$package/data/license/assimp.txt"
+          test -s "$package/data/license/model-loaders/cgltf.h.txt"
           tar -czf "$package.tar.gz" "$package"
 
           echo "PACKAGE=$package" >> "$GITHUB_ENV"

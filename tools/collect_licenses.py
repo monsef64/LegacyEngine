@@ -50,17 +50,18 @@ copy(ROOT / 'third_party/simdjson/LICENSE', 'Apache-2.0.txt')
 for folder, filename, target in [
     ('sdl3', 'LICENSE.txt', 'SDL3.txt'), ('jolt', 'LICENSE', 'Jolt.txt'),
     ('imgui', 'LICENSE.txt', 'DearImGui.txt'), ('imguizmo', 'LICENSE', 'ImGuizmo.txt'),
-    ('assimp', 'LICENSE', 'assimp.txt'), ('meshoptimizer', 'LICENSE.md', 'meshoptimizer.txt'), ('recastnavigation', 'License.txt', 'RecastNavigation.txt')]:
+    ('meshoptimizer', 'LICENSE.md', 'meshoptimizer.txt'), ('recastnavigation', 'License.txt', 'RecastNavigation.txt')]:
     copy(args.build / '_deps' / (folder + '-src') / filename, target)
-for dependency, subtree in [('assimp', 'contrib'), ('sdl3', 'src')]:
+# New SDKs keep zlib as a standalone dependency. The checked-in zlib notice
+# also covers legacy SDKs whose archive stores the same ABI under a former importer.
+zlib_notice = args.build / '_deps/zlib-src/LICENSE'
+if zlib_notice.is_file():
+    copy(zlib_notice, 'zlib.txt')
+for dependency, subtree in [('sdl3', 'src')]:
     source = args.build / '_deps' / (dependency + '-src') / subtree
     for path in sorted(source.rglob('*')):
         if path.is_file() and path.name.lower().startswith(('license', 'unlicense', 'copying', 'notice')):
             copy(path, Path(dependency + '-bundled') / path.relative_to(source))
-for source, target in [
-    ('pugixml/src/pugixml.hpp', 'pugixml.txt'), ('Open3DGC/o3dgcCommon.h', 'Open3DGC.txt'),
-    ('Open3DGC/o3dgcArithmeticCodec.cpp', 'Open3DGC-ArithmeticCodec.txt'),
-    ('unzip/unzip.h', 'MiniZip.txt'), ('zip/src/miniz.h', 'miniz.txt'),
-    ('stb/stb_image.h', 'stb_image.txt')]:
-    comments(args.build / '_deps/assimp-src/contrib' / source, 'assimp-bundled/' + target)
+for name in ('tinyobj_loader_c.h', 'cgltf.h', 'm3d.h', 'vox_loader.h'):
+    comments(ROOT / 'third_party/model_loaders' / name, 'model-loaders/' + name + '.txt')
 print(f'Refreshed notices in {out}')

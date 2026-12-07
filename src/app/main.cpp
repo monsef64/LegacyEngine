@@ -3640,7 +3640,7 @@ int engineMain(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
-    // Run this mode as a separate process to keep Assimp and conversion scratch
+    // Run this mode as a separate process to keep decoder and conversion scratch
     // out of the interactive editor. No window, GL context or project is opened.
     if (argc >= 2 && std::strcmp(argv[1], "--convert-model") == 0) {
         if (argc != 4) {

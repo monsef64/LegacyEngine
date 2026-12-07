@@ -107,7 +107,7 @@ find_package(Threads REQUIRED)
 include("${_sdk_root}/LegacyDependenciesConfig.cmake")
 # Required targets must be genuinely imported binary/interface targets. No silent
 # source fallback: missing dependencies stop configuration immediately.
-foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt assimp::assimp
+foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt
     zlibstatic libzstd_static legacy_imgui_core imguizmo)
   if(NOT TARGET ${_target})
     message(FATAL_ERROR "Precompiled dependency SDK is missing target ${_target}")
@@ -127,16 +127,23 @@ foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt assimp::ass
     endif()
   endif()
 endforeach()
-# Assimp's bundled zlib target does not publish its header directories. Source
-# mode adds them to legacy_json directly; reconstruct that usage requirement for
-# the relocated v1 SDK rather than accidentally using host /usr/include/zlib.h.
-set(_sdk_zlib_source "${_sdk_root}/_deps/assimp-src/contrib/zlib")
-set(_sdk_zlib_generated "${_sdk_root}/_deps/assimp-build/contrib/zlib")
-if(EXISTS "${_sdk_root}/_deps/assimp-src")
-  if(NOT EXISTS "${_sdk_zlib_source}/zlib.h" OR NOT EXISTS "${_sdk_zlib_generated}/zconf.h")
-    message(FATAL_ERROR "Dependency SDK is missing bundled zlib.h or generated zconf.h")
+# New SDKs export standalone zlib's include paths. Previously published SDKs
+# locate the same zlib ABI in their former bundled layout; no model importer
+# target is required or linked by the engine.
+set(_sdk_zlib_source "${_sdk_root}/_deps/zlib-src")
+set(_sdk_zlib_generated "${_sdk_root}/_deps/zlib-build")
+if(NOT EXISTS "${_sdk_zlib_source}/zlib.h")
+  file(GLOB _sdk_legacy_zlib "${_sdk_root}/_deps/*-src/contrib/zlib/zlib.h")
+  list(LENGTH _sdk_legacy_zlib _sdk_legacy_zlib_count)
+  if(_sdk_legacy_zlib_count EQUAL 1)
+    list(GET _sdk_legacy_zlib 0 _sdk_zlib_header)
+    get_filename_component(_sdk_zlib_source "${_sdk_zlib_header}" DIRECTORY)
+    string(REPLACE "-src/" "-build/" _sdk_zlib_generated "${_sdk_zlib_source}")
   endif()
-  set_property(TARGET zlibstatic APPEND PROPERTY INTERFACE_INCLUDE_DIRECTORIES
-    "${_sdk_zlib_generated}" "${_sdk_zlib_source}")
 endif()
+if(NOT EXISTS "${_sdk_zlib_source}/zlib.h" OR NOT EXISTS "${_sdk_zlib_generated}/zconf.h")
+  message(FATAL_ERROR "Dependency SDK is missing zlib.h or generated zconf.h")
+endif()
+set_property(TARGET zlibstatic APPEND PROPERTY INTERFACE_INCLUDE_DIRECTORIES
+  "${_sdk_zlib_generated}" "${_sdk_zlib_source}")
 message(STATUS "LegacyEngine: precompiled dependency SDK ${_sdk_root} (no fetched dependency compilation)")

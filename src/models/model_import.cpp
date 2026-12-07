@@ -1,131 +1,31 @@
 #include "models/model_import.hpp"
 #include "materials/material_io.hpp"
 #include "models/mesh_lod.hpp"
+#include "models/source_scene.hpp"
 #include <algorithm>
-#include <assimp/DefaultIOSystem.h>
-#include <assimp/Importer.hpp>
-#include <assimp/config.h>
-#include <assimp/material.h>
-#include <assimp/postprocess.h>
-#include <assimp/scene.h>
 #include <map>
 #include <set>
 #include <sstream>
 
 std::string modelImportExtensions() {
-    return "obj;gltf;glb;fbx";
+    return "obj;gltf;glb;m3d;vox";
 }
 
 bool importableModel(const std::filesystem::path& path) {
     const auto extension = AssetManager::extension(path);
     return extension == ".obj" || extension == ".gltf" || extension == ".glb" ||
-           extension == ".fbx";
+           extension == ".m3d" || extension == ".vox";
 }
 Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreaming) {
     if (!importableModel(source.string())) {
-        throw std::runtime_error("Supported model formats: OBJ, GLB, glTF and FBX only");
+        throw std::runtime_error("Supported model formats: OBJ, GLB, glTF, M3D and VOX only");
     }
     if (!std::filesystem::is_regular_file(source) ||
         std::filesystem::file_size(source) > 256 * 1024 * 1024) {
         throw std::runtime_error("Model source must be a file smaller than 256 MiB");
     }
-    Assimp::Importer importer;
-    importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY, true);
-    const auto* scene = importer.ReadFile(
-        source.string(),
-        aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_ValidateDataStructure |
-            aiProcess_SortByPType | aiProcess_PopulateArmatureData);
-    if (!scene || !scene->HasMeshes()) {
-        throw std::runtime_error(std::string("Assimp import failed for ") +
-                                 source.filename().string() + ": " + importer.GetErrorString());
-    }
-    if (scene->mNumAnimations > 256u) {
-        throw std::runtime_error("Too many model animations");
-    }
-    auto matrix = [](const aiMatrix4x4& m) {
-        Json a = Json::array();
-        for (int c = 0; c < 4; ++c) {
-            for (int r = 0; r < 4; ++r) {
-                a.push_back(m[r][c]);
-            }
-        }
-        return a;
-    };
-    Json nodes = Json::array();
-    DocumentMap<std::string, int> nodeIds;
-    DocumentMap<const aiNode*, int> nodePointers;
-    DocumentArray<std::pair<unsigned, int>> meshNodes;
-    auto visit = [&](auto&& self, const aiNode* node, int parent) -> void {
-        if (nodes.size() >= 4096) {
-            throw std::runtime_error("Model exceeds 4096 skeleton nodes");
-        }
-        int id = int(nodes.size());
-        nodeIds.emplace(node->mName.C_Str(), id);
-        nodePointers[node] = id;
-        aiVector3D scale, pos;
-        aiQuaternion rot;
-        node->mTransformation.Decompose(scale, rot, pos);
-        nodes.push_back({{"name", node->mName.C_Str()},
-                         {"parent", parent},
-                         {"matrix", matrix(node->mTransformation)},
-                         {"position", {pos.x, pos.y, pos.z}},
-                         {"rotation", {rot.x, rot.y, rot.z, rot.w}},
-                         {"scale", {scale.x, scale.y, scale.z}}});
-        for (unsigned i = 0; i < node->mNumMeshes; ++i) {
-            meshNodes.push_back({node->mMeshes[i], id});
-        }
-        for (unsigned i = 0; i < node->mNumChildren; ++i) {
-            self(self, node->mChildren[i], id);
-        }
-    };
-    visit(visit, scene->mRootNode, -1);
-    Json animations = Json::array();
-    std::size_t keyCount = 0;
-    for (unsigned i = 0; i < scene->mNumAnimations; ++i) {
-        const auto* a = scene->mAnimations[i];
-        double rate = a->mTicksPerSecond > 0 ? a->mTicksPerSecond : 25;
-        double duration = a->mDuration / rate;
-        if (!std::isfinite(duration) || duration <= 0 || duration > 86400) {
-            throw std::runtime_error("Invalid model animation duration");
-        }
-        Json channels = Json::array();
-        for (unsigned c = 0; c < a->mNumChannels; ++c) {
-            const auto* ch = a->mChannels[c];
-            auto found = nodeIds.find(ch->mNodeName.C_Str());
-            if (found == nodeIds.end()) {
-                throw std::runtime_error("Animation references missing node");
-            }
-            keyCount += ch->mNumPositionKeys + ch->mNumRotationKeys + ch->mNumScalingKeys;
-            if (keyCount > 1000000) {
-                throw std::runtime_error("Model animation key limit exceeded");
-            }
-            Json positions = Json::array(), rotations = Json::array(), scales = Json::array();
-            for (unsigned k = 0; k < ch->mNumPositionKeys; ++k) {
-                auto v = ch->mPositionKeys[k];
-                positions.push_back({v.mTime / rate, v.mValue.x, v.mValue.y, v.mValue.z});
-            }
-            for (unsigned k = 0; k < ch->mNumRotationKeys; ++k) {
-                auto v = ch->mRotationKeys[k];
-                rotations.push_back(
-                    {v.mTime / rate, v.mValue.x, v.mValue.y, v.mValue.z, v.mValue.w});
-            }
-            for (unsigned k = 0; k < ch->mNumScalingKeys; ++k) {
-                auto v = ch->mScalingKeys[k];
-                scales.push_back({v.mTime / rate, v.mValue.x, v.mValue.y, v.mValue.z});
-            }
-            channels.push_back({{"node", found->second},
-                                {"positions", positions},
-                                {"rotations", rotations},
-                                {"scales", scales}});
-        }
-        if (a->mNumMeshChannels || a->mNumMorphMeshChannels) {
-            throw std::runtime_error(
-                "Morph/vertex animations are not supported; skeletal animations are supported");
-        }
-        animations.push_back({{"name", a->mName.length ? a->mName.C_Str() : "Animation"},
-                              {"duration", duration},
-                              {"channels", channels}});
-    }
+    auto scene = SourceModels::load(source);
+    Json nodes = std::move(scene.nodes), animations = std::move(scene.animations);
     const auto path = source.filename().generic_string();
     const auto prefix = std::filesystem::path{};
     DocumentArray<std::string> generated;
@@ -150,125 +50,54 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
     Json parts = Json::array();
     DocumentMap<unsigned, std::string> materials;
     std::size_t count = 0;
-    std::string warnings;
+    std::string warnings = std::move(scene.warnings);
     try {
-        auto texture = [&](const aiMaterial* material,
-                           aiTextureType type,
-                           const std::string& label) {
-            aiString name;
-            if (material->GetTexture(type, 0, &name) != AI_SUCCESS) {
+        auto texture = [&](const SourceModels::Texture& value, const std::string& label) {
+            if (value.name.empty()) {
                 return std::string{};
             }
             const auto before = generated.size();
             try {
-                if (const auto* embedded = scene->GetEmbeddedTexture(name.C_Str())) {
-                    const std::string ext =
-                        embedded->mHeight == 0 ? std::string(embedded->achFormatHint) : "tga";
-                    const auto file = allocateChild(label + "." + (ext == "jpeg" ? "jpg" : ext));
-                    if (!materialTexturePath(file)) {
-                        throw std::runtime_error("Unsupported embedded texture format");
-                    }
-                    std::basic_ostringstream<char, std::char_traits<char>, JsonAllocator<char>> out(
-                        std::ios::binary);
-                    if (!embedded->mHeight) {
-                        if (embedded->mWidth > 32 * 1024 * 1024) {
-                            throw std::runtime_error("Embedded texture too large");
-                        }
-                        out.write(reinterpret_cast<const char*>(embedded->pcData),
-                                  embedded->mWidth);
-                    } else {
-                        if (embedded->mWidth > 16384 || embedded->mHeight > 16384 ||
-                            std::uint64_t(embedded->mWidth) * embedded->mHeight >
-                                (32ull * 1024 * 1024 - 18) / 4) {
-                            throw std::runtime_error("Embedded texture too large");
-                        }
-                        unsigned char header[18]{};
-                        header[2] = 2;
-                        header[12] = embedded->mWidth & 255;
-                        header[13] = embedded->mWidth >> 8;
-                        header[14] = embedded->mHeight & 255;
-                        header[15] = embedded->mHeight >> 8;
-                        header[16] = 32;
-                        header[17] = 0x28;
-                        out.write(reinterpret_cast<const char*>(header), 18);
-                        for (unsigned i = 0; i < embedded->mWidth * embedded->mHeight; ++i) {
-                            const auto& p = embedded->pcData[i];
-                            const unsigned char bgra[]{p.b, p.g, p.r, p.a};
-                            out.write(reinterpret_cast<const char*>(bgra), 4);
-                        }
-                    }
-                    const auto encoded = out.str();
-                    generatedImages[file] = {encoded.begin(), encoded.end()};
-                    if (!out) {
-                        throw std::runtime_error("Cannot copy embedded texture");
-                    }
-                    return file;
-                }
-                std::string textureName = name.C_Str();
-                std::replace(textureName.begin(), textureName.end(), '\\', '/');
-                const auto file = std::filesystem::path(textureName).is_absolute()
-                                      ? std::filesystem::path(textureName)
-                                      : source.parent_path() / textureName;
-                if (!materialTexturePath(file.filename().string())) {
+                auto extension = AssetManager::extension(value.name);
+                if (!materialTexturePath("image" + extension)) {
                     throw std::runtime_error("Unsupported texture format");
                 }
-                if (std::filesystem::is_symlink(file) || !std::filesystem::is_regular_file(file) ||
-                    std::filesystem::file_size(file) > 256ull * 1024 * 1024) {
-                    throw std::runtime_error("Invalid or oversized model texture");
-                }
-                const auto copied = allocateChild(label + file.extension().string());
-                std::ifstream input(file, std::ios::binary);
-                if (!input) {
-                    throw std::runtime_error("Cannot read model texture");
-                }
-                // Size the actual opened stream before allocating; a path stat
-                // alone cannot bound an iterator read if the file grows.
-                input.seekg(0, std::ios::end);
-                const auto end = input.tellg();
-                if (end < 0 || std::uint64_t(end) > 32ull * 1024 * 1024) {
-                    throw std::runtime_error("Packed texture exceeds 32 MiB");
-                }
-                input.seekg(0);
-                DocumentBytes bytes(static_cast<std::size_t>(end));
-                if (!bytes.empty()) {
-                    input.read(reinterpret_cast<char*>(bytes.data()),
-                               std::streamsize(bytes.size()));
-                }
-                if (!input || input.peek() != std::char_traits<char>::eof()) {
-                    throw std::runtime_error("Model texture changed/truncated while reading");
-                }
-                generatedImages[copied] = std::move(bytes);
-                return copied;
+                auto bytes = value.bytes.empty()
+                                 ? SourceModels::readFile(value.name, 32 * 1024 * 1024)
+                                 : value.bytes;
+                const auto file = allocateChild(label + extension);
+                generatedImages[file] = std::move(bytes);
+                return file;
             } catch (const std::exception& error) {
                 while (generated.size() > before) {
                     generatedImages.erase(generated.back());
                     subAssetNames.erase(generated.back());
                     generated.pop_back();
                 }
-                warnings += std::string(name.C_Str()) + ": " + error.what() + "\n";
+                warnings += value.name + ": " + error.what() + "\n";
                 return std::string{};
             }
         };
-        for (unsigned instance = 0; instance < meshNodes.size(); ++instance) {
-            const unsigned m = meshNodes[instance].first;
-            const auto* mesh = scene->mMeshes[m];
+        for (unsigned instance = 0; instance < scene.meshes.size(); ++instance) {
+            const unsigned m = instance;
+            const auto* mesh = &scene.meshes[instance];
             struct Face {
                 unsigned index;
                 Vec3 center;
             };
             DocumentArray<Face> faces;
-            faces.reserve(std::min<std::size_t>(mesh->mNumFaces, maxModelVertices / 3));
-            for (unsigned f = 0; f < mesh->mNumFaces; ++f) {
-                const auto& face = mesh->mFaces[f];
-                if (face.mNumIndices != 3) {
+            faces.reserve(std::min<std::size_t>(mesh->faces.size(), maxModelVertices / 3));
+            for (unsigned f = 0; f < mesh->faces.size(); ++f) {
+                const auto& face = mesh->faces[f];
+                if (face.size() != 3) {
                     continue;
                 }
                 Vec3 center{};
                 for (unsigned i = 0; i < 3; ++i) {
-                    if (face.mIndices[i] >= mesh->mNumVertices) {
+                    if (face[i] >= mesh->positions.size()) {
                         throw std::runtime_error("Invalid mesh index");
                     }
-                    const auto& v = mesh->mVertices[face.mIndices[i]];
+                    const auto& v = mesh->positions[face[i]];
                     if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
                         std::abs(v.x) > 1e6f || std::abs(v.y) > 1e6f || std::abs(v.z) > 1e6f) {
                         throw std::runtime_error("Invalid source coordinates");
@@ -280,7 +109,7 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                 }
                 faces.push_back({f, center});
             }
-            const bool split = mesh->mNumBones == 0 && scene->mNumAnimations == 0;
+            const bool split = mesh->bones.size() == 0 && animations.size() == 0;
             constexpr std::size_t chunkFaces = 8192;
             // Median partitions on the longest centroid axis keep nearby faces
             // in the same bounded chunk without changing triangle winding.
@@ -327,15 +156,15 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                 // Only source vertices need temporary influence lists; expanded
                 // triangle weights are written directly to compact CSR buffers.
                 DocumentArray<DocumentArray<std::pair<unsigned, float>>> vertexWeights;
-                if (mesh->mNumBones > 4096) {
+                if (mesh->bones.size() > 4096) {
                     throw std::runtime_error("Too many mesh bones");
                 }
-                if (mesh->mNumBones) {
-                    vertexWeights.resize(mesh->mNumVertices);
+                if (mesh->bones.size()) {
+                    vertexWeights.resize(mesh->positions.size());
                 }
                 std::size_t triangleVertices = 0;
                 for (std::size_t f = chunkBegin; f < chunkEnd; ++f) {
-                    if (mesh->mFaces[faces[f].index].mNumIndices == 3) {
+                    if (mesh->faces[faces[f].index].size() == 3) {
                         if (triangleVertices > maxModelVertices - 3) {
                             throw std::runtime_error("Model vertex limit exceeded");
                         }
@@ -345,57 +174,53 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                 if (triangleVertices > maxModelVertices - count) {
                     throw std::runtime_error("Model vertex limit exceeded");
                 }
-                if (!mesh->mNumBones) {
-                    if (mesh->mNumVertices > maxModelVertices) {
+                if (!mesh->bones.size()) {
+                    if (mesh->positions.size() > maxModelVertices) {
                         throw std::runtime_error("Source vertex limit exceeded");
                     }
-                    remap.resize(mesh->mNumVertices, UINT32_MAX);
+                    remap.resize(mesh->positions.size(), UINT32_MAX);
                     indices.reserve(triangleVertices * 4);
                 }
-                vertices.reserve((mesh->mNumBones ? triangleVertices
-                                                  : std::min<std::size_t>(triangleVertices,
-                                                                          mesh->mNumVertices)) *
-                                 32);
-                if (mesh->mNumBones) {
+                vertices.reserve(
+                    (mesh->bones.size()
+                         ? triangleVertices
+                         : std::min<std::size_t>(triangleVertices, mesh->positions.size())) *
+                    32);
+                if (mesh->bones.size()) {
                     packedWeights.resize((triangleVertices + 1) * 4);
                 }
-                for (unsigned b = 0; b < mesh->mNumBones; ++b) {
-                    const auto* bone = mesh->mBones[b];
-                    auto found = nodeIds.find(bone->mName.C_Str());
-                    if (found == nodeIds.end()) {
+                for (unsigned b = 0; b < mesh->bones.size(); ++b) {
+                    const auto& bone = mesh->bones[b];
+                    if (bone.node < 0 || std::size_t(bone.node) >= nodes.size()) {
                         throw std::runtime_error("Missing bone node");
                     }
-                    const int boneNode = bone->mNode && nodePointers.count(bone->mNode)
-                                             ? nodePointers.at(bone->mNode)
-                                             : found->second;
-                    bones.push_back({{"node", boneNode}, {"offset", matrix(bone->mOffsetMatrix)}});
-                    for (unsigned w = 0; w < bone->mNumWeights; ++w) {
-                        const auto value = bone->mWeights[w];
-                        if (value.mVertexId >= mesh->mNumVertices ||
-                            !std::isfinite(value.mWeight) || value.mWeight < 0) {
+                    bones.push_back({{"node", bone.node}, {"offset", bone.offset}});
+                    for (const auto& value : bone.weights) {
+                        if (value.first >= mesh->positions.size() || !std::isfinite(value.second) ||
+                            value.second < 0) {
                             throw std::runtime_error("Invalid bone weight");
                         }
-                        if (vertexWeights[value.mVertexId].size() >= 4096) {
+                        if (vertexWeights[value.first].size() >= 4096) {
                             throw std::runtime_error("Too many vertex influences");
                         }
-                        vertexWeights[value.mVertexId].push_back({b, value.mWeight});
+                        vertexWeights[value.first].push_back({b, value.second});
                     }
                 }
 
                 // Reserve the final CSR payload once. Do not grow or concatenate a
                 // second full expanded influence buffer during packing.
-                if (mesh->mNumBones) {
+                if (mesh->bones.size()) {
                     std::size_t pairs = 0;
                     for (std::size_t f = chunkBegin; f < chunkEnd; ++f) {
-                        const auto& face = mesh->mFaces[faces[f].index];
-                        if (face.mNumIndices != 3) {
+                        const auto& face = mesh->faces[faces[f].index];
+                        if (face.size() != 3) {
                             continue;
                         }
                         for (unsigned i = 0; i < 3; ++i) {
-                            if (face.mIndices[i] >= mesh->mNumVertices) {
+                            if (face[i] >= mesh->positions.size()) {
                                 throw std::runtime_error("Invalid mesh index");
                             }
-                            const auto n = vertexWeights[face.mIndices[i]].size();
+                            const auto n = vertexWeights[face[i]].size();
                             if (n > 16 * 1024 * 1024 - pairs) {
                                 throw std::runtime_error("Skin influences exceed 128 MiB");
                             }
@@ -405,37 +230,36 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                     packedWeights.reserve(packedWeights.size() + pairs * 8);
                 }
                 for (std::size_t f = chunkBegin; f < chunkEnd; ++f) {
-                    const auto& face = mesh->mFaces[faces[f].index];
-                    if (face.mNumIndices != 3) {
+                    const auto& face = mesh->faces[faces[f].index];
+                    if (face.size() != 3) {
                         continue;
                     }
                     if ((count += 3) > maxModelVertices) {
                         throw std::runtime_error("Model exceeds 500,000 triangles");
                     }
                     for (unsigned i = 0; i < 3; ++i) {
-                        const auto index = face.mIndices[i];
-                        if (index >= mesh->mNumVertices) {
+                        const auto index = face[i];
+                        if (index >= mesh->positions.size()) {
                             throw std::runtime_error("Invalid mesh index");
                         }
-                        const auto& p = mesh->mVertices[index];
+                        const auto& p = mesh->positions[index];
                         const auto n =
-                            mesh->HasNormals() ? mesh->mNormals[index] : aiVector3D(0, 1, 0);
-                        const auto uv = mesh->HasTextureCoords(0) ? mesh->mTextureCoords[0][index]
-                                                                  : aiVector3D();
+                            !mesh->normals.empty() ? mesh->normals[index] : Vec3{0, 1, 0};
+                        const auto uv = !mesh->uv.empty() ? mesh->uv[index] : Vec3{};
                         if (!validModelVertex({{p.x, p.y, p.z}, {n.x, n.y, n.z}, uv.x, uv.y})) {
                             throw std::runtime_error("Invalid model vertex");
                         }
-                        if (mesh->mNumBones || remap[index] == UINT32_MAX) {
-                            if (!mesh->mNumBones) {
+                        if (mesh->bones.size() || remap[index] == UINT32_MAX) {
+                            if (!mesh->bones.size()) {
                                 remap[index] = std::uint32_t(vertices.size() / 32);
                             }
                             ModelBuffers::appendVertex(
                                 vertices, {{p.x, p.y, p.z}, {n.x, n.y, n.z}, uv.x, uv.y});
                         }
-                        if (!mesh->mNumBones) {
+                        if (!mesh->bones.size()) {
                             ModelBuffers::append(indices, remap[index]);
                         }
-                        if (mesh->mNumBones) {
+                        if (mesh->bones.size()) {
                             ModelBuffers::setUint32(
                                 packedWeights, (vertices.size() / 32 - 1) * 4, influenceCount);
                             for (const auto& influence : vertexWeights[index]) {
@@ -457,8 +281,8 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                     (faces.size() > batchSize ? "_Chunk_" + std::to_string(chunkBegin / batchSize)
                                               : "") +
                     ".mesh");
-                if (mesh->mName.length) {
-                    subAssetNames[meshPath] = mesh->mName.C_Str();
+                if (!mesh->name.empty()) {
+                    subAssetNames[meshPath] = mesh->name.c_str();
                 }
                 // Initializer-list JSON construction can copy even moved values
                 // through const list elements. Assign payloads directly to transfer
@@ -475,7 +299,7 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                     packedMesh["indexEncoding"] = "u32le";
                     packedMesh["indices"] = Json::binary(std::move(indices));
                 }
-                if (mesh->mNumBones) {
+                if (mesh->bones.size()) {
                     ModelBuffers::setUint32(packedWeights, triangleVertices * 4, influenceCount);
                     packedMesh["weightEncoding"] = "csr-u32-f32le";
                     packedMesh["weights"] = Json::binary(std::move(packedWeights));
@@ -484,7 +308,7 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                     packedMesh["weights"] = Json::array();
                 }
                 packedMesh["bones"] = std::move(bones);
-                packedMesh["node"] = meshNodes[instance].second;
+                packedMesh["node"] = mesh->node;
                 if (split && cookForStreaming) {
                     auto lods = generateChunkLODs(packedMesh);
                     if (!lods.empty()) {
@@ -505,35 +329,24 @@ Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreamin
                         }
                     }
                 }
-                auto found = materials.find(mesh->mMaterialIndex);
+                auto found = materials.find(mesh->material);
                 if (found == materials.end()) {
                     MaterialProperties material;
-                    const auto* sourceMaterial = scene->mMaterials[mesh->mMaterialIndex];
-                    aiColor3D color(1, 1, 1);
-                    sourceMaterial->Get(AI_MATKEY_COLOR_DIFFUSE, color);
-                    material.color = {std::clamp(color.r, 0.f, 100.f),
-                                      std::clamp(color.g, 0.f, 100.f),
-                                      std::clamp(color.b, 0.f, 100.f)};
-                    const auto label = "Material_" + std::to_string(mesh->mMaterialIndex);
-                    material.texture =
-                        texture(sourceMaterial, aiTextureType_DIFFUSE, label + "_diffuse");
-                    material.normalMap =
-                        texture(sourceMaterial, aiTextureType_NORMALS, label + "_normal");
-                    if (!material.normalMap.empty()) {
-                        material.shader = 1;
-                    }
+                    const auto& sourceMaterial = scene.materials.at(mesh->material);
+                    material = sourceMaterial.values;
+                    const auto label = "Material_" + std::to_string(mesh->material);
+                    material.texture = texture(sourceMaterial.diffuse, label + "_diffuse");
+                    material.normalMap = texture(sourceMaterial.normal, label + "_normal");
                     const auto materialPath = allocateChild(label + ".mat");
-                    aiString materialName;
-                    if (sourceMaterial->Get(AI_MATKEY_NAME, materialName) == AI_SUCCESS &&
-                        materialName.length) {
-                        subAssetNames[materialPath] = materialName.C_Str();
+                    if (!sourceMaterial.name.empty()) {
+                        subAssetNames[materialPath] = sourceMaterial.name;
                     }
                     generatedDocuments[materialPath] = materialJson(material);
-                    found = materials.emplace(mesh->mMaterialIndex, materialPath).first;
+                    found = materials.emplace(mesh->material, materialPath).first;
                 }
                 parts.push_back({{"name",
-                                  mesh->mName.length ? mesh->mName.C_Str()
-                                                     : ("Mesh " + std::to_string(m)).c_str()},
+                                  !mesh->name.empty() ? mesh->name.c_str()
+                                                      : ("Mesh " + std::to_string(m)).c_str()},
                                  {"mesh", meshPath},
                                  {"material", found->second}});
             }
@@ -651,46 +464,8 @@ std::set<std::filesystem::path> modelSourceDependencies(const std::filesystem::p
         std::filesystem::file_size(source) > 256ull * 1024 * 1024) {
         throw std::runtime_error("Expected a source model smaller than 256 MiB");
     }
-    struct Dependencies : Assimp::DefaultIOSystem {
-        mutable std::set<std::filesystem::path> files;
-        Assimp::IOStream* Open(const char* path, const char* mode = "rb") override {
-            auto* stream = Assimp::DefaultIOSystem::Open(path, mode);
-            if (stream) {
-                files.insert(std::filesystem::weakly_canonical(std::filesystem::u8path(path)));
-            }
-            return stream;
-        }
-    };
-    const auto original = std::filesystem::weakly_canonical(source);
-    auto* io = new Dependencies;
-    Assimp::Importer reader;
-    reader.SetIOHandler(io);
-    const auto* scene = reader.ReadFile(original.string(), aiProcess_Triangulate);
-    if (!scene) {
-        throw std::runtime_error(std::string("Cannot load source model: ") +
-                                 reader.GetErrorString());
-    }
-    auto dependencies = io->files;
-    for (unsigned i = 0; i < scene->mNumMaterials; ++i) {
-        for (int type = aiTextureType_DIFFUSE; type <= aiTextureType_UNKNOWN; ++type) {
-            for (unsigned n = 0; n < scene->mMaterials[i]->GetTextureCount(aiTextureType(type));
-                 ++n) {
-                aiString name;
-                if (scene->mMaterials[i]->GetTexture(aiTextureType(type), n, &name) != AI_SUCCESS ||
-                    scene->GetEmbeddedTexture(name.C_Str())) {
-                    continue;
-                }
-                std::string text = name.C_Str();
-                std::replace(text.begin(), text.end(), '\\', '/');
-                dependencies.insert(
-                    std::filesystem::weakly_canonical(original.parent_path() / text));
-            }
-        }
-    }
-    const auto settings = std::filesystem::path(original.string() + ".import.json");
-    if (std::filesystem::is_regular_file(settings)) {
-        dependencies.insert(settings);
-    }
+    auto scene = SourceModels::load(source);
+    auto dependencies = std::move(scene.dependencies);
     return dependencies;
 }
 std::string importModel(AssetManager& assets,
@@ -698,7 +473,7 @@ std::string importModel(AssetManager& assets,
                         const std::string& folder,
                         bool publishRevision) {
     if (!importableModel(source)) {
-        throw std::runtime_error("Expected OBJ, GLB, glTF or FBX");
+        throw std::runtime_error("Expected OBJ, GLB, glTF, M3D or VOX");
     }
     if (std::filesystem::is_symlink(source)) {
         throw std::runtime_error("Cannot import symbolic links");
@@ -772,7 +547,7 @@ void convertModelAsset(const std::filesystem::path& source,
         throw std::runtime_error("Converted model destination already exists");
     }
     if (!importableModel(source)) {
-        throw std::runtime_error("Offline conversion expects OBJ, GLB, glTF or FBX");
+        throw std::runtime_error("Offline conversion expects OBJ, GLB, glTF, M3D or VOX");
     }
     if (std::filesystem::is_symlink(source)) {
         throw std::runtime_error("Cannot convert a symbolic-link source model");

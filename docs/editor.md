@@ -210,7 +210,7 @@ always uses freecam controls; the old toolbar toggle has been removed (Game
 FPSCamera movement settings are unchanged). Layers and Engine Settings are available
 directly from Project, without a Project Settings submenu.
 
-See [static 3D model import](models.md) for Assimp format choices, baked model
+See [static 3D model import](models.md) for supported format choices, baked model
 assets, model placement and the current static-only limitations.
 
 The Inspector no longer has a Parent dropdown; drag objects in Hierarchy to
@@ -414,7 +414,7 @@ symmetrically, including terrain colliders and stationary trigger overlaps.
 Assets folder, preserving nested paths and empty directories. Dropping a folder
 from the OS file manager uses the same background import queue. Existing folder
 names get numbered copies rather than merging or overwriting. Supported model
-sources inside the copied tree remain unchanged and load directly through Assimp;
+sources inside the copied tree remain unchanged and load directly through format-specific decoders;
 relative buffer/material/texture layouts remain in place. Import still rejects symlinks,
 unsupported Blender sources and oversized batches (10,000 files, 1 GiB total,
 256 MiB per file). Model decoding errors are reported when opening the source.
@@ -474,9 +474,9 @@ establish that every reported bake-start failure has the same cause.
 
 ## Texture quality and packed model containers
 
-Original OBJ/GLB/glTF/FBX files are not converted on disk. Expand the source model's
+Original OBJ/GLB/glTF/M3D/VOX files are not converted on disk. Expand the source model's
 arrow in either Asset Browser layout to select virtual mesh/material/animation
-members such as `Character.fbx#Walk.leanim`. Source subassets are read-only; use
+members such as `Character.glb#Walk.leanim`. Source subassets are read-only; use
 standalone overrides to edit materials/clips. Model Import scale writes only a
 small `.import.json` sidecar, not converted geometry; Transform scale is independent.
 Legacy packed engine containers still load and retain their editing behavior.
@@ -1287,8 +1287,9 @@ character buffers or all native I/O overhead.
 Engine-owned source-import lookup/generated-document tables and image/weight
 buffers now use Documents backing. Texture reads enforce packed-image limits
 before allocation, including embedded stream output. A real OBJ/material/texture
-manual passed tracked cleanup and Documents exhaustion; Assimp's own internal
-allocations and metadata character buffers are still not covered.
+manual previously passed tracked cleanup and Documents exhaustion with the former
+importer. That result does not validate the replacement format loaders. Native
+parser internals and metadata character buffers are not completely accounted.
 
 ### Missing scene assets on open
 

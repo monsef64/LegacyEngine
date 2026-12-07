@@ -1,6 +1,6 @@
 #pragma once
 #include "models/model_asset.hpp"
-// Engine source-format allowlist; internal Assimp dependencies are not advertised.
+// Source-format allowlist shared by the editor, runtime and export pipeline.
 std::string modelImportExtensions();
 bool importableModel(const std::filesystem::path& path);
 std::string importModel(AssetManager& assets,

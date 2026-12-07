@@ -10,7 +10,7 @@ inline bool sourceModelAsset(const std::string& path) {
     for (auto& c : ext) {
         c = char(std::tolower(static_cast<unsigned char>(c)));
     }
-    return ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".fbx";
+    return ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".m3d" || ext == ".vox";
 }
 // Reserved reference notation: relative/model.mesh#Mesh_0.mesh (or .leanim).
 // Only the container is a filesystem object; members are JSON subdocuments.

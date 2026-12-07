@@ -3,7 +3,7 @@
 #include <SDL3/SDL.h>
 #include <memory>
 
-// Runs in AssetBrowser's import worker. The editor never loads Assimp's scene
+// Runs in AssetBrowser's import worker. The editor never loads decoder staging data
 // for a single-file source import. Use an argument vector, not a shell command.
 inline std::string importModelProcess(const AssetManager& assets,
                                       const std::filesystem::path& source,
