@@ -335,3 +335,31 @@ Import file/count limits, format/decompression output validation, overflow check
 and bounded per-frame streaming work remain in place. These are file/format safety
 checks, not model/mesh RAM admission ceilings. The legacy `meshes` configuration
 key remains accepted but does not impose a CPU RAM ceiling.
+
+## Asset deletion and retained memory
+
+Asset revision changes (including Trash/delete, import, undo and redo) now detach
+renderer cache owners at the start of an active GL frame, even if Scene/Game
+views are not drawn. Pending upload destinations, model/skin records, materials,
+textures, skyboxes and the optional retained model-container DOM are invalidated.
+Preview servicing releases preview Worlds, cached images, framebuffer color/depth
+attachments, abandoned audio results and queued readback/write owners instead of
+merely clearing cache keys. Inventory changes also clear unused preview owners.
+
+Prepared meshes use generation-checked reusable mesh slots, just like cloned
+meshes, avoiding append-only slot growth across repeated load/delete cycles.
+Asset invalidation also releases high-water visibility/transparent/shadow draw
+scratch capacity; ordinary frames continue reusing their buffers.
+
+This is ownership-aware cleanup, not a global garbage collector. Running workers
+can finish before their abandoned payloads are destroyed, the GL lifetime cache
+retires resources incrementally, and Undo/live components can legitimately hold
+resource leases. Those owners are not forcibly invalidated. Native allocators
+and graphics drivers may retain freed backing pages, so a flat RSS graph alone
+is not proof of a leak, nor does releasing a cache guarantee an immediate RSS drop.
+These fixes were statically inspected only; no leak-free claim or measured RAM
+reduction is made without runtime profiling.
+
+For the proposed fully offline, quantized, streamed replacement pipeline and a
+calculated byte-by-byte memory example, see [Offline model asset pipeline](model-asset-pipeline.md).
+That new wire format and runtime are a design, not already implemented features.

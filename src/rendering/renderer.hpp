@@ -369,7 +369,7 @@ class Renderer {
     bool requestModel(const std::string& path, bool waitForReady = false);
     MeshHandle cloneModelMesh(MeshHandle source);
     void clearModelCache();
-    unsigned modelRevision_ = 0;
+    unsigned modelRevision_ = 0, assetCleanupRevision_ = 0;
     std::map<std::string, MeshHandle> modelMeshes_;
     std::map<std::string, std::shared_ptr<const RuntimeModel>> modelRecords_;
     struct StreamBounds {
