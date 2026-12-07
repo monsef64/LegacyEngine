@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/dependency-libraries.yml
       - cmake/ExportDependencySDK.cmake
+      - cmake/LuaJIT.cmake
       - tools/package_dependencies.py
       - tools/build_dependencies.sh
       - tools/run_dependency_build.sh
@@ -90,4 +91,4 @@ jobs:
           cd packages
           cat *.sha256 > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release create dependencies-v4 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK v4" --notes "Release GCC/MinGW x86_64 dependency libraries with Jolt memory fork revision 2 and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt
+          gh release create dependencies-v5 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK v5" --notes "Release GCC/MinGW x86_64 dependency libraries with static LuaJIT and Jolt memory fork revision 2 and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt

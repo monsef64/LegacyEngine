@@ -11,8 +11,5 @@ __pycache__/
 /dependency-build*/
 /dependency-packages/
 /binary-consumer/
-/luau-source/
-/luau-build/
-/luau-packages*/
 
 /dependency-producer.log

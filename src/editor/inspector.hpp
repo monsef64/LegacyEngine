@@ -25,8 +25,8 @@
 #include "project/layers.hpp"
 #include "project/tags.hpp"
 #include "scene/scene_camera.hpp"
-#include "scripting/luau_exports.hpp"
-#include "scripting/luau_runtime.hpp"
+#include "scripting/lua_exports.hpp"
+#include "scripting/lua_runtime.hpp"
 
 #include <ImGuizmo.h>
 #include <SDL3/SDL_log.h>
@@ -2353,8 +2353,8 @@ inline void drawInspector(World& world,
             // A window-wide fallback lets scripts be attached without first
             // creating an empty component. Specific field targets take priority.
 
-            if (auto* script = world.tryGet<LuauScript>(selected)) {
-                ImGui::PushID("LuauScript");
+            if (auto* script = world.tryGet<LuaScript>(selected)) {
+                ImGui::PushID("LuaScript");
                 const bool scriptOpen =
                     ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen);
                 if (ImGui::BeginDragDropSource()) {
@@ -2417,7 +2417,7 @@ inline void drawInspector(World& world,
                                     throw std::runtime_error(
                                         "Script changed while reading; retrying");
                                 }
-                                auto declarations = LuauRuntime::inspectFields(source);
+                                auto declarations = LuaRuntime::inspectFields(source);
                                 std::vector<LegacyExportField> metadata;
                                 syncScriptExports(source, metadata);
                                 std::map<std::string, std::string> assetTypes;
@@ -2522,7 +2522,7 @@ inline void drawInspector(World& world,
                     }
                 }
                 if (removeScript) {
-                    world.remove<LuauScript>(selected);
+                    world.remove<LuaScript>(selected);
                 }
                 ImGui::PopID();
             }
@@ -2534,8 +2534,8 @@ inline void drawInspector(World& world,
                     world.add(selected, Timer{});
                 }
 
-                if (!world.has<LuauScript>(selected) && ImGui::MenuItem("Script")) {
-                    world.add(selected, LuauScript{});
+                if (!world.has<LuaScript>(selected) && ImGui::MenuItem("Script")) {
+                    world.add(selected, LuaScript{});
                 }
 
                 if (!world.has<Animator>(selected) && ImGui::MenuItem("Animator")) {

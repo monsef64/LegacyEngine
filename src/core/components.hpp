@@ -124,8 +124,8 @@ struct ScriptReference {
 };
 using ScriptField = std::variant<bool, int, float, std::string, Vec3, ScriptReference>;
 
-// Luau source asset. Runtime VM state is never serialized.
-struct LuauScript {
+// Lua source asset. Runtime VM state is never serialized.
+struct LuaScript {
     std::string path;
     bool enabled = true;
     using FieldNode = std::pair<const std::string, ScriptField>;

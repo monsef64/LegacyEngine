@@ -1,4 +1,5 @@
 #pragma once
+#include "project/json_io.hpp"
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -9,7 +10,7 @@
 #include <vector>
 
 // Small authoring-only completion index. Never executes project code and does
-// not claim Luau's scope/control-flow analysis or arbitrary table inference.
+// not claim full scope/control-flow analysis or arbitrary table inference.
 namespace ScriptCompletion {
 inline std::string fold(std::string_view value) {
     std::string result(value);
@@ -28,39 +29,14 @@ class Types {
     std::map<std::string, std::vector<Member>> members_;
 
   public:
-    void load(const char* definitions) {
-        std::istringstream input(definitions);
-        const std::regex block(R"(^\s*declare extern type (\w+) with\s*$)");
-        const std::regex method(R"(^\s*function (\w+)\(.*\)\s*:\s*(\w+))");
-        const std::regex field(R"(^\s*(\w+)\s*:\s*(.*))");
-        const std::regex vector(R"(^export type (Vector2|Vector3|Quaternion) =)");
-        std::string line, type;
-        std::smatch match;
-        while (std::getline(input, line)) {
-            if (std::regex_search(line, match, vector)) {
-                auto& fields = members_[match[1].str()];
-                for (auto name : {"x", "y", "z", "w"}) {
-                    if ((name[0] == 'z' && match[1] == "Vector2") ||
-                        (name[0] == 'w' && match[1] != "Quaternion")) {
-                        continue;
-                    }
-                    fields.push_back({name, std::string(name) + ": number", "number"});
-                }
-            }
-            if (std::regex_match(line, match, block)) {
-                type = match[1];
-                if (type.size() > 5 && type.compare(type.size() - 5, 5, "Token") == 0) {
-                    type.resize(type.size() - 5);
-                }
-                members_[type];
-            } else if (line == "end") {
-                type.clear();
-            } else if (!type.empty() && std::regex_search(line, match, method)) {
-                members_[type].push_back(
-                    {match[1], type + "." + line.substr(line.find("function ") + 9), match[2]});
-            } else if (!type.empty() && std::regex_search(line, match, field)) {
-                members_[type].push_back(
-                    {match[1], type + "." + line.substr(line.find_first_not_of(" \t")), match[2]});
+    void load(const Json& definitions) {
+        members_.clear();
+        for (const auto& type : definitions.items()) {
+            auto& members = members_[type.key()];
+            for (const auto& entry : type.value()) {
+                members.push_back({entry.at("name").get<std::string>(),
+                                   entry.at("signature").get<std::string>(),
+                                   entry.at("result").get<std::string>()});
             }
         }
         // Static factories are declared as tables rather than extern methods.

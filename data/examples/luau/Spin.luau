@@ -2,7 +2,7 @@
 speed = 90
 
 function onStart()
-    print(`Started {self:getName()}`)
+    print("Started " .. self:getName())
 end
 
 function onUpdate(dt)

@@ -1,6 +1,6 @@
 # Component scripting reference
 
-Use native Luau method calls to look up a component:
+Use native Lua method calls to look up a component:
 
 ```lua
 function onStart()
@@ -315,13 +315,13 @@ Vehicle.centerOfMassY: -10..10 local metres, default 0. Negative values lower th
 
 Vehicle.centerOfMassZ: -10..10 local metres, default 0. Chassis center-of-mass offset along local Z.
 
-## LuauScript
+## LuaScript
 
-LuauScript - attached script component (path, enabled)
+LuaScript - attached script component (path, enabled)
 
-LuauScript.enabled: boolean
+LuaScript.enabled: boolean
 
-LuauScript.path: relative asset path
+LuaScript.path: relative asset path
 
 ## CameraEffects
 

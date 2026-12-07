@@ -1,6 +1,6 @@
 #pragma once
 #include "core/hierarchy.hpp"
-#include "scripting/luau_exports.hpp"
+#include "scripting/lua_exports.hpp"
 #include <functional>
 #include <imgui.h>
 #include <unordered_map>
@@ -13,7 +13,7 @@ inline const char* inspectorComponentName(int type) {
                                          "Collider",
                                          "MeshRenderer",
                                          "ObjectName",
-                                         "LuauScript",
+                                         "LuaScript",
                                          "Camera",
                                          "AudioSource",
                                          "AudioListener",

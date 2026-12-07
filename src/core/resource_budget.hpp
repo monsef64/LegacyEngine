@@ -27,6 +27,7 @@ struct Participant {
     std::size_t touched = 0;
     std::uint64_t stalledAdmission = 0;
     bool enforceCpu = true;
+    bool enforceGpu = true;
 };
 class Coordinator {
     std::map<const void*, Participant> participants_;
@@ -140,10 +141,14 @@ class Coordinator {
         }
         return usage;
     }
-    void
-    attach(const void* id, std::string name, std::function<Usage()> trim, bool enforceCpu = true) {
+    void attach(const void* id,
+                std::string name,
+                std::function<Usage()> trim,
+                bool enforceCpu = true,
+                bool enforceGpu = true) {
         participants_.emplace(
-            id, Participant{std::move(name), {}, std::move(trim), ++clock_, 0, enforceCpu});
+            id,
+            Participant{std::move(name), {}, std::move(trim), ++clock_, 0, enforceCpu, enforceGpu});
     }
     void detach(const void* id) {
         participants_.erase(id);
@@ -157,11 +162,16 @@ class Coordinator {
     // Its own cache must be trimmed before admission, so iterators/references
     // held by the requester cannot be invalidated by a reentrant trim.
     void admit(const void* id, Usage target) {
-        // Reporting retains measured CPU bytes; selected clients can opt out
-        // of resident CPU admission without opting out of GPU admission.
+        // Reporting retains measured bytes even for accounting-only domains.
         const auto& requester = participants_.at(id);
         if (!requester.enforceCpu) {
             target.cpu = 0;
+        }
+        if (!requester.enforceGpu) {
+            target.gpu = 0;
+        }
+        if (!requester.enforceCpu && !requester.enforceGpu) {
+            return;
         }
         if (target.cpu > limit.cpu || target.gpu > limit.gpu) {
             Diagnostics::record("budget.reject", [&] {
@@ -177,11 +187,16 @@ class Coordinator {
                 if (entry.second.enforceCpu) {
                     all.cpu += entry.second.usage.cpu;
                 }
-                all.gpu += entry.second.usage.gpu;
+                if (entry.second.enforceGpu) {
+                    all.gpu += entry.second.usage.gpu;
+                }
             }
             auto old = participants_.at(id).usage;
             if (!participants_.at(id).enforceCpu) {
                 old.cpu = 0;
+            }
+            if (!participants_.at(id).enforceGpu) {
+                old.gpu = 0;
             }
             return target.cpu <= limit.cpu && target.gpu <= limit.gpu &&
                    all.cpu - old.cpu <= limit.cpu - target.cpu &&
@@ -198,7 +213,9 @@ class Coordinator {
             auto oldest = participants_.end();
             for (auto it = participants_.begin(); it != participants_.end(); ++it) {
                 if (it->first != id && it->second.stalledAdmission != admission &&
-                    it->second.trim && (it->second.usage.cpu || it->second.usage.gpu) &&
+                    it->second.trim &&
+                    ((it->second.enforceCpu && it->second.usage.cpu) ||
+                     (it->second.enforceGpu && it->second.usage.gpu)) &&
                     (oldest == participants_.end() ||
                      it->second.touched < oldest->second.touched)) {
                     oldest = it;
@@ -233,8 +250,11 @@ inline Coordinator& shared() {
 }
 class Client {
   public:
-    Client(std::string name, std::function<Usage()> trim, bool enforceCpu = true) {
-        shared().attach(this, std::move(name), std::move(trim), enforceCpu);
+    Client(std::string name,
+           std::function<Usage()> trim,
+           bool enforceCpu = true,
+           bool enforceGpu = true) {
+        shared().attach(this, std::move(name), std::move(trim), enforceCpu, enforceGpu);
     }
     ~Client() {
         shared().detach(this);

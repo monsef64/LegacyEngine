@@ -955,16 +955,16 @@ inline std::string encode(World& world,
         if (world.has<PrefabMember>(entities[i])) {
             document["objects"][i]["components"]["PrefabMember"] = Json::object();
         }
-        if (const auto* script = world.tryGet<LuauScript>(entities[i])) {
+        if (const auto* script = world.tryGet<LuaScript>(entities[i])) {
             require(script->path.empty() ||
                     (script->path.size() <= 4096 && materialPathValid(script->path) &&
                      (AssetManager::extension(script->path) == ".luau" ||
                       AssetManager::extension(script->path) == ".lua" ||
                       AssetManager::extension(script->path) == ".ls")));
             document["version"] = 29; // Older editors must not silently discard the new component.
-            document["objects"][i]["components"]["LuauScript"] =
+            document["objects"][i]["components"]["LuaScript"] =
                 Json{{"path", script->path}, {"enabled", script->enabled}};
-            auto& fields = document["objects"][i]["components"]["LuauScript"]["fields"];
+            auto& fields = document["objects"][i]["components"]["LuaScript"]["fields"];
             fields = Json::object();
             require(script->fields.size() <= 128);
             for (const auto& entry : script->fields) {
@@ -1048,10 +1048,10 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
                 require(components.at("PrefabMember").is_object());
                 result.world.add(entities[i], PrefabMember{});
             }
-            if (components.contains("LuauScript")) {
-                const auto& value = components.at("LuauScript");
-                LuauScript script{value.at("path").get<std::string>(),
-                                  value.value("enabled", true)};
+            if (components.contains("LuaScript") || components.contains("LuauScript")) {
+                const auto& value =
+                    components.at(components.contains("LuaScript") ? "LuaScript" : "LuauScript");
+                LuaScript script{value.at("path").get<std::string>(), value.value("enabled", true)};
                 require(script.path.empty() ||
                         (script.path.size() <= 4096 && materialPathValid(script.path) &&
                          (AssetManager::extension(script.path) == ".luau" ||
@@ -1092,6 +1092,9 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
                         }
                         case 5: {
                             auto type = v.at("component").get<std::string>();
+                            if (type == "LuauScript") {
+                                type = "LuaScript";
+                            }
                             auto target = v.at("object").get<int>();
                             require(!type.empty() && type.size() <= 128 && target >= -1 &&
                                     (target < 0 || std::size_t(target) < entities.size()));
@@ -1209,8 +1212,8 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
             auto value = it.value();
             // Cross-object script references are valid in the real scene. Probe
             // their property types with null targets, not out-of-range IDs.
-            if (it.key() == "LuauScript" && value.is_object() && value.contains("fields") &&
-                value["fields"].is_object()) {
+            if ((it.key() == "LuaScript" || it.key() == "LuauScript") && value.is_object() &&
+                value.contains("fields") && value["fields"].is_object()) {
                 for (auto& field : value["fields"].items()) {
                     if (field.value().is_object() && field.value().contains("type") &&
                         field.value()["type"] == 5 && field.value().contains("value") &&
@@ -1350,7 +1353,7 @@ inline void pruneMissingAssets(World& world, const AssetManager& assets) {
     removeMissing(static_cast<Terrain*>(nullptr), [](const Terrain& v) { return v.asset; });
     removeMissing(static_cast<PrefabInstance*>(nullptr),
                   [](const PrefabInstance& v) { return v.asset; });
-    removeMissing(static_cast<LuauScript*>(nullptr), [](const LuauScript& v) { return v.path; });
+    removeMissing(static_cast<LuaScript*>(nullptr), [](const LuaScript& v) { return v.path; });
     removeMissing(static_cast<Animation*>(nullptr), [](const Animation& v) { return v.clip; });
     removeMissing(static_cast<Animator*>(nullptr), [](const Animator& v) { return v.controller; });
     removeMissing(static_cast<AudioSource*>(nullptr), [](const AudioSource& v) { return v.clip; });
@@ -1460,7 +1463,7 @@ inline bool load(const std::string& path,
                 }
             }
             // Use the complete decoder after restoring external settings. The
-            // legacy bridge omits JSON-only components such as LuauScript.
+            // legacy bridge omits JSON-only components such as LuaScript.
             decodeForLoad(document.dump(), loaded, meshes);
         } else {
             decodeForLoad(text, loaded, meshes);
