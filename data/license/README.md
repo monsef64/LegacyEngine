@@ -14,7 +14,7 @@ license remains in the repository/package root `LICENSE`.
 | Jolt Physics | v5.3.0 | Jolt.txt |
 | tinyobj_loader_c | pinned upstream; see third_party/model_loaders/UPSTREAM.md | model-loaders/tinyobj_loader_c.h.txt |
 | cgltf / Model3D / vox_loader | pinned raylib headers; see third_party/model_loaders/UPSTREAM.md | model-loaders/*.txt |
-| zlib | v1.3.1 standalone | zlib.txt |
+| zlib | v1.3.1 standalone; portable public-header fallback in third_party/zlib-headers | zlib.txt |
 | meshoptimizer | v0.22 | meshoptimizer.txt |
 | Recast Navigation / Detour | v1.6.0 | RecastNavigation.txt |
 | Dear ImGui | v1.92.5-docking | DearImGui.txt |

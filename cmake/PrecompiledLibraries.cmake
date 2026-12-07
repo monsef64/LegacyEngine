@@ -127,23 +127,43 @@ foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt
     endif()
   endif()
 endforeach()
-# New SDKs export standalone zlib's include paths. Previously published SDKs
-# locate the same zlib ABI in their former bundled layout; no model importer
-# target is required or linked by the engine.
-set(_sdk_zlib_source "${_sdk_root}/_deps/zlib-src")
-set(_sdk_zlib_generated "${_sdk_root}/_deps/zlib-build")
-if(NOT EXISTS "${_sdk_zlib_source}/zlib.h")
-  file(GLOB _sdk_legacy_zlib "${_sdk_root}/_deps/*-src/contrib/zlib/zlib.h")
-  list(LENGTH _sdk_legacy_zlib _sdk_legacy_zlib_count)
-  if(_sdk_legacy_zlib_count EQUAL 1)
-    list(GET _sdk_legacy_zlib 0 _sdk_zlib_header)
-    get_filename_component(_sdk_zlib_source "${_sdk_zlib_header}" DIRECTORY)
-    string(REPLACE "-src/" "-build/" _sdk_zlib_generated "${_sdk_zlib_source}")
+# Prefer the SDK's own public/generated zlib headers. Published packages can
+# have standalone, formerly bundled, or source-local configuration layouts.
+# Do not infer a build path with string replacement: an SDK may omit that tree.
+set(_sdk_zlib_candidates "${_sdk_root}/_deps/zlib-src/zlib.h")
+file(GLOB _sdk_legacy_zlib "${_sdk_root}/_deps/*-src/contrib/zlib/zlib.h")
+list(APPEND _sdk_zlib_candidates ${_sdk_legacy_zlib})
+set(_sdk_zlib_includes "")
+foreach(_sdk_zlib_header IN LISTS _sdk_zlib_candidates)
+  if(NOT EXISTS "${_sdk_zlib_header}")
+    continue()
   endif()
-endif()
-if(NOT EXISTS "${_sdk_zlib_source}/zlib.h" OR NOT EXISTS "${_sdk_zlib_generated}/zconf.h")
-  message(FATAL_ERROR "Dependency SDK is missing zlib.h or generated zconf.h")
+  get_filename_component(_sdk_zlib_source "${_sdk_zlib_header}" DIRECTORY)
+  string(REPLACE "-src/" "-build/" _sdk_zlib_generated "${_sdk_zlib_source}")
+  # The standalone root ends in -src, so it needs a separate suffix replacement.
+  string(REGEX REPLACE "-src$" "-build" _sdk_zlib_generated "${_sdk_zlib_generated}")
+  if(EXISTS "${_sdk_zlib_generated}/zconf.h")
+    set(_sdk_zlib_includes "${_sdk_zlib_generated}" "${_sdk_zlib_source}")
+  elseif(EXISTS "${_sdk_zlib_source}/zconf.h")
+    set(_sdk_zlib_includes "${_sdk_zlib_source}")
+  endif()
+  if(_sdk_zlib_includes)
+    break()
+  endif()
+endforeach()
+if(NOT _sdk_zlib_includes)
+  # Public headers only: retain the prebuilt zlibstatic archive. The engine uses
+  # the stable, unprefixed zlib 1.x API (not private structures or custom builds).
+  # Never silently select unrelated host headers or compile a fallback library.
+  get_filename_component(_sdk_zlib_public_headers
+    "${CMAKE_CURRENT_LIST_DIR}/../third_party/zlib-headers" ABSOLUTE)
+  if(NOT EXISTS "${_sdk_zlib_public_headers}/zlib.h" OR
+     NOT EXISTS "${_sdk_zlib_public_headers}/zconf.h")
+    message(FATAL_ERROR "Missing vendored public zlib headers; update the complete source checkout")
+  endif()
+  set(_sdk_zlib_includes "${_sdk_zlib_public_headers}")
+  message(STATUS "Dependency SDK omits usable zlib headers; using vendored zlib 1.3.1 public headers with its prebuilt archive")
 endif()
 set_property(TARGET zlibstatic APPEND PROPERTY INTERFACE_INCLUDE_DIRECTORIES
-  "${_sdk_zlib_generated}" "${_sdk_zlib_source}")
+  ${_sdk_zlib_includes})
 message(STATUS "LegacyEngine: precompiled dependency SDK ${_sdk_root} (no fetched dependency compilation)")

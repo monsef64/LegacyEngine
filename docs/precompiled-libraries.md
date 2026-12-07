@@ -188,3 +188,15 @@ prebuilt Jolt archives are rejected before import. Rebuild dependency SDKs from
 this tree (or use `PRECOMPILED_LIBS=OFF`). The old immutable dependencies-v3
 packages do not contain this fork; do not relabel them as revision 2. See
 `docs/manual/physics-oom.md` for the supported runtime allocation contract.
+
+
+### Missing zlib headers in an existing SDK
+
+The consumer prefers a matching zlib.h/zconf.h pair from standalone or legacy
+bundled SDK layouts, including source-local configuration headers. If neither
+pair is included, it uses the vendored portable zlib 1.3.1 public headers while
+continuing to link the SDK's prebuilt zlibstatic archive. No library is compiled
+and no system zlib header is selected implicitly. This fallback covers the stable,
+unprefixed public zlib 1.x API used by the engine; custom ABI/prefixed SDKs must
+supply their own matching headers. Re-run the same configure/build command after
+updating the source checkout; deleting the downloaded SDK is not required.
