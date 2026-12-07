@@ -701,10 +701,10 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
             modified = stamp;
         }
         if (refresh) {
-            auto documentOwner = sharedModelDocument(assets, path);
+            auto documentOwner = modelMetadata(assets, path);
             settings = documentOwner->value("settings", path);
             if (settings != path) {
-                documentOwner = sharedModelDocument(assets, settings);
+                documentOwner = modelMetadata(assets, settings);
             }
             const auto& document = *documentOwner;
             scale = modelImportScale(document);
@@ -731,7 +731,7 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
                         if (renderer.model.empty() || collider.shape != ColliderShape::Box) {
                             return;
                         }
-                        const auto docOwner = sharedModelDocument(assets, renderer.model);
+                        const auto docOwner = modelMetadata(assets, renderer.model);
                         const auto& doc = *docOwner;
                         if (renderer.model != settings &&
                             doc.value("settings", std::string{}) != settings) {

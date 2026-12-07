@@ -1616,3 +1616,236 @@ Meshes, staging or total tracked limits, and genuine system allocation failure
 is possible. This reduces concrete duplicate ownership/transition peaks; it is
 not a compact binary importer rewrite or proof that every model fits. No builds,
 tests or reproduction of the user's model were run.
+
+### Compact model storage and random-access members (unbuilt, untested)
+
+#### Storage and conversion
+
+- Imported vertices are CBOR binary strings (`vertexEncoding: f32le-p3n3uv2`),
+  with eight little-endian IEEE754 float32 values per stored vertex. Static
+  geometry also stores `indices` (`indexEncoding: u32le`) instead of duplicating
+  each shared source vertex. Generated standalone LODs use the indexed layout.
+- Skinned meshes retain expanded vertices for compatibility with the current
+  skinning pipeline. Skin influences use `weightEncoding: csr-u32-f32le`: one
+  u32 offset per expanded vertex plus a final offset, then u32 bone/float32 weight
+  pairs. Source influence scratch is typed, not JSON. Rigid meshes have empty
+  bones/weights and `rigidWeights: true`, without a per-vertex empty-array tree.
+- Imported image documents carry CBOR binary `bytes`, not doubled-size hex
+  strings. Legacy hex images and array-based geometry remain readable. Older
+  engine versions cannot read new geometry/image payload fields.
+- For nonanimated, unskinned scenes, triangles are median-partitioned along
+  centroid axes and emitted as mesh parts of at most 8,192 triangles. Winding,
+  material references, source node transforms and exact triangle geometry remain
+  unchanged. Animated/skinned meshes are not spatially split. This uses more
+  entities/draws than an unsplit mesh; original part names can repeat.
+
+New converted models use `LEMC0001`: a 24-byte header (magic, u64 manifest byte
+length, u64 member count), a u64 offset/length pair per member, a compressed CBOR
+manifest, and independent compressed member documents. Members follow manifest
+object-key order. Ranges must be contiguous, ordered, within the file and leave
+no trailing bytes. The index permits at most 10,000 members, a 16 MiB manifest,
+and 256 MiB per stored/expanded member. These are validation bounds, not promised
+RAM usage. Source conversion still enforces its existing whole-document limits.
+
+A member is an independent LEMZ0002 CBOR/Zstandard frame. A seekable bounded
+file-range view prevents decompression from consuming another member. Metadata
+queries load the manifest only; selecting/loading one mesh member hydrates only
+that mesh, not sibling meshes or images. Runtime decode caches retain the shared
+manifest plus requested members. Renderer runtime records can be created from
+manifest vertex counts without hydrating geometry. Static bind-node bounds live
+in the manifest and preview bounds queries can use them without a GPU upload.
+Placement reads counts/part names without geometry. Full-container mesh requests
+still concatenate all parts; prefer per-part requests (the normal placed-model
+representation).
+
+The LEMZ0002 codec now counts CBOR bytes and streams compression/decompression
+through two 64 KiB buffers per active codec instead of full compressed and
+expanded-CBOR staging vectors. Codec contexts are separately charged to Staging;
+DOM/binary storage remains charged to Documents. Input windows above 8 MiB are
+rejected, matching the engine writer. Frame completion/checksum, expanded-byte
+count and trailing-data checks remain enforced. Legacy zlib loading retains its
+whole-buffer staging path. Existing legacy bundles are not silently rewritten
+into random-access models; new source conversions opt into that format.
+
+#### Editor and command-line workflow
+
+Single-file OBJ/GLB/glTF/FBX imports now launch the editor executable in headless
+converter mode from the existing import worker. The UI stays on its asynchronous
+import path. Output is a uniquely named `.lemesh`; the source and companions stay
+unchanged outside the project. Directory import deliberately retains the old
+verbatim source/dependency-layout behavior, without automatic conversion.
+Subprocess arguments are passed as an array, never through a shell. An abnormal
+converter exit is reported as an import failure instead of unwinding through the
+editor's Assimp state. This does not impose an OS-wide memory cap or prevent the
+OS OOM killer from affecting other processes. Converter stderr is inherited;
+the import UI reports its exit code, not a captured full diagnostic transcript.
+The launcher expects the executable's standard LegacyEngine[.exe] filename.
+
+Explicit offline conversion remains available:
+
+```sh
+./LegacyEngine --convert-model /path/source.glb /path/Assets/Models/Scene.lemesh
+```
+
+This mode exits before SDL/window/renderer initialization, applies an existing
+source `.import.json` import scale, embeds images/materials/animations, and writes
+to an adjacent hidden staging file. Publication uses a same-filesystem hard link
+so an existing destination cannot be overwritten, including a collision during
+conversion. Filesystems without hard-link support fail safely rather than replace
+an asset. Ordinary exceptions remove staging; a force-killed converter may leave
+a hidden `.convert-*.tmp` file. `.mesh` and `.model` outputs are also supported.
+
+References are rebased when a converted model is loaded from an Assets
+subdirectory or renamed. Streamed containers/members cannot be edited in place:
+reconvert the source or save a standalone editable asset. Import-scale editing
+uses a `.import.json` sidecar, included in cache invalidation, so geometry is not
+rewritten or lost. Legacy mutable asset behavior is retained.
+
+#### Still unfinished
+
+This is not yet out-of-core rendering. The converter still holds an Assimp scene
+and the complete compact output document. Existing 256 MiB source/output-document,
+1,500,000 expanded-vertex and 1,024-part limits remain. More compact storage does
+not make arbitrary-size input fit. Runtime still expands indexed parts for its
+existing CPU mesh API before GPU upload, although static upload can index again.
+
+Static streamed geometry now uses camera **and shadow-frustum** demand before
+requesting/pinning geometry. Directional cascades and point/spot shadow matrices
+use the same lighting settings as shadow rendering. Uncertain bounds/matrices
+fall back conservatively to requesting the model. Metadata bounds are cached in
+a tracked, at-most-4,096-entry lookup. Off-demand components release mesh, shader,
+texture, material and model ownership before upload admission, leaving asset paths
+intact for later re-request. Protecting a streamed manifest no longer pins every
+sibling mesh. Worker records contain the manifest and requested members, not
+sibling metadata masquerading as resident geometry. Existing budget/eviction and
+bounded upload-queue mechanisms remain in force. Static streamed geometry is not
+made wholly resident just to pass the Play preloader; textures and nonstreamed
+assets retain their prior preload behavior.
+
+This is demand loading with eviction eligibility, not a guarantee that the whole
+visible set fits. Explicit retained leases (including Undo/external owners) can
+still pin resources. Multiple viewports can compete for the same cache. Animated
+and legacy assets without trustworthy manifest bounds use their existing eager
+path. Requests for the root as one combined mesh still load all its parts.
+
+Per-chunk generated LODs/coarse-first fallback, texture mip streaming, animated
+chunk partitioning, and separately streamed collision/navigation assets remain.
+If demanded geometry exceeds the budget there is not yet a lower-detail fallback;
+normal admission errors/deferred requests still apply. Do not disable the existing
+budgets or advertise arbitrary-size/fixed-whole-process-RAM loading. No builds,
+tests, conversion runs, GPU checks or memory benchmarks were performed.
+
+### Static chunk LOD / coarse-first follow-up (unbuilt, untested)
+
+New source conversions generate up to two LOD members per static chunk, targeting
+50% and 20% of the original triangle count with meshoptimizer's 2% relative error
+bound and locked borders. Each accepted level must have strictly fewer indices
+than the previous accepted level. Tiny chunks, skinned/animated geometry and
+chunks with no safe reduction keep their original geometry; a reduction is not
+guaranteed. Work is bounded to one at-most-8,192-triangle chunk at a time (the
+Assimp scene and completed output still remain resident). Unreferenced vertices
+are removed from LOD output buffers. Nodes, source import-scale references,
+normals and UVs are retained; no source or collider triangles are rewritten.
+
+The manifest includes the base member's LOD paths and distance thresholds.
+For eligible static streamed chunks, the renderer queues the coarsest available
+LOD first. Only once it is resident does it request the distance-selected level,
+including full detail for close views. The coarsest resident member stays pinned
+as fallback while a finer request is pending, deferred or fails admission. A
+previously resident alternative can remain visible while coarse loading starts.
+Distances are measured from the transformed chunk bounds (not the shared model
+origin), relative to instance scale, with thresholds of 20 and 50 units. The
+ordinary upload queue still limits concurrent decode/upload work. Coarse-first
+ordering is per chunk, not a guarantee that every coarse chunk finishes before
+any chunk refines.
+
+Component GPU/typed ownership follows the selected LOD, rather than accidentally
+pinning the full-detail asset under its original path. Other chunk details can
+be evicted when no explicit owner requires them. Off-demand components are not
+rebound by the final per-frame lease reconciliation. Base asset references remain
+unchanged in ECS/project data. Physics/navigation and explicit base mesh requests
+continue to use original geometry. Lightmapped meshes, static occlusion-baked
+meshes and Water components bypass this new selection path. The selected streamed
+LOD also supplies its shadow geometry; this deliberately trades shadow detail
+for residency, unlike legacy per-view LOD selection which retains full-resolution
+shadow geometry.
+
+This supersedes the earlier note that no per-chunk coarse fallback exists. It
+does not provide screen-error-driven LOD, transition blending/hysteresis, global
+visible-set optimization or unlimited-size import. Safe simplification may leave
+a chunk without any reduced level, and even the aggregate coarsest demanded set
+can exceed the budget. Texture mip streaming, animated chunking and separately
+streamed collision/navigation data remain unfinished. No builds, tests, converter
+runs or GPU/memory measurements were performed.
+
+### Imported texture mip-demand follow-up (unbuilt, untested)
+
+Explicit source conversion now cooks reduced texture levels (levels 1 through
+1x1) into separate `LegacyEngineTextureMip` members. Each carries a version,
+level, dimensions, `rgba8-bottom-up` encoding and CBOR binary bytes. The original
+encoded image remains level zero for ordinary image previews/full-resolution
+loading. The image's small manifest metadata lists its mip members. Raw-source
+preview/loading does not cook LODs or texture mips; cooking is explicit in the
+headless converter, including automatic single-file imports.
+
+The offline image decoder has private stb symbols and tracked Staging allocation
+callbacks. It processes one image chain at a time, box-filters using the runtime
+loader's odd-dimension rules and bottom-up convention, and preserves alpha. This
+matches the existing byte-space averaging policy; it is not sRGB-aware filtering,
+normal-map renormalization or alpha-coverage preservation. Unsupported/uninspectable
+images keep their original decoding path. Source images above the runtime's
+4096x4096 bound are not cooked. Already-cooked documents remain in the output DOM;
+raw reduced levels can increase conversion RAM, disk size and document-budget
+pressure compared with small original JPEG/PNG files. Existing output/member and
+memory limits have not been raised. A model that exceeds them still fails safely.
+
+For cooked imported images, ordinary material requests start at mip 3 (or the
+smallest available level if the image has fewer levels), or the project's coarser
+quality setting. The worker reads only that independent mip member: it does not
+load/decode the original image and then allocate a full-size reduction chain.
+Once this texture is resident, a subsequent request refines toward the configured
+texture quality. For level zero this still uses the original image decoder.
+Explicit full-resolution requests skip the coarse-first policy. Legacy and
+standalone images use the previous decoder path.
+
+Mip dimensions, byte counts, levels, encoding and same-container references are
+validated before upload. Existing upload slicing, GL ownership and budgets still
+apply. A complete new texture replaces the old entry without allocating a new
+map node. On failed refinement, a valid coarse texture from an unchanged source
+is kept; changed/deleted sources still invalidate old resources. Refinement keeps
+the existing short retry delay. Reduced cooked mips are copied into charged
+upload staging, so the selected mip's DOM bytes and staging overlap briefly, but
+not an unused full-resolution image.
+
+This is per-material quality-level demand with coarse-first replacement, not
+virtual texturing, texture tiles, partial in-place GPU mip residency or camera
+screen-space-driven mip choice. Lower GPU mips are still generated from the
+selected level. Full-resolution refinement can still exceed a budget and remain
+coarse. Separately streamed collision/navigation assets and animated chunking
+remain unfinished. No builds, tests, conversion runs or visual/memory validation
+were performed.
+
+### Model CPU/RAM admission removal (unbuilt, untested)
+
+At the user's explicit request, mesh/model CPU RAM is now accounting-only:
+
+- The renderer's model-cache participant still reports CPU bytes but opts out of
+  the resident-cache coordinator's CPU admission calculation. Other clients do
+  not get rejected solely because reported model CPU residency is large.
+- Allocations tagged Meshes are no longer rejected against the configured mesh
+  limit or total tracked RAM ceiling, and are excluded when admitting other
+  tracked domains against that total. Current/peak bytes and blocks still count
+  them; their effective reported limit is SIZE_MAX. A configured `meshes` value
+  no longer restricts allocation. This tag also covers built-in geometry and
+  shared mesh-domain scratch, not just imported models.
+- Counter-overflow checks, allocator failure handling, ownership/lifetime rules,
+  GPU budgets, bounded streaming queues and upload slicing remain intact.
+
+This supersedes earlier claims that no model RAM budgets were removed. It does
+not disable shared Documents/Staging/Textures/Physics or other domain limits;
+model parsing, codec/decode scratch and uploads can still be rejected by those
+shared limits. Source byte/count caps and malformed-file validation also remain.
+The total usage diagnostic includes accounting-only mesh memory and may exceed
+its configured admission ceiling. This is intentional, not a promise of a
+whole-process RAM bound. Allocation can fail at the system level and the OS may
+kill the importer/editor. No builds or tests were run.

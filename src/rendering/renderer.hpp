@@ -142,6 +142,9 @@ class Renderer {
             clearModelCache();
             modelRevision_ = modelAssetRevision;
         }
+        if (modelMetadataBounds(assets, path, low, high, depth)) {
+            return true;
+        }
         if (!requestModel(path, !asynchronous)) {
             return false;
         }
@@ -369,6 +372,23 @@ class Renderer {
     unsigned modelRevision_ = 0;
     std::map<std::string, MeshHandle> modelMeshes_;
     std::map<std::string, std::shared_ptr<const RuntimeModel>> modelRecords_;
+    struct StreamBounds {
+        Vec3 low{}, high{};
+        bool available = false;
+        ModelOwnedArray<RuntimeModel::Lod> lods;
+    };
+    using StreamBoundsNode = std::pair<const std::string, StreamBounds>;
+    std::map<std::string,
+             StreamBounds,
+             std::less<std::string>,
+             LowMemory::TrackedAllocator<StreamBoundsNode, LowMemory::Tag::Meshes>>
+        modelStreamBounds_;
+    bool streamedModelBounds(const std::string& path, Vec3& low, Vec3& high);
+    bool selectStreamedLod(const std::string& path,
+                           const Transform& transform,
+                           Vec3 eye,
+                           MeshHandle& selected);
+
     std::map<std::string, std::shared_ptr<const ModelAssetOwnership>> modelAssets_;
     const RuntimeModel& modelRecord(const std::string& path) const {
         return *modelRecords_.at(path);
@@ -394,7 +414,7 @@ class Renderer {
     ResourceBudget::Usage trimModelBudget();
     void admitModelBudget(std::size_t cpu, std::size_t gpu);
     void protectModel(const std::string& path);
-    ResourceBudget::Client modelBudget_{"models", [this] { return trimModelBudget(); }};
+    ResourceBudget::Client modelBudget_{"models", [this] { return trimModelBudget(); }, false};
 
     // Flat colour, for lines.
     unsigned int unlitProgram_ = 0;

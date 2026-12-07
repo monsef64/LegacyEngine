@@ -9,6 +9,7 @@ struct RuntimeModel {
         float distance;
         std::string mesh;
     };
+    bool streamed = false;
     int version = 1, node = -1;
     float scale = 1, lodSourceScale = -1;
     std::size_t vertexCount = 0;
@@ -18,12 +19,13 @@ struct RuntimeModel {
     ModelOwnedArray<std::pair<int, Mat4>> bones;
     std::shared_ptr<const SkeletonPose> skeleton;
     explicit RuntimeModel(const Json& doc) {
+        streamed = doc.value("streamedModel", false) || doc.value("streamedPart", false);
         version = doc.at("version").get<int>();
         scale = modelImportScale(doc);
         settings = doc.value("settings", std::string{});
         node = doc.value("node", -1);
-        if (doc.contains("vertices")) {
-            vertexCount = doc.at("vertices").size();
+        if (doc.contains("vertices") || doc.contains("vertexCount")) {
+            vertexCount = modelVertexCount(doc);
         }
         if (version == 2) {
             const auto& entries = doc.at("parts");
@@ -84,7 +86,8 @@ runtimeModelRecords(const ModelDocumentCache& documents) {
     };
     for (const auto& entry : documents) {
         decode(entry.first, (*entry.second));
-        if ((*entry.second).contains("embeddedAssets")) {
+        if ((*entry.second).contains("embeddedAssets") &&
+            !entry.second->value("streamedModel", false)) {
             for (auto child = (*entry.second).at("embeddedAssets").begin();
                  child != (*entry.second).at("embeddedAssets").end();
                  ++child) {

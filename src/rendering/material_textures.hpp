@@ -39,6 +39,7 @@ struct KeyLess {
 } // namespace MaterialTextureDetail
 class MaterialTextureCache {
     struct Entry {
+        int mip = -1;         // -1: legacy decode; >=0: cooked/refined imported image
         unsigned texture = 0; // borrowed GLuint, owned by GPU handle below
         LowMemory::Handle ownership;
         std::uint64_t generation = 0;
@@ -54,6 +55,7 @@ class MaterialTextureCache {
         failures_;
     std::map<std::string, Entry, MaterialTextureDetail::KeyLess> entries_;
     struct Decoded {
+        int mip = -1;
         LowMemory::StagingReservation staging; // outlives pixels on destruction
         using Pixels = std::unique_ptr<unsigned char, void (*)(void*)>;
         Pixels pixels{nullptr, std::free};

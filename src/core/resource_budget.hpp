@@ -26,6 +26,7 @@ struct Participant {
     std::function<Usage()> trim;
     std::size_t touched = 0;
     std::uint64_t stalledAdmission = 0;
+    bool enforceCpu = true;
 };
 class Coordinator {
     std::map<const void*, Participant> participants_;
@@ -139,8 +140,10 @@ class Coordinator {
         }
         return usage;
     }
-    void attach(const void* id, std::string name, std::function<Usage()> trim) {
-        participants_.emplace(id, Participant{std::move(name), {}, std::move(trim), ++clock_});
+    void
+    attach(const void* id, std::string name, std::function<Usage()> trim, bool enforceCpu = true) {
+        participants_.emplace(
+            id, Participant{std::move(name), {}, std::move(trim), ++clock_, 0, enforceCpu});
     }
     void detach(const void* id) {
         participants_.erase(id);
@@ -154,6 +157,12 @@ class Coordinator {
     // Its own cache must be trimmed before admission, so iterators/references
     // held by the requester cannot be invalidated by a reentrant trim.
     void admit(const void* id, Usage target) {
+        // Reporting retains measured CPU bytes; selected clients can opt out
+        // of resident CPU admission without opting out of GPU admission.
+        const auto& requester = participants_.at(id);
+        if (!requester.enforceCpu) {
+            target.cpu = 0;
+        }
         if (target.cpu > limit.cpu || target.gpu > limit.gpu) {
             Diagnostics::record("budget.reject", [&] {
                 return participants_.at(id).name + " request cpu=" + std::to_string(target.cpu) +
@@ -163,8 +172,17 @@ class Coordinator {
                                      participants_.at(id).name);
         }
         auto fits = [&] {
-            auto all = total();
-            const auto old = participants_.at(id).usage;
+            Usage all;
+            for (const auto& entry : participants_) {
+                if (entry.second.enforceCpu) {
+                    all.cpu += entry.second.usage.cpu;
+                }
+                all.gpu += entry.second.usage.gpu;
+            }
+            auto old = participants_.at(id).usage;
+            if (!participants_.at(id).enforceCpu) {
+                old.cpu = 0;
+            }
             return target.cpu <= limit.cpu && target.gpu <= limit.gpu &&
                    all.cpu - old.cpu <= limit.cpu - target.cpu &&
                    all.gpu - old.gpu <= limit.gpu - target.gpu;
@@ -215,8 +233,8 @@ inline Coordinator& shared() {
 }
 class Client {
   public:
-    Client(std::string name, std::function<Usage()> trim) {
-        shared().attach(this, std::move(name), std::move(trim));
+    Client(std::string name, std::function<Usage()> trim, bool enforceCpu = true) {
+        shared().attach(this, std::move(name), std::move(trim), enforceCpu);
     }
     ~Client() {
         shared().detach(this);

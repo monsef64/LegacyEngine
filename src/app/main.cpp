@@ -12,6 +12,7 @@
 #include "scripting/luau_platform.hpp"
 #include "scripting/luau_runtime.hpp"
 #include <cctype>
+#include <cstdio>
 #include <imgui_internal.h>
 // LegacyEngine - Scene editing and runtime orchestration.
 //
@@ -59,6 +60,7 @@
 #include "levels/level_system.hpp"
 #include "levels/preload_screen.hpp"
 #include "models/collider_source.hpp"
+#include "models/model_import.hpp"
 #include "particles/particle_update.hpp"
 #include "physics/collider_debug.hpp"
 #include "physics/physics.hpp"
@@ -2395,14 +2397,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     if (depth > 2) {
                         throw std::runtime_error("Cyclic model reference");
                     }
-                    const auto& doc = cachedModelDocument(browser.assets, mesh, &documents);
+                    const auto owner = modelMetadata(browser.assets, mesh);
+                    const auto& doc = *owner;
                     if (doc.at("version") == 1) {
-                        const auto& vertices = doc.at("vertices");
-                        if (!vertices.is_array() || vertices.empty() || vertices.size() % 3 ||
-                            vertices.size() > maxModelVertices) {
-                            throw std::runtime_error("Invalid model vertices");
-                        }
-                        return vertices.size();
+                        return modelVertexCount(doc);
                     }
                     const auto& nested = doc.at("parts");
                     if (!nested.is_array() || nested.empty() || nested.size() > 1024) {
@@ -3642,6 +3640,23 @@ int engineMain(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+    // Run this mode as a separate process to keep Assimp and conversion scratch
+    // out of the interactive editor. No window, GL context or project is opened.
+    if (argc >= 2 && std::strcmp(argv[1], "--convert-model") == 0) {
+        if (argc != 4) {
+            std::fprintf(stderr, "Usage: LegacyEngine --convert-model SOURCE OUTPUT.lemesh\n");
+            return 2;
+        }
+        try {
+            convertModelAsset(std::filesystem::u8path(argv[2]), std::filesystem::u8path(argv[3]));
+            return 0;
+        } catch (const std::bad_alloc&) {
+            std::fprintf(stderr, "Model conversion exceeded available memory or engine limits.\n");
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "Model conversion failed: %s\n", error.what());
+        }
+        return 1;
+    }
 #ifdef _WIN32
     bool debugConsole = false;
     for (int i = 1; i < argc; ++i) {

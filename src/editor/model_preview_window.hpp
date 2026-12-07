@@ -36,7 +36,7 @@ class ModelPreviewWindow {
         }
         error_.clear();
         try {
-            const auto docOwner = sharedModelDocument(assets, path);
+            const auto docOwner = modelMetadata(assets, path);
             const auto& doc = *docOwner;
             const auto& clips =
                 doc.contains("animations") ? doc.at("animations") : emptyModelClips();

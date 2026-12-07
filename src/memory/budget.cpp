@@ -79,8 +79,18 @@ bool Budget::fitsUnlocked(Tag tag, std::size_t n) const noexcept {
     if (i >= tagCount) {
         return false;
     }
+    // Mesh/model RAM is measured but no longer admitted against configured
+    // mesh or total RAM ceilings. Keep representability/accounting safeguards.
+    if (n > std::numeric_limits<std::size_t>::max() - rows_[i].current ||
+        n > std::numeric_limits<std::size_t>::max() - current_) {
+        return false;
+    }
+    if (tag == Tag::Meshes) {
+        return true;
+    }
+    const auto limitedCurrent = current_ - rows_[static_cast<std::size_t>(Tag::Meshes)].current;
     return n <= rows_[i].limit && rows_[i].current <= rows_[i].limit - n && n <= totalLimit_ &&
-           current_ <= totalLimit_ - n;
+           limitedCurrent <= totalLimit_ - n;
 }
 bool Budget::acquire(Tag tag, std::size_t n) noexcept {
     if (!n) {

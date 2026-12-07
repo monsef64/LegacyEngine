@@ -192,7 +192,10 @@ inline AnimationClip loadAnimationClip(const AssetManager& assets, const std::st
     if (embeddedAsset(path)) {
         container =
             readModelContainer(assetContainerPath(file), assetContainerPath(path).generic_string());
-        clip = decodeAnimationClip(container->at("embeddedAssets").at(embeddedAssetName(path)));
+        clip = decodeAnimationClip(*readModelMember(assetContainerPath(file),
+                                                    assetContainerPath(path).generic_string(),
+                                                    embeddedAssetName(path),
+                                                    4 * 1024 * 1024));
     } else {
         clip = decodeAnimationClip(readJsonFile(file, 4 * 1024 * 1024));
     }

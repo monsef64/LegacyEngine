@@ -39,7 +39,7 @@ inline const std::vector<std::string>& assetPickerFiles(const AssetManager& asse
                     const auto stamp = std::filesystem::last_write_time(assets.resolve(file));
                     if (inventory.stamp != stamp || inventory.revision != modelAssetRevision) {
                         inventory.members.clear();
-                        const auto documentOwner = sharedModelDocument(assets, file);
+                        const auto documentOwner = modelMetadata(assets, file);
                         const auto& document = *documentOwner;
                         if (document.contains("embeddedAssets")) {
                             for (auto it = document["embeddedAssets"].begin();

@@ -30,14 +30,14 @@ inline const AttachmentSkeleton& skeleton(const AssetManager& assets, const std:
     if (found != docs.end()) {
         return *found->second;
     }
-    auto document = sharedModelDocument(assets, path);
+    auto document = modelMetadata(assets, path);
     const auto owner = document->value("settings", std::string{});
     if (!owner.empty()) {
         const auto shared = docs.find(owner);
         if (shared != docs.end()) {
             return *docs.emplace(path, shared->second).first->second;
         }
-        document = sharedModelDocument(assets, owner);
+        document = modelMetadata(assets, owner);
     }
     // Decode typed keys/matrices once; do not retain vertices, weights, image hex
     // or a second JSON animation tree for attachments.

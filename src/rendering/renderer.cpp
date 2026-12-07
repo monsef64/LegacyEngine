@@ -139,7 +139,23 @@ void Renderer::assignMaterial(MeshRenderer& component, const std::string& path) 
     component.textureLease = {};
 }
 void Renderer::bindMeshLease(MeshRenderer& component) {
-    const auto asset = modelAssets_.find(component.model);
+    auto asset = modelAssets_.find(component.model);
+    const auto bounds = modelStreamBounds_.find(component.model);
+    if (bounds != modelStreamBounds_.end() && !bounds->second.lods.empty()) {
+        asset = modelAssets_.end();
+        const auto base = modelMeshes_.find(component.model);
+        if (base != modelMeshes_.end() && base->second.id == component.mesh.id) {
+            asset = modelAssets_.find(component.model);
+        } else {
+            for (const auto& level : bounds->second.lods) {
+                const auto mesh = modelMeshes_.find(level.mesh);
+                if (mesh != modelMeshes_.end() && mesh->second.id == component.mesh.id) {
+                    asset = modelAssets_.find(level.mesh);
+                    break;
+                }
+            }
+        }
+    }
     component.modelLease = asset == modelAssets_.end() ? nullptr : asset->second;
     if (component.material.empty()) {
         component.materialLease.reset();
@@ -421,8 +437,11 @@ void Renderer::protectModel(const std::string& path) {
     if (!found->second->settings.empty()) {
         protectModel(found->second->settings);
     }
-    for (const auto& part : found->second->parts) {
-        protectModel(part);
+    // A streamed manifest owns metadata, not resident sibling geometry.
+    if (!found->second->streamed) {
+        for (const auto& part : found->second->parts) {
+            protectModel(part);
+        }
     }
 }
 bool Renderer::modelPinned(const std::string& path) const {
@@ -504,6 +523,7 @@ void Renderer::clearModelCache() {
     modelMeshes_.clear();
     modelAssets_.clear();
     modelRecords_.clear();
+    modelStreamBounds_.clear();
     colliderTriangles_.clear();
     decltype(instanceBatches_){}.swap(instanceBatches_);
     hiddenVisibility_ = {};
@@ -550,6 +570,7 @@ void Renderer::shutdown() {
     modelMeshes_.clear();
     modelAssets_.clear();
     modelRecords_.clear();
+    modelStreamBounds_.clear();
     protectedModels_.clear();
     modelBudget_.report({});
     glDeleteTextures(1, &shadowTexture_);
@@ -650,6 +671,113 @@ void Renderer::beginFrame() {
         glObjects_->pump(12);
     }
 }
+bool Renderer::streamedModelBounds(const std::string& path, Vec3& low, Vec3& high) {
+    auto it = modelStreamBounds_.find(path);
+    if (it == modelStreamBounds_.end()) {
+        // Bound metadata growth even when scripts cycle through many asset paths.
+        if (modelStreamBounds_.size() >= 4096) {
+            modelStreamBounds_.erase(modelStreamBounds_.begin());
+        }
+        StreamBounds bounds;
+        bounds.available = modelMetadataBounds(materialAssets_, path, bounds.low, bounds.high);
+        if (bounds.available) {
+            const auto doc = modelMetadata(materialAssets_, path);
+            if (doc->contains("streamedMember") && doc->value("streamedLods", false)) {
+                const auto& levels = doc->at("lods");
+                if (!levels.is_array() || levels.empty() || levels.size() > 2) {
+                    throw std::runtime_error("Invalid streamed LOD list");
+                }
+                float previous = 0;
+                for (const auto& level : levels) {
+                    const auto threshold = level.at("distance").get<float>();
+                    auto mesh = level.at("mesh").get<std::string>();
+                    if (!std::isfinite(threshold) || threshold <= previous || mesh == path ||
+                        !modelAsset(mesh) || !embeddedAsset(mesh) ||
+                        assetContainerPath(mesh) != assetContainerPath(path)) {
+                        throw std::runtime_error("Invalid streamed LOD reference");
+                    }
+                    previous = threshold;
+                    bounds.lods.push_back({threshold, std::move(mesh)});
+                }
+            }
+        }
+        it = modelStreamBounds_.emplace(path, std::move(bounds)).first;
+    }
+    if (!it->second.available) {
+        return false;
+    }
+    low = it->second.low;
+    high = it->second.high;
+    return true;
+}
+bool Renderer::selectStreamedLod(const std::string& path,
+                                 const Transform& transform,
+                                 Vec3 eye,
+                                 MeshHandle& selected) {
+    Vec3 low{}, high{};
+    if (!streamedModelBounds(path, low, high)) {
+        return false;
+    }
+    const auto& bounds = modelStreamBounds_.at(path);
+    if (bounds.lods.empty()) {
+        return false;
+    }
+    const auto center =
+        modelPoint(transformMatrix(transform.position, transform.rotation, transform.scale),
+                   (low + high) * .5f);
+    const auto delta = center - eye;
+    const auto extent = (high - low) * .5f;
+    const Vec3 scaled{
+        extent.x * transform.scale.x, extent.y * transform.scale.y, extent.z * transform.scale.z};
+    const auto scale = std::max({std::abs(transform.scale.x),
+                                 std::abs(transform.scale.y),
+                                 std::abs(transform.scale.z),
+                                 .001f});
+    const auto distance =
+        std::max(0.f, std::sqrt(dot(delta, delta)) - std::sqrt(dot(scaled, scaled))) / scale;
+    const std::string* desired = &path;
+    for (const auto& level : bounds.lods) {
+        if (distance >= level.distance) {
+            desired = &level.mesh;
+        }
+    }
+    const auto& coarse = bounds.lods.back().mesh;
+    auto resident = [&](const std::string& key) {
+        const auto found = modelMeshes_.find(key);
+        return found != modelMeshes_.end() && modelAssets_.count(key) && validMesh(found->second)
+                   ? found->second
+                   : MeshHandle{};
+    };
+    // Always establish a small drawable fallback before requesting refinement.
+    const bool coarseReady = requestModel(coarse);
+    if (coarseReady && *desired != coarse) {
+        requestModel(*desired);
+    }
+    selected = resident(*desired);
+    if (!validMesh(selected)) {
+        selected = resident(coarse);
+    }
+    if (!validMesh(selected)) {
+        // Keep a previously resident alternative while the coarse request runs.
+        for (auto it = bounds.lods.rbegin(); it != bounds.lods.rend(); ++it) {
+            selected = resident(it->mesh);
+            if (validMesh(selected)) {
+                protectModel(it->mesh);
+                break;
+            }
+        }
+        if (!validMesh(selected)) {
+            selected = resident(path);
+            if (validMesh(selected)) {
+                protectModel(path);
+            }
+        }
+    }
+    if (validMesh(resident(*desired))) {
+        protectModel(*desired);
+    }
+    return true;
+}
 bool Renderer::preloadAssets(const std::set<std::string>& paths) {
     if (modelRevision_ != modelAssetRevision) {
         clearModelCache();
@@ -658,7 +786,10 @@ bool Renderer::preloadAssets(const std::set<std::string>& paths) {
     protectedModels_.clear();
     for (const auto& path : paths) {
         if (modelAsset(path)) {
-            protectModel(path);
+            Vec3 low{}, high{};
+            if (!streamedModelBounds(path, low, high)) {
+                protectModel(path);
+            }
         }
     }
     pumpModels();
@@ -674,6 +805,12 @@ bool Renderer::preloadAssets(const std::set<std::string>& paths) {
     bool ready = true;
     for (const auto& path : paths) {
         if (modelAsset(path)) {
+            Vec3 low{}, high{};
+            // Static streamed geometry is requested by camera/shadow demand,
+            // not made wholly resident merely to enter Play.
+            if (streamedModelBounds(path, low, high)) {
+                continue;
+            }
             if (failedModels_.count(path)) {
                 throw std::runtime_error("Cannot preload model: " + path + ": " + modelError);
             }
@@ -800,8 +937,10 @@ void Renderer::pumpModels(bool blocking) {
                     if (!entry.second->settings.empty()) {
                         protectModel(entry.second->settings);
                     }
-                    for (const auto& part : entry.second->parts) {
-                        protectModel(part);
+                    if (!entry.second->streamed) {
+                        for (const auto& part : entry.second->parts) {
+                            protectModel(part);
+                        }
                     }
                 }
             }
@@ -871,7 +1010,8 @@ bool Renderer::queueModel(const std::string& path) {
                 return;
             }
             result.animated |= doc.contains("animations") && !doc.at("animations").empty();
-            if (doc.contains("bones") && doc.contains("weights") && doc.contains("vertices")) {
+            if (doc.contains("bones") && doc.contains("weights") && doc.contains("vertices") &&
+                (!doc.value("rigidWeights", false) || result.animated)) {
                 result.skinSources.emplace(key, GpuSkinning::prepareSource(doc));
                 result.animated = true;
             }
@@ -1031,11 +1171,104 @@ void Renderer::draw(World& world,
     world.eachReadOnly<SpotLight>([&](Entity, const SpotLight& light) {
         materialTextures_.retainTexture(light.cookieLease, light.cookie, true);
     });
-    world.eachMutable<MeshRenderer>([&](Entity, MeshRenderer& mesh) { bindMeshLease(mesh); });
+    const ViewFrustum streamingCamera(viewProjection);
+    std::array<Mat4, Lighting::maxShadowLayers> streamingShadows{};
+    std::size_t streamingShadowCount = 0;
+    bool uncertainShadowDemand = false;
+    Lighting::gather(world, viewProjection, cameraPosition, lights_, shadowSettings_.mode == 0);
+    for (const auto& light : lights_) {
+        if (light.shadowLayer < 0) {
+            continue;
+        }
+        try {
+            if (light.type == 0 && light.shadowCount == 4) {
+                const auto cascades = Lighting::buildCascades(
+                    viewProjection,
+                    cameraPosition,
+                    light.direction,
+                    light.settings.shadowDistance * 2,
+                    shadowSettings_.lightResolution(light.settings.shadowQuality));
+                for (const auto& matrix : cascades.matrices) {
+                    streamingShadows[streamingShadowCount++] = matrix;
+                }
+            } else {
+                for (int face = 0; face < light.shadowCount; ++face) {
+                    streamingShadows[streamingShadowCount++] = Lighting::shadowMatrix(
+                        light,
+                        cameraPosition,
+                        face,
+                        shadowSettings_.lightResolution(light.settings.shadowQuality));
+                }
+            }
+        } catch (const std::exception&) {
+            uncertainShadowDemand = true; // Never cull an uncertain caster.
+        }
+    }
+    std::set<std::uint64_t> demandedModels;
     protectedModels_.clear();
-    world.eachReadOnly<MeshRenderer>([&](Entity, const MeshRenderer& mesh) {
-        if (!mesh.model.empty()) {
-            protectModel(mesh.model);
+    world.eachMutable<MeshRenderer>([&](Entity entity, MeshRenderer& mesh) {
+        if (mesh.model.empty()) {
+            bindMeshLease(mesh);
+            return;
+        }
+        bool demand = isActive(world, entity);
+        const auto* transform = world.tryGet<Transform>(entity);
+        Vec3 low{}, high{};
+        if (demand && transform) {
+            try {
+                if (streamedModelBounds(mesh.model, low, high)) {
+                    const auto center = modelPoint(
+                        transformMatrix(transform->position, transform->rotation, transform->scale),
+                        (low + high) * .5f);
+                    const auto extent = (high - low) * .5f;
+                    const Vec3 scaled{extent.x * transform->scale.x,
+                                      extent.y * transform->scale.y,
+                                      extent.z * transform->scale.z};
+                    const auto radius = std::sqrt(dot(scaled, scaled));
+                    if (std::isfinite(center.x) && std::isfinite(center.y) &&
+                        std::isfinite(center.z) && std::isfinite(radius)) {
+                        demand = streamingCamera.visible(center, radius) ||
+                                 (mesh.castShadow && uncertainShadowDemand);
+                        if (!demand && mesh.castShadow) {
+                            for (std::size_t i = 0; i < streamingShadowCount; ++i) {
+                                if (Lighting::visibleSphere(streamingShadows[i], center, radius)) {
+                                    demand = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (const std::exception&) {
+                // Let the normal request path report malformed/missing assets.
+                demand = true;
+            }
+        }
+        if (demand) {
+            demandedModels.insert(RenderVisibility::key(entity));
+            bool lodHandled = false;
+            if (transform && mesh.lightmap.empty() && !(occlusion.valid && transform->isStatic) &&
+                !world.has<Water>(entity)) {
+                try {
+                    lodHandled =
+                        selectStreamedLod(mesh.model, *transform, cameraPosition, mesh.mesh);
+                } catch (const std::exception& e) {
+                    modelError = e.what();
+                }
+            }
+            if (!lodHandled) {
+                protectModel(mesh.model);
+            }
+            bindMeshLease(mesh);
+        } else {
+            // Release GPU and typed-record owners before admission/eviction.
+            // Asset paths remain authoritative and can be requested next frame.
+            mesh.meshLease = {};
+            mesh.shaderLease = {};
+            mesh.textureLease = {};
+            mesh.materialLease.reset();
+            mesh.modelLease.reset();
+            mesh.mesh = {};
         }
     });
     pumpModels();
@@ -1063,6 +1296,20 @@ void Renderer::draw(World& world,
     world.eachMutable<MeshRenderer>([&](Entity entity, MeshRenderer& mesh) {
         if (mesh.model.empty() || !isActive(world, entity)) {
             return;
+        }
+        if (!demandedModels.count(RenderVisibility::key(entity))) {
+            return;
+        }
+        if (const auto* transform = world.tryGet<Transform>(entity);
+            transform && mesh.lightmap.empty() && !(occlusion.valid && transform->isStatic) &&
+            !world.has<Water>(entity)) {
+            try {
+                if (selectStreamedLod(mesh.model, *transform, cameraPosition, mesh.mesh)) {
+                    return;
+                }
+            } catch (const std::exception& e) {
+                modelError = e.what();
+            }
         }
         if (!requestModel(mesh.model)) {
             mesh.mesh = {}; // Pending assets are skipped, never replaced by a wrong primitive.
@@ -1199,7 +1446,11 @@ void Renderer::draw(World& world,
             mesh.mesh = {};
         }
     });
-    world.eachMutable<MeshRenderer>([&](Entity, MeshRenderer& mesh) { bindMeshLease(mesh); });
+    world.eachMutable<MeshRenderer>([&](Entity entity, MeshRenderer& mesh) {
+        if (mesh.model.empty() || demandedModels.count(RenderVisibility::key(entity))) {
+            bindMeshLease(mesh);
+        }
+    });
 
     glDisable(GL_SCISSOR_TEST);
     world.eachReadOnly<SpotLight>([&](Entity, const SpotLight& light) {

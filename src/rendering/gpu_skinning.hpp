@@ -20,24 +20,19 @@ class GpuSkinning {
         Vec3 low{}, high{};
     };
     static PreparedSource prepareSource(const Json& part) {
-        const auto boneCount = part.at("bones").size();
-        const auto& vertices = part.at("vertices");
-        const auto& weights = part.at("weights");
-        if (!vertices.is_array() || vertices.empty() || vertices.size() > maxModelVertices ||
-            !weights.is_array() || weights.size() != vertices.size()) {
-            throw std::runtime_error("Invalid GPU skin data");
+        if (!part.at("bones").is_array() || part.at("bones").size() > 4096) {
+            throw std::runtime_error("Invalid GPU bones");
         }
+        const auto boneCount = part.at("bones").size();
+        const ModelBuffers::Vertices vertices(part);
+        const ModelBuffers::Weights weights(part, vertices.size());
         // Validate/count before backing allocation, avoiding repeated influence
         // vector growth and enforcing the existing hard count before insertion.
         std::size_t influencePairs = 0;
-        for (const auto& vertexWeights : weights) {
-            if (!vertexWeights.is_array() || vertexWeights.size() > 4096) {
-                throw std::runtime_error("Invalid influences");
-            }
+        for (std::size_t i = 0; i < vertices.size(); ++i) {
             std::size_t positive = 0;
-            for (const auto& weight : vertexWeights) {
-                const int bone = weight.at(0).get<int>();
-                const float value = weight.at(1).get<float>();
+            for (std::size_t j = 0; j < weights.size(i); ++j) {
+                const auto [bone, value] = weights.at(i, j);
                 if (bone < 0 || std::size_t(bone) >= boneCount || !std::isfinite(value) ||
                     value < 0) {
                     throw std::runtime_error("Invalid bone weight");
@@ -58,11 +53,7 @@ class GpuSkinning {
         ranges.reserve(vertices.size() * 2);
         influences.reserve(influencePairs * 2);
         for (std::size_t i = 0; i < vertices.size(); ++i) {
-            const auto& v = vertices[i];
-            if (!v.is_array() || v.size() != 8) {
-                throw std::runtime_error("Invalid vertex");
-            }
-            Vertex vertex{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, v[6], v[7]};
+            const auto vertex = vertices.at(i);
             if (!validModelVertex(vertex)) {
                 throw std::runtime_error("Invalid GPU vertex");
             }
@@ -79,12 +70,8 @@ class GpuSkinning {
             data.push_back(vertex);
             unsigned start = unsigned(influences.size() / 2);
             float total = 0;
-            if (!weights[i].is_array() || weights[i].size() > 4096) {
-                throw std::runtime_error("Invalid influences");
-            }
-            for (const auto& w : weights[i]) {
-                int b = w.at(0);
-                float value = w.at(1);
+            for (std::size_t j = 0; j < weights.size(i); ++j) {
+                const auto [b, value] = weights.at(i, j);
                 if (b < 0 || std::size_t(b) >= boneCount || !std::isfinite(value) || value < 0) {
                     throw std::runtime_error("Invalid bone weight");
                 }

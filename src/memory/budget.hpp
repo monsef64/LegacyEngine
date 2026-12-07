@@ -55,7 +55,14 @@ class Budget {
     Usage usage(Tag tag) const noexcept {
         std::lock_guard<std::mutex> lock(mutex_);
         const auto i = static_cast<std::size_t>(tag);
-        return i < tagCount ? rows_[i] : Usage{};
+        if (i >= tagCount) {
+            return {};
+        }
+        auto result = rows_[i];
+        if (tag == Tag::Meshes) {
+            result.limit = SIZE_MAX; // accounting-only domain
+        }
+        return result;
     }
     std::size_t current() const noexcept {
         std::lock_guard<std::mutex> lock(mutex_);

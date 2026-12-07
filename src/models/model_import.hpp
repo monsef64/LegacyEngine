@@ -7,3 +7,10 @@ std::string importModel(AssetManager& assets,
                         const std::filesystem::path& source,
                         const std::string& folder = {},
                         bool publishRevision = true);
+
+// Headless/offline conversion. Produces a self-contained compact container;
+// does not modify the source or overwrite an existing destination.
+void convertModelAsset(const std::filesystem::path& source,
+                       const std::filesystem::path& destination);
+
+DocumentArray<Json> generateTextureMips(const DocumentBytes& encoded);

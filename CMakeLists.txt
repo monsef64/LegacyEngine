@@ -217,7 +217,8 @@ endif()
 
 add_library(legacy_models STATIC src/models/model_import.cpp)
 target_include_directories(legacy_models PUBLIC src)
-target_sources(legacy_models PRIVATE src/models/mesh_lod.cpp)
+target_sources(legacy_models PRIVATE src/models/mesh_lod.cpp src/models/texture_mips.cpp)
+target_include_directories(legacy_models PRIVATE third_party/stb)
 target_link_libraries(legacy_models PUBLIC assimp::assimp legacy_json PRIVATE meshoptimizer)
 
 # Opt-in allocation poisoning and shutdown leak diagnostics for low-memory adopters.
@@ -293,7 +294,7 @@ target_link_libraries(legacy_imgui PUBLIC legacy_thumbnails)
 # SIMD parser with a compatibility DOM bridge (no second text parse).
 add_library(legacy_simdjson STATIC third_party/simdjson/simdjson.cpp)
 target_include_directories(legacy_simdjson SYSTEM PUBLIC third_party/simdjson)
-add_library(legacy_json STATIC src/project/json_io.cpp)
+add_library(legacy_json STATIC src/project/json_io.cpp src/project/model_container.cpp)
 target_sources(legacy_json PRIVATE src/assets/image_write.cpp)
 target_include_directories(legacy_json PUBLIC src)
 if(NOT PRECOMPILED_LIBS)

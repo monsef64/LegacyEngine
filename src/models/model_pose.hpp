@@ -1,5 +1,6 @@
 #pragma once
 #include "animation/animation_component.hpp"
+#include "models/model_buffers.hpp"
 #include "project/json_io.hpp"
 #include "rendering/mesh.hpp"
 #include <algorithm>
@@ -214,9 +215,8 @@ inline void poseModelMesh(
         return;
     }
     const auto& bones = part.at("bones");
-    const auto& weights = part.at("weights");
-    if (!bones.is_array() || bones.size() > 4096 || !weights.is_array() ||
-        weights.size() != mesh.vertices.size()) {
+    const ModelBuffers::Weights weights(part, mesh.vertices.size());
+    if (!bones.is_array() || bones.size() > 4096) {
         throw std::runtime_error("Invalid skin data");
     }
     std::vector<Mat4> skin;
@@ -231,12 +231,8 @@ inline void poseModelMesh(
         auto& v = mesh.vertices[i];
         Vec3 p{}, n{};
         float total = 0;
-        if (!weights[i].is_array() || weights[i].size() > 4096) {
-            throw std::runtime_error("Invalid vertex weights");
-        }
-        for (const auto& w : weights[i]) {
-            int b = w.at(0);
-            float weight = w.at(1);
+        for (std::size_t j = 0; j < weights.size(i); ++j) {
+            const auto [b, weight] = weights.at(i, j);
             if (b < 0 || std::size_t(b) >= skin.size() || !std::isfinite(weight) || weight < 0) {
                 throw std::runtime_error("Invalid skin weight");
             }
