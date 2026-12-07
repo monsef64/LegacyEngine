@@ -226,8 +226,11 @@ cooked engine-native model containers remain readable.
   map. Full metallic/roughness PBR, sampler modes, double-sided rendering and
   source lights/cameras are not reproduced by the engine's existing shaders.
   Alpha MASK is approximated by the transparent shader and reports a warning.
-  Textures require TEXCOORD_0 without texture transforms. Required unsupported
-  extensions, Draco/meshopt-compressed geometry, morph targets and GPU-instancing
+  The selected TEXCOORD_n and KHR_texture_transform offset/scale/rotation are
+  baked into the engine UV channel. Base-color and normal maps must use the same
+  effective mapping because engine meshes expose one UV channel. Specular/glossiness
+  materials import their diffuse/alpha values with an approximation warning.
+  Required unsupported extensions, Draco/meshopt-compressed geometry, morph targets and GPU-instancing
   extensions are rejected rather than decoded as incorrect geometry. Sparse
   accessors use cgltf's accessor readers. Only the selected/default scene's mesh
   instances are imported; skeleton/animation node references retain their identity.
@@ -256,3 +259,22 @@ not a claim of bounded-memory streaming or measured performance/size savings.
 **Verification:** no builds, compilation, tests or runtime checks were performed
 for this loader migration, per instruction. Formatting and static source/diff
 inspection do not establish that every format works end-to-end.
+
+
+### Import error details
+
+The editor captures the model converter's stderr while it runs and includes its
+last 16 KiB in the import error instead of only saying “check stderr.” Import
+failures also log immediately to the editor process terminal, including failures
+from a job that finishes after switching projects. Exit codes and missing-output
+errors remain visible. Output capture is drained continuously to avoid a full-pipe
+stall; terminal control bytes are removed from captured diagnostics.
+
+Engine ERROR/FATAL log lines are red on interactive terminals (native console
+colors on Windows, ANSI on POSIX). Redirected output stays plain text. NO_COLOR
+or TERM=dumb disables coloring. The standalone --convert-model error path uses
+the same terminal formatter, even though it does not initialize the editor.
+
+These diagnostic/UV compatibility edits have not been compiled or run. A specific
+GLB failure still requires its full captured error or source file to establish
+the root cause; no blanket compatibility claim is made.
