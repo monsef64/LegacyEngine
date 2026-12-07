@@ -41,11 +41,8 @@ class StagingReservation {
         }
         auto& budget = coreBudget();
         tag_ = allocationTag(Tag::Staging);
-        const auto limit = budget.usage(tag_).limit;
-        if (sameJobHeld > limit || bytes > limit - sameJobHeld ||
-            (tag_ != Tag::Meshes &&
-             (sameJobHeld > budget.limit() || bytes > budget.limit() - sameJobHeld))) {
-            throw std::length_error("Decoded staging request exceeds configured limit");
+        if (bytes > SIZE_MAX - sameJobHeld) {
+            throw std::length_error("Decoded staging size overflow");
         }
         if (!budget.acquire(tag_, bytes)) {
             throw ResourceBudget::Deferred{};

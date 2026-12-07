@@ -231,8 +231,9 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
             Streaming::Work streamWork(image.blockCompressed ? blockRegion.chargeBytes
                                                              : region.bytes);
             const auto additional = image.partialTexture ? 0 : cost;
-            while (bytes_ + additional > 128 * 1024 * 1024 ||
-                   (found == entries_.end() && entries_.size() >= 128)) {
+            // Slot count is structural (generation-checked GPU handles), not
+            // a byte-residency budget. Reuse unowned slots when the table fills.
+            while (found == entries_.end() && entries_.size() >= 128) {
                 const auto before = bytes_;
                 if (budget_.reclaim().gpu >= before) {
                     throw std::runtime_error("Material texture cache active set exceeds budget");

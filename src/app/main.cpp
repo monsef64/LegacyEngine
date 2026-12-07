@@ -1574,28 +1574,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                             renderingSettings.save(browser.assets);
                         });
                 }
-                int cacheBudgets[]{renderingSettings.cacheCpuMiB, renderingSettings.cacheGpuMiB};
-                if (ImGui::InputInt2("Cache budgets CPU/GPU (MiB)",
-                                     cacheBudgets,
-                                     ImGuiInputTextFlags_EnterReturnsTrue)) {
-                    if (cacheBudgets[0] < 64 || cacheBudgets[0] > 8192 || cacheBudgets[1] < 64 ||
-                        cacheBudgets[1] > 8192) {
-                        renderingSettings.error = "Cache budgets must be 64–8192 MiB";
-                    } else {
-                        const int oldCpu = renderingSettings.cacheCpuMiB,
-                                  oldGpu = renderingSettings.cacheGpuMiB;
-                        const int cpu = cacheBudgets[0], gpu = cacheBudgets[1];
-                        history.perform(
-                            world, selectedEntity, [&, oldCpu, oldGpu, cpu, gpu](bool forward) {
-                                renderingSettings.cacheCpuMiB = forward ? cpu : oldCpu;
-                                renderingSettings.cacheGpuMiB = forward ? gpu : oldGpu;
-                                renderingSettings.applyBudget();
-                                renderingSettings.save(browser.assets);
-                            });
-                    }
-                }
-                ImGui::TextWrapped(
-                    "Shared resident model, texture, audio and animation cache limits. Idle resources are reclaimed on admission pressure; active working sets are protected. Not a process RAM/VRAM cap. Enter to apply; smaller limits take effect on subsequent admissions.");
+                ImGui::TextDisabled("CPU/GPU memory residency: no engine-imposed limit");
                 bool throttle = renderingSettings.animationThrottling;
                 if (ImGui::Checkbox("Distance-based animation pose throttling", &throttle)) {
                     const bool before = renderingSettings.animationThrottling;

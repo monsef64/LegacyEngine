@@ -121,7 +121,7 @@ class Coordinator {
             }
         }
     }
-    Usage limit{512ull * 1024 * 1024, 512ull * 1024 * 1024};
+    Usage limit{SIZE_MAX, SIZE_MAX}; // informational compatibility; no admission ceilings
     struct Breakdown {
         std::string name;
         Usage usage;
@@ -162,86 +162,10 @@ class Coordinator {
     // Its own cache must be trimmed before admission, so iterators/references
     // held by the requester cannot be invalidated by a reentrant trim.
     void admit(const void* id, Usage target) {
-        // Reporting retains measured bytes even for accounting-only domains.
-        const auto& requester = participants_.at(id);
-        if (!requester.enforceCpu) {
-            target.cpu = 0;
-        }
-        if (!requester.enforceGpu) {
-            target.gpu = 0;
-        }
-        if (!requester.enforceCpu && !requester.enforceGpu) {
-            return;
-        }
-        if (target.cpu > limit.cpu || target.gpu > limit.gpu) {
-            Diagnostics::record("budget.reject", [&] {
-                return participants_.at(id).name + " request cpu=" + std::to_string(target.cpu) +
-                       " gpu=" + std::to_string(target.gpu);
-            });
-            throw std::runtime_error("Resource request exceeds shared cache limit: " +
-                                     participants_.at(id).name);
-        }
-        auto fits = [&] {
-            Usage all;
-            for (const auto& entry : participants_) {
-                if (entry.second.enforceCpu) {
-                    all.cpu += entry.second.usage.cpu;
-                }
-                if (entry.second.enforceGpu) {
-                    all.gpu += entry.second.usage.gpu;
-                }
-            }
-            auto old = participants_.at(id).usage;
-            if (!participants_.at(id).enforceCpu) {
-                old.cpu = 0;
-            }
-            if (!participants_.at(id).enforceGpu) {
-                old.gpu = 0;
-            }
-            return target.cpu <= limit.cpu && target.gpu <= limit.gpu &&
-                   all.cpu - old.cpu <= limit.cpu - target.cpu &&
-                   all.gpu - old.gpu <= limit.gpu - target.gpu;
-        };
-        if (++admission_ == 0) {
-            for (auto& p : participants_) {
-                p.second.stalledAdmission = 0;
-            }
-            ++admission_;
-        }
-        const auto admission = admission_;
-        while (!fits()) {
-            auto oldest = participants_.end();
-            for (auto it = participants_.begin(); it != participants_.end(); ++it) {
-                if (it->first != id && it->second.stalledAdmission != admission &&
-                    it->second.trim &&
-                    ((it->second.enforceCpu && it->second.usage.cpu) ||
-                     (it->second.enforceGpu && it->second.usage.gpu)) &&
-                    (oldest == participants_.end() ||
-                     it->second.touched < oldest->second.touched)) {
-                    oldest = it;
-                }
-            }
-            if (oldest == participants_.end()) {
-                Diagnostics::record("budget.pinned", [&] {
-                    return participants_.at(id).name +
-                           " active set prevents admission cpu=" + std::to_string(target.cpu) +
-                           " gpu=" + std::to_string(target.gpu);
-                });
-                throw std::runtime_error("Shared resource budget exhausted loading " +
-                                         participants_.at(id).name +
-                                         "; active resources are protected");
-            }
-            const auto before = oldest->second.usage;
-            const auto after = reclaim(oldest->first);
-            Diagnostics::record("budget.reclaim", [&] {
-                return oldest->second.name + " cpu=" + std::to_string(before.cpu) + "->" +
-                       std::to_string(after.cpu) + " gpu=" + std::to_string(before.gpu) + "->" +
-                       std::to_string(after.gpu);
-            });
-            if (after.cpu >= before.cpu && after.gpu >= before.gpu) {
-                oldest->second.stalledAdmission = admission;
-            }
-        }
+        // Preserve registration validation and reporting APIs, but never reject
+        // or evict resident resources to satisfy a synthetic CPU/GPU budget.
+        (void)participants_.at(id);
+        (void)target;
     }
 };
 inline Coordinator& shared() {

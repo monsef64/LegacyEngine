@@ -50,10 +50,9 @@ void logEvent(const char* event, Tag tag, std::size_t bytes) noexcept {
 #endif
 }
 } // namespace
-Budget::Budget() : totalLimit_(96 * MiB) {
-    constexpr std::size_t limits[]{4, 20, 2, 24, 8, 16, 32, 2, 2, 32, 32, 64, 32};
-    for (std::size_t i = 0; i < tagCount; ++i) {
-        rows_[i].limit = limits[i] * MiB;
+Budget::Budget() : totalLimit_(SIZE_MAX) {
+    for (auto& row : rows_) {
+        row.limit = SIZE_MAX;
     }
     logger = logEvent;
 }
@@ -79,18 +78,8 @@ bool Budget::fitsUnlocked(Tag tag, std::size_t n) const noexcept {
     if (i >= tagCount) {
         return false;
     }
-    // Mesh/model RAM is measured but no longer admitted against configured
-    // mesh or total RAM ceilings. Keep representability/accounting safeguards.
-    if (n > std::numeric_limits<std::size_t>::max() - rows_[i].current ||
-        n > std::numeric_limits<std::size_t>::max() - current_) {
-        return false;
-    }
-    if (tag == Tag::Meshes) {
-        return true;
-    }
-    const auto limitedCurrent = current_ - rows_[static_cast<std::size_t>(Tag::Meshes)].current;
-    return n <= rows_[i].limit && rows_[i].current <= rows_[i].limit - n && n <= totalLimit_ &&
-           limitedCurrent <= totalLimit_ - n;
+    // Accounting only: reject unrepresentable totals, not configured ceilings.
+    return n <= SIZE_MAX - rows_[i].current && n <= SIZE_MAX - current_;
 }
 bool Budget::acquire(Tag tag, std::size_t n) noexcept {
     if (!n) {
@@ -206,16 +195,10 @@ bool Budget::configure(const std::filesystem::path& path, std::string& error) {
     if (in.bad()) {
         return fail();
     }
-    if (total < current_) {
-        return fail();
-    }
-    for (std::size_t i = 0; i < tagCount; ++i) {
-        if (limits[i].limit < rows_[i].current) {
-            return fail();
-        }
-    }
-    rows_ = limits;
-    totalLimit_ = total;
+    // Legacy configuration remains parseable for existing projects/packages,
+    // but numeric ceilings no longer govern allocations in any domain.
+    (void)limits;
+    (void)total;
     error.clear();
     return true;
 }

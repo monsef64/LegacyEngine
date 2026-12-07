@@ -2,21 +2,22 @@
 #include "memory/arena.hpp"
 #include "memory/tracked_allocator.hpp"
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 namespace LowMemory {
 // Segmented linear root: stable component pages; no individual page free.
 // Owners run component destructors before releasing their shared root reference.
 // Mutations are confined to a World's owning thread (snapshots use fresh roots).
 class LevelRoot {
     inline static std::atomic<std::size_t> totalReserved_{0}, peakReserved_{0}, roots_{0};
-    std::array<std::unique_ptr<Arena>, 96> blocks_{};
+    std::vector<std::unique_ptr<Arena>> blocks_;
     std::size_t count_ = 0, reserved_ = 0, limit_, steady_ = 0, loadPeak_ = 0;
 
   public:
-    explicit LevelRoot(std::size_t limit = 24 * 1024 * 1024) : limit_(limit) {
+    explicit LevelRoot(std::size_t legacyLimit = SIZE_MAX) : limit_(SIZE_MAX) {
+        (void)legacyLimit; // retained source compatibility, not a memory ceiling
         ++roots_;
     }
     ~LevelRoot() {
@@ -42,7 +43,7 @@ class LevelRoot {
                 return p;
             }
         }
-        if (bytes > SIZE_MAX - alignment || count_ == blocks_.size()) {
+        if (bytes > SIZE_MAX - alignment) {
             throw std::bad_alloc();
         }
         const auto size = std::max<std::size_t>(256 * 1024, bytes + alignment);
@@ -54,7 +55,8 @@ class LevelRoot {
         if (!p) {
             throw std::bad_alloc();
         }
-        blocks_[count_++] = std::move(block);
+        blocks_.push_back(std::move(block));
+        ++count_;
         reserved_ += size;
         const auto total = totalReserved_.fetch_add(size, std::memory_order_relaxed) + size;
         auto peak = peakReserved_.load(std::memory_order_relaxed);
@@ -87,7 +89,7 @@ class LevelRoot {
         return loadPeak_;
     }
 };
-inline std::shared_ptr<LevelRoot> makeLevelRoot(std::size_t limit = 24 * 1024 * 1024) {
+inline std::shared_ptr<LevelRoot> makeLevelRoot(std::size_t limit = SIZE_MAX) {
     return std::allocate_shared<LevelRoot>(TrackedAllocator<LevelRoot, Tag::Level>{}, limit);
 }
 } // namespace LowMemory

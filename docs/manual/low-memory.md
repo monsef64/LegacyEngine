@@ -1849,3 +1849,30 @@ The total usage diagnostic includes accounting-only mesh memory and may exceed
 its configured admission ceiling. This is intentional, not a promise of a
 whole-process RAM bound. Allocation can fail at the system level and the OS may
 kill the importer/editor. No builds or tests were run.
+
+
+## Uncapped runtime memory residency
+
+All tracked allocation domains are now accounting-only, including Core, Level,
+Frame, Entities, Particles, Meshes, Textures, Materials, Shaders, Scripts, Physics,
+Staging and Documents. The shared CPU/GPU resident-cache coordinator no longer
+rejects admissions against configured byte budgets. The standalone Luau VM
+32 MiB heap ceiling, per-World 24 MiB root ceiling and 96-block root table,
+128 MiB material-texture residency ceiling, 256 MiB audio-cache ceiling and
+128 MiB decoded-audio ceiling have also been removed. World roots grow their
+stable arena-block table dynamically; individual component addresses stay stable.
+
+Memory tracking, ownership cleanup, native allocation-failure handling and integer
+overflow checks remain. Legacy memory-budget configuration is validated but its
+ceilings are ignored; old Rendering.json cache budgets are ignored. The editor
+no longer offers CPU/GPU cache-budget controls and displays these domains as
+uncapped rather than showing fictitious limits.
+
+This supersedes earlier budget-enforcement descriptions in this document.
+It is not unlimited physical RAM/VRAM: allocations can still fail, the OS may
+terminate the process under pressure, and more idle resources may remain cached.
+File-format byte/count validation, hardware constraints, generation-handle table
+capacities, explicit preallocated container capacities, script execution limits,
+and per-frame/concurrent streaming work limits remain. They are distinct from
+aggregate memory-residency budgets. No builds or runtime measurements were made
+for this change.

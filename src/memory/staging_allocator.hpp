@@ -27,9 +27,6 @@ template <class T> struct StagingAllocator {
         }
         auto& budget = coreBudget();
         const auto tag = allocationTag(Tag::Staging);
-        if (tag != Tag::Meshes && (bytes > budget.usage(tag).limit || bytes > budget.limit())) {
-            throw std::length_error("Staging buffer exceeds configured limit");
-        }
         if (!budget.fits(tag, bytes)) {
             throw ResourceBudget::Deferred{};
         }

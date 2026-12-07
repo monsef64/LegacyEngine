@@ -65,12 +65,9 @@ inline void drawProfiler(FrameProfiler& profiler,
                         renderer.visibilityTotal,
                         renderer.visibilityStats.rejected);
             const auto cacheUsage = ResourceBudget::shared().total();
-            const auto cacheLimit = ResourceBudget::shared().limit;
-            ImGui::Text("Shared caches CPU %.1f / %.1f MiB; GPU %.1f / %.1f MiB",
+            ImGui::Text("Shared caches CPU %.1f MiB; GPU %.1f MiB (uncapped)",
                         cacheUsage.cpu / (1024.f * 1024),
-                        cacheLimit.cpu / (1024.f * 1024),
-                        cacheUsage.gpu / (1024.f * 1024),
-                        cacheLimit.gpu / (1024.f * 1024));
+                        cacheUsage.gpu / (1024.f * 1024));
 
             if (ImGui::TreeNode("Managed cache allocations by owner (not RSS)")) {
                 for (const auto& row : ResourceBudget::shared().breakdown()) {
