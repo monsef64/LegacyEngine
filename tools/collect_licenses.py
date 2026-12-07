@@ -57,6 +57,8 @@ for folder, filename, target in [
 zlib_notice = args.build / '_deps/zlib-src/LICENSE'
 if zlib_notice.is_file():
     copy(zlib_notice, 'zlib.txt')
+else:
+    copy(ROOT / 'third_party/zlib-headers/LICENSE', 'zlib.txt')
 for dependency, subtree in [('sdl3', 'src')]:
     source = args.build / '_deps' / (dependency + '-src') / subtree
     for path in sorted(source.rglob('*')):
