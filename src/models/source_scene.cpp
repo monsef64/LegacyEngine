@@ -106,11 +106,7 @@ Scene load(const std::filesystem::path& file) {
     if (!importableModel(file)) {
         throw std::runtime_error("Supported models: OBJ, glTF/GLB, M3D, VOX");
     }
-    auto ext = AssetManager::extension(file);
-    auto result = ext == ".obj"                     ? loadObj(file)
-                  : ext == ".gltf" || ext == ".glb" ? loadGltf(file)
-                  : ext == ".m3d"                   ? loadM3d(file)
-                                                    : loadVox(file);
+    auto result = loadRaylib(file);
     result.dependencies.insert(std::filesystem::weakly_canonical(file));
     auto settings = std::filesystem::path(file.string() + ".import.json");
     if (std::filesystem::is_regular_file(settings)) {

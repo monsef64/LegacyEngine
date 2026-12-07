@@ -83,7 +83,7 @@ Blender `.blend` import is unsupported and rejected by the asset importer,
 including directory imports that contain Blender files. Export to glTF/GLB or OBJ first.
 
 Loader notices are in `data/license/model-loaders/` and provenance is recorded
-in `third_party/model_loaders/UPSTREAM.md`. Model files themselves
+in `third_party/raylib_models/UPSTREAM.md`. Model files themselves
 remain subject to their creators' licenses.
 
 ### Animation names, previews and loading
@@ -200,65 +200,80 @@ is JSON-free or that load-time peak memory has been eliminated. Original-format
 files and the scale-only settings sidecar remain unchanged.
 
 
-## Format-specific loaders (Assimp replacement)
+## Raylib source-model backend
 
-| Extension | Decoder | Engine integration |
+Source OBJ/glTF/GLB/M3D/VOX files are decoded through a pinned, CPU-only
+adaptation of raylib [`rmodels.c`](https://github.com/raysan5/raylib/blob/448c1fd20556dab41dd9f27252d56763065a6f27/src/rmodels.c).
+The former four bespoke source decoders and their old parser-header copies have
+been removed. Raylib's format parsers remain internal implementation details of
+this backend; no raylib type escapes the source-model bridge.
+
+| Extension | Backend | Conversion |
 | --- | --- | --- |
-| `.obj` / `.mtl` | tinyobj_loader_c | Triangulation, groups/materials, normals/UVs and diffuse/bump maps; missing normals generated |
-| `.gltf` / `.glb` | cgltf | Scene transforms, triangle lists/strips/fans, skins/inverse bind matrices, skeletal/TRS animations, external/data-URI/GLB buffers and images |
-| `.m3d` | m3d.h | Binary/ASCII Model3D, triangle materials/textures, skinning and action keyframes |
-| `.vox` | vox_loader | One MagicaVoxel volume, visible surface mesh, palette colors/alpha converted into material groups |
+| `.obj` / `.mtl` | raylib LoadOBJ | Triangulation, material groups, diffuse/normal textures |
+| `.gltf` / `.glb` | raylib LoadGLTF + LoadModelAnimationsGLTF | Baked node transforms, 32-bit indices, one skeleton, sampled joint clips |
+| `.m3d` | raylib LoadM3D + LoadModelAnimationsM3D | Binary/ASCII Model3D, materials, textures, skeleton and sampled actions |
+| `.vox` | raylib LoadVOX | One local volume; default/custom palette colors baked into material groups |
 
-Assimp is no longer fetched or linked. zlib remains a standalone dependency for
-engine documents, not a model importer. FBX and IQM are not supported by this
-checkout. Existing FBX-backed projects must export their source to GLB/glTF or OBJ
-and reassign references; changing a filename extension is not conversion. Previously
-cooked engine-native model containers remain readable.
+### Ownership and CPU-only adaptation
 
-### Boundaries and material conversion
+- The source adapter owns exactly one raylib Model and, when present, a separate
+  ModelAnimation array. Scope guards call **UnloadModel** and
+  **UnloadModelAnimations** after conversion, including on conversion errors.
+- Model loading performs **no raylib GPU uploads**, creates no GL context, and
+  never changes the process working directory. Image/texture hooks capture
+  CPU-only, lossless PNG payloads instead of creating raylib textures. Since
+  upstream UnloadModel deliberately does not own textures/shaders, the adapter
+  releases its captured images and file buffers separately.
+- A thread-local C allocation ledger reclaims partial parser allocations left on
+  error paths. A C-only allocation-failure escape never jumps over C++ scopes.
+  Existing memory accounting does not measure every third-party allocation.
+- Private mesh indices are widened to uint32 throughout glTF and VOX conversion;
+  source uint32 indices are not truncated to raylib's usual uint16 GPU format.
+- The existing engine cooker, compact/chunked assets, LOD generation, renderer,
+  GPU skinning, shared runtime ownership and runtime cleanup are unchanged.
+  Already cooked engine assets do not need raylib-specific unloading. Reimporting
+  raw sources can change mesh/material grouping and virtual member ordering;
+  review existing source-backed references when migrating a project.
 
-- OBJ texture paths resolve relative to the source model directory. Keep companions
-  below that directory; filesystem links, absolute paths, network URIs and escapes
-  outside it are rejected. Reading OBJ/MTL does not change the process directory.
-  Tinyobj's triangulator is not a general-purpose robust tessellator for arbitrary
-  self-intersecting/nonplanar polygons; export triangulated meshes for predictable results.
-- glTF material conversion uses base color/alpha, base-color texture and normal
-  map. Full metallic/roughness PBR, sampler modes, double-sided rendering and
-  source lights/cameras are not reproduced by the engine's existing shaders.
-  Alpha MASK is approximated by the transparent shader and reports a warning.
-  The selected TEXCOORD_n and KHR_texture_transform offset/scale/rotation are
-  baked into the engine UV channel. Base-color and normal maps must use the same
-  effective mapping because engine meshes expose one UV channel. Specular/glossiness
-  materials import their diffuse/alpha values with an approximation warning.
-  Required unsupported extensions, Draco/meshopt-compressed geometry, morph targets and GPU-instancing
-  extensions are rejected rather than decoded as incorrect geometry. Sparse
-  accessors use cgltf's accessor readers. Only the selected/default scene's mesh
-  instances are imported; skeleton/animation node references retain their identity.
-- glTF LINEAR keys use the engine's existing linear/vector and normalized quaternion
-  interpolation. STEP segments are represented by held keys up to the preceding
-  floating-point instant. CUBICSPLINE is baked at 60 Hz plus original key times,
-  reports a warning, and is an approximation between baked samples. The combined
-  animation-key count limit still applies.
-- M3D uses its declared metre scale for positions/bone translations, material
-  colors, embedded PNG or external textures (packed as TGA), and authored action
-  timestamps. Procedural shapes and per-vertex color gradients are not reproduced
-  by the triangle/material bridge. Decoder warnings/errors reject incomplete models.
-- VOX supports one SIZE/XYZI model, versions 150/200, dimensions up to 256 per axis,
-  and custom/default palettes. Multi-volume PACK files are rejected. A single
-  model in a file with nTRN/nGRP/nSHP chunks imports in local space with a warning:
-  graph transforms, instances, animation and advanced voxel materials are not
-  applied. The loader uses Y-up geometry and its 0.25-metre voxel scale; engine
-  Import scale remains available. Generated indices are widened to 32 bits to avoid
-  wrapping at 65,535 vertices; existing generated geometry/part caps still apply.
+### Supported subset and differences from the previous decoders
 
-Sources are preserved byte-for-byte, and the shared compact cooker still supplies
-mesh chunks, LOD generation, mip generation, virtual subassets, reference rebasing
-and exports. Format-specific parsers still allocate staging data; this change is
-not a claim of bounded-memory streaming or measured performance/size savings.
+This is **not feature-equivalent** to the removed source implementation:
 
-**Verification:** no builds, compilation, tests or runtime checks were performed
-for this loader migration, per instruction. Formatting and static source/diff
-inspection do not establish that every format works end-to-end.
+- glTF accepts float32-position triangle lists, one skin, at most 256 bones, and one four-component
+  JOINTS_0/WEIGHTS_0 influence set. Additional skins/influence sets, strips/fans,
+  morph targets, sparse mesh accessors, Draco/meshopt geometry and unsupported
+  texture coordinate/transform mappings and required extensions are rejected rather than silently lost.
+- Raylib bakes mesh-node transforms and imports all mesh-bearing glTF nodes;
+  it does not retain authored scene selection or non-skeleton node hierarchy.
+  Instanced mesh nodes become separate imported meshes.
+- Joint animations are baked at 60 Hz (M3D actions at 17 ms intervals), including
+  the exact final pose. Full source clip labels/durations are preserved outside
+  raylib's fixed-size name fields. Non-joint object animation is rejected.
+  Sampling changes the exact timing of STEP edges and approximates curves
+  between samples; source-key timing is not preserved as in the former loader.
+- Skeletal local poses, rest hierarchy and inverse bind transforms are adapted
+  into the existing cooker representation. M3D supports up to 255 authored bones
+  plus its synthetic unweighted-vertex bone; its bone list must be parent-before-child.
+- Existing engine materials use base color/alpha, diffuse texture and normal map,
+  not full raylib PBR shading. MASK is approximated by transparency; texture
+  transforms, secondary UV/color sets and specular/glossiness materials are not
+  silently approximated. Static vertex colors are averaged per triangle into
+  material groups; skinned vertex colors are not reproduced.
+- VOX input bounds/chunk validation is retained before calling raylib. Versions
+  150/200 and one SIZE/XYZI volume are supported. Multi-volume files are rejected;
+  scene-graph transforms/animation remain unapplied and produce a warning.
+- Source companions remain confined to the source directory. Traversal, symlinks,
+  network paths, malformed data and existing file/count-limit violations fail
+  import; these are validation rules, not RAM-residency budgets.
+
+No full raylib window/audio/rendering library is linked. Assimp, FBX and IQM are
+not enabled. This change is not a claim of reduced RSS, bounded-memory streaming,
+or a fix for every model-related retention issue.
+
+**Verification:** formatting, regeneration and static source/dependency inspection
+only. No builds, compilation, tests or runtime checks were performed, per instruction.
+End-to-end format, material and animation compatibility remains unverified.
 
 
 ### Import error details

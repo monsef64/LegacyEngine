@@ -5,7 +5,7 @@
 #include <set>
 
 // Loader-neutral staging data. No renderer pointers or third-party types escape
-// a format decoder; all four formats share the existing compact cooker.
+// a format decoder; raylib's CPU-only backend feeds the existing compact cooker.
 namespace SourceModels {
 struct Texture {
     std::string name;
@@ -42,8 +42,5 @@ Json identity();
 Json node(const std::string& name, int parent = -1);
 void finishMesh(Mesh&);
 Scene load(const std::filesystem::path&);
-Scene loadObj(const std::filesystem::path&);
-Scene loadGltf(const std::filesystem::path&);
-Scene loadM3d(const std::filesystem::path&);
-Scene loadVox(const std::filesystem::path&);
+Scene loadRaylib(const std::filesystem::path&);
 } // namespace SourceModels
