@@ -513,7 +513,11 @@ void Renderer::clearModelCache() {
     modelError.clear();
     protectedModels_.clear();
     meshVisibility_ = {};
-    visibilityItems_.clear();
+    // Asset invalidation is an ownership boundary, unlike steady-state draw().
+    // Drop old high-water scratch storage and stale draw pointers as well.
+    decltype(visibilityItems_){}.swap(visibilityItems_);
+    decltype(transparentDraws_){}.swap(transparentDraws_);
+    decltype(shadowCasters_){}.swap(shadowCasters_);
     visibilityCandidates_.clear();
     modelBudget_.report(modelBudgetUsage());
 }
@@ -637,14 +641,28 @@ MeshHandle Renderer::createPreparedMesh(const MeshData& data,
     glBindVertexArray(0);
 
     ownMesh(mesh);
-    meshes_.push_back(mesh);
-    guard.release(); // table entry now owns all three strong handles
-    return {static_cast<std::uint32_t>(meshes_.size() - 1)};
+    const auto handle = publishMesh(mesh);
+    guard.release(); // generation-checked, reusable slot owns all three handles
+    return handle;
 }
 
 // Decode/decompress/pose the bind mesh with a private document cache on a CPU
 // worker. Only this render-thread completion path publishes cache entries/GL IDs.
 void Renderer::beginFrame() {
+    if (assetCleanupRevision_ != modelAssetRevision) {
+        // Deletion/import/undo invalidates cached owners even when this frame
+        // draws no Scene/Game view. Abandoned worker results cannot republish.
+        if (modelRevision_ != modelAssetRevision) {
+            clearModelCache();
+            modelRevision_ = modelAssetRevision;
+        }
+        materialCache_.clear();
+        materialTextures_.clear();
+        skyboxRenderer_.clear();
+        skyboxFadeRenderer_.clear();
+        invalidateModelContainer();
+        assetCleanupRevision_ = modelAssetRevision;
+    }
     ResourceBudget::shared().beginFrame();
     ResourceBudget::shared().recoverPressure(LowMemory::coreBudget());
     modelUploads_ = 0;

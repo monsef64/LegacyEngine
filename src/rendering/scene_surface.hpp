@@ -7,6 +7,9 @@ class SceneSurface {
     unsigned texture = 0, framebuffer = 0, depth = 0;
     int width = 0, height = 0;
     ~SceneSurface() {
+        clear();
+    }
+    void clear() noexcept {
         if (depth) {
             glDeleteRenderbuffers(1, &depth);
         }
@@ -16,6 +19,8 @@ class SceneSurface {
         if (framebuffer) {
             glDeleteFramebuffers(1, &framebuffer);
         }
+        texture = framebuffer = depth = 0;
+        width = height = 0;
     }
     void resize(int w, int h) {
         w = std::clamp(w, 1, 8192);

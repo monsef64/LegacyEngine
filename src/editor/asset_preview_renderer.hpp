@@ -28,6 +28,20 @@ class AssetPreviewRenderer {
                 glDeleteTextures(1, &cachedTexture);
             }
         }
+        void clear() {
+            if (cachedTexture && SDL_GL_GetCurrentContext()) {
+                glDeleteTextures(1, &cachedTexture);
+            }
+            cachedTexture = 0;
+            surface.clear();
+            audioJob = {};
+            world.reset();
+            data = {};
+            std::string{}.swap(key);
+            saved = streaming = waitingBounds = false;
+            revision = 0;
+            checked = nextBounds = {};
+        }
         int lastUsed = 0;
         bool streaming = false, waitingBounds = false;
         std::chrono::steady_clock::time_point nextBounds{};
@@ -48,6 +62,7 @@ class AssetPreviewRenderer {
     TexturePreviewCache thumbnails_;
     TexturePreviewCache pickerThumbnails_;
     std::filesystem::path root_;
+    unsigned cleanupRevision_ = 0;
     int iconFrame_ = -1, iconBudget_ = 1, iconDrawBudget_ = 1;
     std::chrono::steady_clock::time_point nextIcon_{};
 
@@ -821,10 +836,26 @@ class AssetPreviewRenderer {
   public:
     // Called only on focused editor frames with an active GL/ImGui context.
     void service(const AssetManager& assets, bool allowWarm = true) {
-        drainWrites();
-        drainReadbacks();
         const auto now = std::chrono::steady_clock::now();
-        if (inventoryRoot_ != assets.root) {
+        if (inventoryRoot_ != assets.root || cleanupRevision_ != modelAssetRevision) {
+            // Clearing just slot keys kept preview Worlds, decoded audio and
+            // framebuffer attachments alive after their assets were deleted.
+            for (auto& slot : slots_) {
+                slot.clear();
+            }
+            icons_.clear();
+            textures_.clear();
+            thumbnails_.clear();
+            pickerThumbnails_.clear();
+            thumbnailFrame_ = -1;
+            for (auto& item : readbacks_) {
+                glDeleteSync(item.fence);
+                glDeleteBuffers(1, &item.buffer);
+            }
+            readbacks_.clear();
+            writes_.clear();
+            cleanupRevision_ = modelAssetRevision;
+            root_ = assets.root;
             inventoryRoot_ = assets.root;
             inventoryJob_ = {};
             signature_ = 0;
@@ -832,6 +863,8 @@ class AssetPreviewRenderer {
             rescan_ = true;
             nextInventory_ = {};
         }
+        drainWrites();
+        drainReadbacks();
         if (inventoryJob_.valid() &&
             inventoryJob_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
@@ -840,11 +873,13 @@ class AssetPreviewRenderer {
                     signature_ = batch.signature;
                     warm_.clear();
                     for (auto& slot : slots_) {
-                        slot.key.clear();
+                        slot.clear();
                     }
-                    for (auto& pair : icons_) {
-                        pair.second->key.clear();
-                    }
+                    icons_.clear();
+                    textures_.clear();
+                    thumbnails_.clear();
+                    pickerThumbnails_.clear();
+                    thumbnailFrame_ = -1;
                     for (const auto& file : batch.paths) {
                         // One rendered hover supplies both resolutions; do not render every asset
                         // twice.
