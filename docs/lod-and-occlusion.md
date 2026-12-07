@@ -111,3 +111,12 @@ the supported subset of fields/commands are listed in the
 [component scripting catalog](components-scripting.md). Editor tools, asset arrays
 and runtime internals are not automatically reflected. See also the
 [base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).
+
+### Stable occlusion-window diagnostics
+
+The Occlusion Culling window displays a snapshot captured immediately after the
+Scene view render, rather than the renderer's last mutable pass state. Game and
+asset-preview renders cannot overwrite the displayed Scene counters or bake
+validity. The bake-status row remains present for active, bypassed, disabled and
+not-yet-rendered states, keeping the controls below it at a stable position.
+This is a UI diagnostic change, not a change to occlusion eligibility or rendering.

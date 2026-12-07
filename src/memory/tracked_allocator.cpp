@@ -1,4 +1,5 @@
 #include "memory/tracked_allocator.hpp"
+#include "memory/model_allocation_scope.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -16,6 +17,7 @@ OwnedHeader* header(void* pointer) noexcept {
 }
 } // namespace
 void* ownedAllocate(Tag tag, std::size_t bytes, std::size_t alignment) noexcept {
+    tag = allocationTag(tag);
     if (!alignment || (alignment & (alignment - 1))) {
         return nullptr;
     }

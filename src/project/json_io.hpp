@@ -1,6 +1,7 @@
 #pragma once
 #include "../../third_party/json/json.hpp"
 #include "assets/subasset.hpp"
+#include "memory/model_allocation_scope.hpp"
 #include "memory/tracked_allocator.hpp"
 #include <chrono>
 #include <filesystem>
@@ -55,9 +56,15 @@ std::shared_ptr<const Json> readModelMember(const std::filesystem::path& path,
                                             const std::string& member,
                                             std::size_t limit = 256 * 1024 * 1024);
 
+inline bool modelDocumentPath(const std::filesystem::path& path) {
+    const auto ext = assetContainerPath(path).extension().string();
+    return embeddedAsset(path.generic_string()) || sourceModelAsset(path.generic_string()) ||
+           ext == ".mesh" || ext == ".model" || ext == ".lemesh" || ext == ".leanim";
+}
 inline Json readJsonFile(const std::filesystem::path& path,
                          std::size_t limit,
                          const std::string& reference = {}) {
+    LowMemory::ModelAllocationScope modelMemory(modelDocumentPath(path));
     if (embeddedAsset(path.generic_string())) {
         return *readModelMember(assetContainerPath(path),
                                 reference.empty() ? ""
@@ -149,6 +156,7 @@ inline std::vector<unsigned char> readAssetBytes(const std::filesystem::path& pa
     return bytes;
 }
 inline void writeJsonFile(const std::filesystem::path& path, const Json& document) {
+    LowMemory::ModelAllocationScope modelMemory(modelDocumentPath(path));
     invalidateModelContainer();
     if (document.is_object() && document.value("streamedModel", false)) {
         throw std::runtime_error(

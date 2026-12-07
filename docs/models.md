@@ -322,7 +322,16 @@ Usage counters and reclaimable-cache cleanup remain available. Actual allocation
 failures still propagate; removing admission ceilings cannot guarantee unlimited
 RAM or VRAM. Other resource domains keep their budgets.
 
-Import file/count limits, overflow checks, document/decode staging safeguards,
-and bounded per-frame streaming work remain in place; these are not model/mesh
-resident-byte quotas. The legacy `meshes` configuration key remains accepted but
-does not impose a CPU RAM ceiling.
+Model decoding, cooking, model-container/mesh reads and writes also bypass the
+shared Documents, Staging and total tracked-RAM admission ceilings. Their JSON
+DOMs, source buffers, codec workspaces and decoder reservations are classified as
+accounting-only Meshes allocations within a nested thread-local model scope.
+Escaping allocations retain their actual accounting tag, including when freed
+later or on another thread. Unrelated document, texture, HDR and audio work keeps
+its existing limits. Textures embedded/processed as part of a model are included
+in that model operation; standalone texture streaming remains separately budgeted.
+
+Import file/count limits, format/decompression output validation, overflow checks
+and bounded per-frame streaming work remain in place. These are file/format safety
+checks, not model/mesh RAM admission ceilings. The legacy `meshes` configuration
+key remains accepted but does not impose a CPU RAM ceiling.
