@@ -1727,3 +1727,74 @@ foliage path. Prefabs cost ordinary scene entities/bodies; large forests populat
 incrementally (up to 16 new prefab hierarchies per update) and remain subject to
 existing scene-object and physics capacity limits. Missing/invalid prefabs show
 a Terrain tree warning without invalidating the terrain itself.
+
+### Automatic terrain-tree LOD baking and wind
+
+Terrain mesh trees and rigid mesh members of terrain tree prefabs automatically
+request three non-destructive geometry LODs as they become distant. Baking runs
+on the shared CPU worker pool; GPU uploads are limited to one LOD per view/frame
+for each rendering path. Instances are grouped by distance/radius (10, 25 and 60)
+and continue using available higher-detail geometry while a bake is pending.
+Original meshes remain in use for physics, picking and shadow geometry. Animated,
+lightmapped and streamed prefab members retain their existing rendering/LOD path.
+
+The baker targets 65%, 35% and 15% of the original triangles, with increasing
+geometric error limits. It locks open borders/UV seams and rejects major surface
+area loss to protect alpha-card canopies. These are targets, not guaranteed
+reductions: leaf-card-only or already-simple trees may keep the original mesh.
+Inputs are limited to 300,000 vertices per mesh. Source-content-addressed results
+are cached under `.cache/tree-lods` (up to 256 cache files); source assets and
+explicitly authored colliders are never modified. There is no impostor bake or
+cross-fade in this implementation.
+
+Add **Wind** in an object's Inspector to enable global visual foliage motion.
+The first enabled Wind on an active object controls terrain grass, mesh trees,
+terrain-prefab mesh members and objects using the Trees material shader. With no
+active Wind, foliage does not sway. Set horizontal direction with `directionX`
+and `directionZ`; `strength`, `speed`, `frequency` and `turbulence` control coherent
+world-space gusts. `grassStrength` and `treeStrength` adjust the two responses.
+Wind is visual only: terrain placements and authored colliders remain stationary.
+Prefab tree shadow silhouettes follow wind; custom terrain foliage retains its
+existing shadow behavior.
+
+Wind is saved with scenes/prefabs, participates in copying and undo, and is
+available in Luau:
+
+```lua
+local wind = self:addComponent(Wind)
+wind.directionX = 1
+wind.directionZ = 0.3
+wind.strength = 1.5
+wind.speed = 1.2
+wind.treeStrength = 0.035
+wind.grassStrength = 0.08
+```
+
+The Asset Browser displays asynchronous 128×128 texture and shaded-material
+thumbnails, with bounded in-memory caching and placeholder icons while pending.
+Model/prefab thumbnails remain disabled. Explicit preview mode frames the material
+sphere about the origin and centers the preview image in the available space.
+
+### Resolving export path conflicts
+
+An export reports every conflicting exported path, including the first file in
+each case-insensitive collision group. The Export Game window shows checkboxes
+and editable replacement filenames for project assets. Leave the file to keep
+unchecked, select the duplicate(s), then use **Rename selected** or **Delete
+selected...**. Delete requires a second confirmation, moves files to system Trash,
+and supports editor undo/redo. Renaming uses the Asset Browser's existing
+reference-remapping logic and refuses a destination that would create another
+case-insensitive collision. Re-export after resolving conflicts to validate the
+new file set. Engine and Settings conflicts are listed read-only: repair their
+source folders instead of deleting engine files from the export dialog.
+
+Known browser file changes (delete/restore, rename, copy and successful imports)
+now carry path-scoped cache invalidation. Unaffected resident models, materials,
+textures and foliage stay loaded. Filesystem-only undo/redo does not restore the
+whole ECS world or reset physics. A project switch or an untracked/broad legacy
+asset revision still uses safe full-cache invalidation; that is not a level load.
+
+Saving a prefab updates its template and linked instances in the open level only.
+It no longer decodes and rewrites every other saved level. Those other levels
+retain their explicitly saved instance snapshots and overrides; saving a prefab
+is not an implicit cross-level migration.

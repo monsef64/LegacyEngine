@@ -57,6 +57,20 @@ class SkyboxRenderer {
     bool init();
     bool prepare(const Skybox& sky, const AssetManager& assets);
     void clear();
+    void invalidate(const std::vector<std::string>& paths) {
+        for (const auto& dependency : dependencies_) {
+            if (AssetChanges::matches(dependency, paths)) {
+                clear();
+                return;
+            }
+        }
+        for (const auto& selected : selectionPaths_) {
+            if (AssetChanges::matches(selected, paths)) {
+                clear();
+                return;
+            }
+        }
+    }
     void shutdown();
     void draw(const Skybox& sky, const AssetManager& assets, const Mat4& vp, float opacity = 1);
 };

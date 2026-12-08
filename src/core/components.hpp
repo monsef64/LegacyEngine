@@ -20,6 +20,7 @@
 #include "effects/laser.hpp"
 #include "effects/light_shafts.hpp"
 #include "effects/recoil.hpp"
+#include "effects/wind.hpp"
 #include "gameplay/tps_camera.hpp"
 #include "lighting/light.hpp"
 #include "materials/material.hpp"

@@ -29,6 +29,7 @@
 #include "rendering/occlusion_bake.hpp"
 #include "rendering/scene_bvh.hpp"
 #include "rendering/skybox_renderer.hpp"
+#include "rendering/tree_lod_cache.hpp"
 #include "scene/editor_grid.hpp"
 #include "terrain/foliage_renderer.hpp"
 #include "terrain/terrain_renderer.hpp"
@@ -319,7 +320,7 @@ class Renderer {
         MaterialProperties material;
         MeshHandle mesh;
         int layer = 0;
-        bool checkerboard = false, mirrored = false;
+        bool checkerboard = false, mirrored = false, wind = false;
         std::vector<InstanceData> instances;
     };
     // Reusable, bounded bin membership. Overflow draws directly, not invisibly.
@@ -341,6 +342,7 @@ class Renderer {
         bool tree = false;
         GLuint alphaTexture = 0;
         float alpha = 1, tilingX = 1, tilingY = 1;
+        bool wind = false;
     };
     // Reused across Scene/Game views. Entries are valid only during draw();
     // clear keeps capacity, so steady-state frames do not rebuild these arrays.
@@ -378,6 +380,8 @@ class Renderer {
     bool requestModel(const std::string& path, bool waitForReady = false);
     MeshHandle cloneModelMesh(MeshHandle source);
     void clearModelCache();
+    void syncAssetChanges();
+    TreeLodCache treeLods_;
     unsigned modelRevision_ = 0, assetCleanupRevision_ = 0;
     std::map<std::string, MeshHandle> modelMeshes_;
     std::map<std::string, std::shared_ptr<const RuntimeModel>> modelRecords_;

@@ -1,4 +1,5 @@
 #pragma once
+#include "assets/asset_revision.hpp"
 #include "assets/assets.hpp"
 #include "materials/material.hpp"
 #include "models/model_buffers.hpp"
@@ -34,7 +35,6 @@ inline bool validModelVertex(const Vertex& v) {
     return true;
 #endif
 }
-inline unsigned modelAssetRevision = 0;
 inline float modelImportScale(const Json& json) {
     const float value = json.value("importScale", 1.f);
     if (!std::isfinite(value) || value < .000001f || value > 1000000.f) {

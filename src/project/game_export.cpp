@@ -583,6 +583,28 @@ void build(const Settings& s,
                 }
             }
         };
+        std::map<std::string, std::vector<const File*>> grouped;
+        for (const auto& file : files) {
+            safeRelative(file.name);
+            auto key = file.name;
+            for (auto& c : key) {
+                c = char(std::tolower(static_cast<unsigned char>(c)));
+            }
+            grouped[key].push_back(&file);
+        }
+        std::vector<ConflictingFile> conflicts;
+        for (const auto& group : grouped) {
+            if (group.second.size() > 1) {
+                for (const auto* file : group.second) {
+                    conflicts.push_back({file->name,
+                                         file->source,
+                                         !file->inMemory && file->name.rfind("Assets/", 0) == 0});
+                }
+            }
+        }
+        if (!conflicts.empty()) {
+            throw PathConflicts(std::move(conflicts));
+        }
         std::set<std::string> names;
         for (const auto& file : files) {
             safeRelative(file.name);

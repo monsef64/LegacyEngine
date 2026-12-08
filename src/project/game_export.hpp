@@ -2,8 +2,32 @@
 #include "assets/assets.hpp"
 #include "project/json_io.hpp"
 #include <array>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace GameExport {
+struct ConflictingFile {
+    std::string path;
+    std::filesystem::path source;
+    bool projectAsset = false;
+};
+class PathConflicts : public std::runtime_error {
+  public:
+    std::vector<ConflictingFile> files;
+    explicit PathConflicts(std::vector<ConflictingFile> value)
+        : std::runtime_error(message(value)), files(std::move(value)) {}
+
+  private:
+    static std::string message(const std::vector<ConflictingFile>& files) {
+        std::string text = "Case-conflicting exported file paths (rename or remove duplicates):";
+        for (const auto& file : files) {
+            text += "\n" + file.path;
+        }
+        return text;
+    }
+};
+
 struct Settings {
     std::string name, company, version, description, copyright, icon, output, player;
     std::string startLevel;

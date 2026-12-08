@@ -84,7 +84,7 @@ inline std::string encodeLegacy(World& world,
         return index;
     };
     std::ostringstream out;
-    out << std::setprecision(9) << "LegacyEngineProject 40\n";
+    out << std::setprecision(9) << "LegacyEngineProject 41\n";
     out << std::quoted(std::string{}) << '\n' << std::quoted(std::string(assetDirectory)) << '\n';
     writeVec(out, camera.target);
     out << camera.yaw << ' ' << camera.pitch << ' ' << camera.distance << ' ' << camera.fieldOfView
@@ -376,7 +376,7 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
     std::string magic;
     int version = 0;
     in >> magic >> version;
-    require(magic == "LegacyEngineProject" && (version >= 1 && version <= 40));
+    require(magic == "LegacyEngineProject" && (version >= 1 && version <= 41));
     in >> std::quoted(result.source);
     require(result.source.size() <= maxScript && result.source.find('\0') == std::string::npos);
     result.source.clear();
@@ -725,7 +725,8 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
             std::string text;
             in >> std::quoted(text);
             auto types = parseJson(text).get<std::vector<int>>();
-            require(types.size() <= (version >= 40   ? 36u
+            require(types.size() <= (version >= 41   ? 37u
+                                     : version >= 40 ? 36u
                                      : version >= 39 ? 35u
                                      : version >= 37 ? 34u
                                      : version >= 35 ? 33u
@@ -744,7 +745,8 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
             std::vector<int> seen;
             for (int id : types) {
                 require(id >= 0 &&
-                        id < (version >= 40   ? 36
+                        id < (version >= 41   ? 37
+                              : version >= 40 ? 36
                               : version >= 39 ? 35
                               : version >= 37 ? 34
                               : version >= 35 ? 33
@@ -956,6 +958,10 @@ inline std::string encode(World& world,
             require(!tag->value.empty() && tag->value.size() <= 64);
             document["objects"][i]["components"]["ObjectTag"] = Json{{"value", tag->value}};
         }
+        if (const auto* wind = world.tryGet<Wind>(entities[i])) {
+            require(wind->valid());
+            document["objects"][i]["components"]["Wind"] = Winds::settings(*wind);
+        }
         if (const auto* t = world.tryGet<Timer>(entities[i])) {
             require(t->valid());
             document["objects"][i]["components"]["Timer"] = Json{{"duration", t->duration},
@@ -1049,6 +1055,10 @@ inline std::string encode(World& world,
         })) {
         document["version"] = 34;
     }
+    if (std::any_of(
+            entities.begin(), entities.end(), [&](Entity e) { return world.has<Wind>(e); })) {
+        document["version"] = 35;
+    }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
     return text;
@@ -1068,6 +1078,9 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
                 const auto tag = components.at("ObjectTag").at("value").get<std::string>();
                 require(!tag.empty() && tag.size() <= 64);
                 result.world.add(entities[i], ObjectTag{tag});
+            }
+            if (components.contains("Wind")) {
+                result.world.add(entities[i], Winds::parse(components.at("Wind")));
             }
             if (components.contains("Timer")) {
                 const auto& data = components.at("Timer");

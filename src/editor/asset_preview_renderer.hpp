@@ -40,6 +40,7 @@ class AssetPreviewRenderer {
         error_.clear();
         camera_ = {};
         camera_.distance = 3;
+        camera_.target = {0, 0, 0};
         try {
             const bool hdr = AssetManager::extension(path) == ".hdr" || compressedHDRAsset(path);
             if (materialAsset(path) || cubemapAsset(path) || hdr) {
@@ -139,6 +140,10 @@ class AssetPreviewRenderer {
                 if (texture) {
                     const float scale = std::min(availableWidth / std::max(1, width),
                                                  availableHeight / std::max(1, height));
+                    const auto origin = ImGui::GetCursorScreenPos();
+                    ImGui::SetCursorScreenPos(
+                        ImVec2(origin.x + std::max(0.f, (availableWidth - width * scale) * .5f),
+                               origin.y + std::max(0.f, (availableHeight - height * scale) * .5f)));
                     ImGui::Image(static_cast<ImTextureID>(texture),
                                  ImVec2(width * scale, height * scale),
                                  ImVec2(0, 1),

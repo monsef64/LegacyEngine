@@ -1953,7 +1953,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                                 : history.redo(world, selectedEntity);
             if (restored) {
                 diagnostics.message(undoRequested ? "Undo editor change" : "Redo editor change");
-                physics.reset();
+                if (!history.lastRestoreAssetOnly) {
+                    physics.reset();
+                }
             } else if (!history.error.empty()) {
                 projectError = history.error;
                 history.error.clear();
@@ -2206,7 +2208,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 history.commit(world, selectedEntity);
                 const auto path = world.get<PrefabInstance>(savePrefabRequest).asset;
                 Prefabs::save(browser.assets, path, world, savePrefabRequest, projectMeshes);
-                Prefabs::refreshSavedLevels(browser.assets, path, projectMeshes);
+                // Saving a template is not a request to load/rewrite other levels.
                 Prefabs::refresh(browser.assets, path, world, projectMeshes);
                 selectedEntity = savePrefabRequest;
                 hierarchySelection = {selectedEntity};
@@ -2227,6 +2229,24 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                     ? browser.assets.root
                                     : std::filesystem::absolute(currentProject).parent_path();
         browser.draw(window, world, selectedEntity, editAllowed && !playMode.active(), &history);
+        for (const auto& action : std::exchange(gameExport.conflictActions, {})) {
+            try {
+                if (action.root != browser.assets.root || !editAllowed || playMode.active() ||
+                    gameExport.busy()) {
+                    throw std::runtime_error(
+                        "Export conflict action cancelled: project is busy or changed");
+                }
+                editor.finish(world);
+                history.commit(world, selectedEntity);
+                browser.resolveExportConflict(
+                    world, history, selectedEntity, action.asset, action.newName, action.remove);
+                if (!action.remove) {
+                    history.commit(world, selectedEntity);
+                }
+            } catch (const std::exception& e) {
+                browser.assets.error = e.what();
+            }
+        }
         for (const auto& moved : std::exchange(browser.movedAssets, {})) {
             scriptEditor.remapAssetPaths(browser.assets, moved.first, moved.second);
             animationWindow.remapAssetPaths(moved.first, moved.second);
@@ -2556,8 +2576,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     auto root = Prefabs::root(world);
                     Prefabs::save(browser.assets, editingPrefab, world, root, projectMeshes);
                     Prefabs::refresh(browser.assets, editingPrefab, *prefabLevel, projectMeshes);
-                    Prefabs::refreshSavedLevels(browser.assets, editingPrefab, projectMeshes);
-                    diagnostics.message("Saved prefab and refreshed level instances");
+                    // Other saved levels retain their authored instance snapshots.
+                    diagnostics.message("Saved prefab and updated open level instances");
                 } catch (const std::exception& e) {
                     browser.assets.error = e.what();
                 }

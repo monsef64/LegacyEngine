@@ -1,6 +1,13 @@
 {
   "globals": [
     {
+      "name": "Wind",
+      "signature": "self:addComponent(Wind): enabled, directionX, directionZ, strength, speed, frequency, turbulence, grassStrength, treeStrength",
+      "doc": "Global visual foliage wind. First enabled active component wins. Colliders are unchanged.",
+      "params": [],
+      "returns": ""
+    },
+    {
       "name": "Screen",
       "signature": "Screen.width/height/currentResolution (read-only), brightness (0..1), fullScreen; getResolutions(), getResolution(w,h), setResolution(w,h), takeScreenshot(relativePngPath).",
       "doc": "Screen.width/height/currentResolution (read-only), brightness (0..1), fullScreen; getResolutions(), getResolution(w,h), setResolution(w,h), takeScreenshot(relativePngPath).",

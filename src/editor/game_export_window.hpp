@@ -14,6 +14,13 @@ class GameExportWindow {
     char icon_[4097]{}, output_[4097]{}, player_[4097]{};
     std::string scene_, error_, status_;
     std::future<std::string> job_;
+    struct ConflictRow {
+        GameExport::ConflictingFile file;
+        bool selected = false;
+        std::array<char, 4097> rename{};
+    };
+    std::vector<ConflictRow> conflicts_;
+    bool confirmDelete_ = false;
     ProjectDialog picker_;
     int picking_ = 0, chunkMiB_ = 1;
     std::filesystem::path root_, pickerRoot_, jobRoot_;
@@ -69,6 +76,9 @@ class GameExportWindow {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Export settings: %s", e.what());
         }
         root_ = assets.root;
+        conflicts_.clear();
+        conflictActions.clear();
+        confirmDelete_ = false;
         *name_ = *company_ = *description_ = *copyright_ = *icon_ = *output_ = *player_ = 0;
         std::snprintf(version_, sizeof(version_), "1.0.0");
         scene_.clear();
@@ -154,6 +164,12 @@ class GameExportWindow {
         loadSettings(source);
         writeJsonFile(settingsFile(destination.root), settings());
     }
+    struct ConflictAction {
+        std::filesystem::path root;
+        std::string asset, newName;
+        bool remove = false;
+    };
+    std::vector<ConflictAction> conflictActions;
     bool visible = false;
     bool busy() const {
         return job_.valid();
@@ -192,6 +208,24 @@ class GameExportWindow {
                 if (jobRoot_ == root_) {
                     status_ = std::move(result);
                     error_.clear();
+                }
+            } catch (const GameExport::PathConflicts& error) {
+                if (jobRoot_ == root_) {
+                    conflicts_.clear();
+                    for (const auto& file : error.files) {
+                        ConflictRow row;
+                        row.file = file;
+                        const auto leaf = std::filesystem::path(file.path).filename();
+                        const auto suggestion = leaf.stem().string() + "_renamed_" +
+                                                std::to_string(conflicts_.size() + 1) +
+                                                leaf.extension().string();
+                        std::snprintf(
+                            row.rename.data(), row.rename.size(), "%s", suggestion.c_str());
+                        conflicts_.push_back(std::move(row));
+                    }
+                    error_ = "Export stopped: resolve the path conflicts below, then export again.";
+                    status_.clear();
+                    visible = true;
                 }
             } catch (const std::exception& error) {
                 if (jobRoot_ == root_) {
@@ -292,6 +326,8 @@ class GameExportWindow {
                                           GameExport::build(settings, assets, scene, engineData);
                                           return "Exported to " + settings.output;
                                       });
+                    conflicts_.clear();
+                    confirmDelete_ = false;
                     status_ = "Exporting...";
                     error_.clear();
                 } catch (const std::exception& error) {
@@ -299,6 +335,70 @@ class GameExportWindow {
                 }
             }
             ImGui::EndDisabled();
+            if (!conflicts_.empty()) {
+                ImGui::SeparatorText("Conflicting exported files");
+                ImGui::TextWrapped(
+                    "Select the files to rename or move to Trash. Leave the file you want to keep unchecked. Renames update supported project references; deleting can leave missing references. Engine/settings files are listed read-only.");
+                ImGui::BeginDisabled(busy() || !allowed);
+                ImGui::BeginChild("Export conflicts", ImVec2(0, 200), true);
+                bool selected = false;
+                for (std::size_t i = 0; i < conflicts_.size(); ++i) {
+                    auto& row = conflicts_[i];
+                    ImGui::PushID(int(i));
+                    ImGui::BeginDisabled(!row.file.projectAsset);
+                    ImGui::Checkbox("##select", &row.selected);
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted(row.file.path.c_str());
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s", row.file.source.string().c_str());
+                    }
+                    if (row.file.projectAsset) {
+                        ImGui::SetNextItemWidth(-1);
+                        ImGui::InputText("##newname", row.rename.data(), row.rename.size());
+                    } else {
+                        ImGui::TextDisabled("Resolve this path in its source folder.");
+                    }
+                    ImGui::EndDisabled();
+                    selected |= row.selected && row.file.projectAsset;
+                    ImGui::PopID();
+                }
+                ImGui::EndChild();
+                auto queue = [&](bool remove) {
+                    for (const auto& row : conflicts_) {
+                        if (row.selected && row.file.projectAsset) {
+                            conflictActions.push_back(
+                                {root_, row.file.path.substr(7), row.rename.data(), remove});
+                        }
+                    }
+                    conflicts_.clear();
+                    status_ =
+                        "Requested file changes. Review any asset error and export again to recheck conflicts.";
+                };
+                ImGui::BeginDisabled(!selected);
+                if (ImGui::Button("Rename selected")) {
+                    queue(false);
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Delete selected...")) {
+                    confirmDelete_ = true;
+                }
+                ImGui::EndDisabled();
+                if (confirmDelete_) {
+                    ImGui::TextWrapped(
+                        "Move the checked source assets to system Trash? Their users may need new references.");
+                    ImGui::BeginDisabled(!selected);
+                    if (ImGui::Button("Confirm move to Trash")) {
+                        queue(true);
+                        confirmDelete_ = false;
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    if (ImGui::Button("Cancel deletion")) {
+                        confirmDelete_ = false;
+                    }
+                }
+                ImGui::EndDisabled();
+            }
             if (!status_.empty()) {
                 ImGui::TextWrapped("%s", status_.c_str());
             }

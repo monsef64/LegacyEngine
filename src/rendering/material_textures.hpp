@@ -91,6 +91,7 @@ class MaterialTextureCache {
     MaterialTextureCache();
     ~MaterialTextureCache();
     void clear();
+    void invalidate(const std::vector<std::string>& paths);
     bool streaming() const {
         return waiting_ || !pending_.empty();
     }

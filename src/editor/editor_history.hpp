@@ -133,6 +133,7 @@ inline std::string sceneSignature(World& world,
             result += t.value;
         });
         component(e, ObjectActivity{}, [&](const ObjectActivity& a) { scalar(a.enabled); });
+        component(e, Wind{}, [&](const Wind& wind) { result += Winds::settings(wind).dump(); });
         component(e, Timer{}, [&](const Timer& t) {
             scalar(t.duration);
             scalar(t.enabled);
@@ -434,6 +435,7 @@ class EditorHistory {
         baseline_ = std::move(next);
     }
     std::string error;
+    bool lastRestoreAssetOnly = false;
     bool perform(World& world, Entity selection, std::function<void(bool)> action) {
         commit(world, selection);
         try {
@@ -466,6 +468,7 @@ class EditorHistory {
                    baseline_.signature,
                    std::move(action),
                    selectionSnapshot(world, selection)};
+        next.assetOnly = true;
         push(undo_, std::move(baseline_));
         redo_.clear();
         baseline_ = std::move(next);
@@ -493,6 +496,7 @@ class EditorHistory {
         std::vector<TransformChange> transforms; // Target values; empty for snapshots.
         std::shared_ptr<World> entityDelta;
         std::vector<std::uint32_t> changedEntities;
+        bool assetOnly = false;
     };
     Entry baseline_;
     std::deque<Entry> undo_, redo_;
@@ -639,18 +643,19 @@ class EditorHistory {
         if (from.empty()) {
             return false;
         }
+        const bool assetOnly = &from == &undo_ ? baseline_.assetOnly : from.back().assetOnly;
         std::shared_ptr<World> restored;
         std::string restoredSignature;
         std::vector<TransformChange> inverse;
         std::shared_ptr<World> inverseEntities;
         try {
-            if (from.back().entityDelta) {
+            if (!assetOnly && from.back().entityDelta) {
                 inverseEntities = world.snapshotEntities(from.back().changedEntities);
                 restored = world.snapshot();
                 restored->applyEntityDelta(*from.back().entityDelta, from.back().changedEntities);
                 restoredSignature = sceneSignature(*restored);
             }
-            if (!from.back().transforms.empty()) {
+            if (!assetOnly && !from.back().transforms.empty()) {
                 restored = world.snapshot();
                 inverse.reserve(from.back().transforms.size());
                 for (const auto& change : from.back().transforms) {
@@ -692,6 +697,10 @@ class EditorHistory {
             baseline_.transforms.shrink_to_fit();
             baseline_.entityDelta.reset();
             std::vector<std::uint32_t>{}.swap(baseline_.changedEntities);
+        }
+        lastRestoreAssetOnly = assetOnly;
+        if (assetOnly) {
+            return true; // The live ECS/physics world was never changed.
         }
         world.restore(*baseline_.scene);
         selection = baseline_.selection;

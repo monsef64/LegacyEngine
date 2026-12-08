@@ -1,4 +1,5 @@
 #pragma once
+#include "assets/asset_revision.hpp"
 #include "assets/runtime_files.hpp"
 #include "assets/subasset.hpp"
 #include "core/components.hpp"

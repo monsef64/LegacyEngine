@@ -121,6 +121,15 @@ class MaterialAssetCache {
     void clear() {
         entries_.clear();
     }
+    void invalidate(const std::vector<std::string>& paths) {
+        for (auto it = entries_.begin(); it != entries_.end();) {
+            if (AssetChanges::matches(it->first, paths)) {
+                it = entries_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     std::shared_ptr<const MaterialProperties> acquire(const AssetManager& assets,
                                                       const std::string& path) {
         if (entries_.size() >= 1024 && !entries_.count(path)) {
