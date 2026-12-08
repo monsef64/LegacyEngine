@@ -62,7 +62,7 @@ Create and switch project-owned levels through **Project > Levels**.
 Toggle VSync in **Project > Project Settings > Rendering**. Engine GLSL lives in
 `data/shaders/`; keep the packaged `data/` directory beside the executable.
 
-Model source imports use Assimp 5.4.3, stripped to OBJ, FBX and glTF/GLB importers with exporters/tools/tests disabled. Standalone source decoders are removed. Loaded scene geometry is uploaded to GPU buffers independently of camera visibility; animation uses GPU skinning. See [model import](docs/models.md) for boundaries and SDK requirements.
+Model source imports use standalone OBJ, FBX (ufbx), M3D and VOX loaders, not Assimp. GPU geometry is uploaded on demand; the proactive always-resident policy is removed. Existing GPU rendering/skinning and asynchronous viewer loading remain. See [model import](docs/models.md).
 See [Jolt migration and manual checks](docs/manual/jolt-and-model-imports.md) for physics details.
 
 ## License

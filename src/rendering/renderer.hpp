@@ -101,7 +101,7 @@ class Renderer {
         return foliage_.error;
     }
     bool streaming() const {
-        return !pendingModels_.empty() || gpuSkinning_.streaming() || materialCache_.streaming() ||
+        return !pendingModels_.empty() || materialCache_.streaming() ||
                materialTextures_.streaming() || foliage_.streaming();
     }
     void setShadowSettings(ShadowSettings settings) {

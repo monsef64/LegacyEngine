@@ -52,8 +52,9 @@ for folder, filename, target in [
     ('imgui', 'LICENSE.txt', 'DearImGui.txt'), ('imguizmo', 'LICENSE', 'ImGuizmo.txt'),
     ('meshoptimizer', 'LICENSE.md', 'meshoptimizer.txt'), ('recastnavigation', 'License.txt', 'RecastNavigation.txt')]:
     copy(args.build / '_deps' / (folder + '-src') / filename, target)
-# Assimp supplies the static zlib used by model and engine document code.
-zlib_notice = args.build / '_deps/assimp-src/contrib/zlib/LICENSE'
+# New SDKs keep zlib as a standalone dependency. The checked-in zlib notice
+# also covers legacy SDKs whose archive stores the same ABI under a former importer.
+zlib_notice = args.build / '_deps/zlib-src/LICENSE'
 if zlib_notice.is_file():
     copy(zlib_notice, 'zlib.txt')
 else:
@@ -63,5 +64,7 @@ for dependency, subtree in [('sdl3', 'src')]:
     for path in sorted(source.rglob('*')):
         if path.is_file() and path.name.lower().startswith(('license', 'unlicense', 'copying', 'notice')):
             copy(path, Path(dependency + '-bundled') / path.relative_to(source))
-copy(args.build / '_deps/assimp-src/LICENSE', 'Assimp.txt')
+for name in ('tinyobj_loader_c.h', 'm3d.h', 'vox_loader.h'):
+    comments(ROOT / 'third_party/model_loaders' / name, 'model-loaders/' + name + '.txt')
+copy(ROOT / 'third_party/ufbx/LICENSE', 'ufbx.txt')
 print(f'Refreshed notices in {out}')

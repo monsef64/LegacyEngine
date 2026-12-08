@@ -104,9 +104,13 @@ void finishMesh(Mesh& m) {
 }
 Scene load(const std::filesystem::path& file) {
     if (!importableModel(file)) {
-        throw std::runtime_error("Supported models: OBJ, FBX, glTF, GLB");
+        throw std::runtime_error("Supported models: OBJ, FBX, M3D, VOX");
     }
-    auto result = loadAssimp(file);
+    auto ext = AssetManager::extension(file);
+    auto result = ext == ".obj"   ? loadObj(file)
+                  : ext == ".fbx" ? loadFbx(file)
+                  : ext == ".m3d" ? loadM3d(file)
+                                  : loadVox(file);
     result.dependencies.insert(std::filesystem::weakly_canonical(file));
     auto settings = std::filesystem::path(file.string() + ".import.json");
     if (std::filesystem::is_regular_file(settings)) {

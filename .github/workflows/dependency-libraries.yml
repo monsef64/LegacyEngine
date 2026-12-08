@@ -90,4 +90,4 @@ jobs:
           cd packages
           cat *.sha256 > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release create dependencies-assimp-v1 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK Assimp v1" --notes "Release GCC/MinGW x86_64 dependency libraries with restricted Assimp OBJ/FBX/glTF/GLB importers, Jolt memory fork revision 2 and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt
+          gh release create dependencies-model-loaders-v1 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK model loaders v1" --notes "Release GCC/MinGW x86_64 dependency libraries with standalone zlib and no Assimp, Jolt memory fork revision 2 and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt
