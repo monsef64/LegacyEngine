@@ -3,6 +3,7 @@
 #include "materials/material.hpp"
 #include "memory/resource_lease.hpp"
 #include "memory/tracked_allocator.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -45,6 +46,9 @@ struct Data {
 
     int resolution = 129;
     float size = 128;
+    // Outward displacement of the four perimeter rows: -Z, +X, +Z, -X.
+    // Interior samples retain their original horizontal positions.
+    std::array<float, 4> edges{};
     float textureSize = 128; // Reference span for layer repeats, independent of geometry size.
     std::string lightmap;
     mutable LowMemory::ResourceLease lightmapLease;
@@ -79,19 +83,45 @@ inline void invalidate(Data& d) {
     d.heightChunks = d.chunks;
     d.bounds.assign(d.chunks.size(), {});
 }
+inline bool edged(const Data& d) {
+    return std::any_of(d.edges.begin(), d.edges.end(), [](float v) { return v != 0; });
+}
+inline float coordinate(const Data& d, int index, bool z) {
+    if (index == 0) {
+        return -d.edges[z ? 0 : 3];
+    }
+    if (index == d.resolution - 1) {
+        return d.size + d.edges[z ? 2 : 1];
+    }
+    return index * d.size / (d.resolution - 1);
+}
+inline float sampleIndex(const Data& d, float position, bool z) {
+    const float cell = d.size / (d.resolution - 1), lo = coordinate(d, 0, z),
+                hi = coordinate(d, d.resolution - 1, z);
+    if (position < cell) {
+        return std::clamp((position - lo) / (cell - lo), 0.f, 1.f);
+    }
+    if (position > d.size - cell) {
+        return float(d.resolution - 2) +
+               std::clamp((position - (d.size - cell)) / (hi - (d.size - cell)), 0.f, 1.f);
+    }
+    return position / cell;
+}
+inline bool contains(const Data& d, float x, float z) {
+    return x >= coordinate(d, 0, false) && x <= coordinate(d, d.resolution - 1, false) &&
+           z >= coordinate(d, 0, true) && z <= coordinate(d, d.resolution - 1, true);
+}
 inline Vec3 point(const Data& d, int x, int z) {
-    return {x * d.size / (d.resolution - 1),
-            d.heights[z * d.resolution + x],
-            z * d.size / (d.resolution - 1)};
+    return {coordinate(d, x, false), d.heights[z * d.resolution + x], coordinate(d, z, true)};
 }
 inline Vec3 normal(const Data& d, int x, int z) {
     int a = std::max(0, x - 1), b = std::min(d.resolution - 1, x + 1), c = std::max(0, z - 1),
         e = std::min(d.resolution - 1, z + 1);
-    float cell = d.size / (d.resolution - 1);
-    return normalize(Vec3{
-        -(d.heights[z * d.resolution + b] - d.heights[z * d.resolution + a]) / ((b - a) * cell),
-        1,
-        -(d.heights[e * d.resolution + x] - d.heights[c * d.resolution + x]) / ((e - c) * cell)});
+    return normalize(Vec3{-(d.heights[z * d.resolution + b] - d.heights[z * d.resolution + a]) /
+                              (coordinate(d, b, false) - coordinate(d, a, false)),
+                          1,
+                          -(d.heights[e * d.resolution + x] - d.heights[c * d.resolution + x]) /
+                              (coordinate(d, e, true) - coordinate(d, c, true))});
 }
 } // namespace Terrains
 struct Terrain {
@@ -116,12 +146,12 @@ inline const Data::Bounds& chunkBounds(const Data& d, int x, int z) {
                 hi = std::max(hi, h);
             }
         }
-        float cell = d.size / (d.resolution - 1);
-        // The terrain is a heightfield surface, with no downward walls.
-        b.center = {(x * chunkCells + chunkCells / 2) * cell,
-                    (lo + hi) * .5f,
-                    (z * chunkCells + chunkCells / 2) * cell};
-        b.extent = {chunkCells * .5f * cell, (hi - lo) * .5f, chunkCells * .5f * cell};
+        const float x0 = coordinate(d, x * chunkCells, false),
+                    x1 = coordinate(d, (x + 1) * chunkCells, false);
+        const float z0 = coordinate(d, z * chunkCells, true),
+                    z1 = coordinate(d, (z + 1) * chunkCells, true);
+        b.center = {(x0 + x1) * .5f, (lo + hi) * .5f, (z0 + z1) * .5f};
+        b.extent = {(x1 - x0) * .5f, (hi - lo) * .5f, (z1 - z0) * .5f};
         b.radius = std::sqrt(dot(b.extent, b.extent));
         b.revision = d.heightChunks[index];
     }

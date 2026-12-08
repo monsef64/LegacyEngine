@@ -4011,13 +4011,14 @@ int LuauScene::materialMethod(lua_State* L) {
         if (std::strcmp(shader, "Diffuse") && std::strcmp(shader, "Diffuse Bumped") &&
             std::strcmp(shader, "Diffuse Transparent") &&
             std::strcmp(shader, "Diffuse Reflection") &&
-            std::strcmp(shader, "Stochastic Texture Sampling")) {
+            std::strcmp(shader, "Stochastic Texture Sampling") && std::strcmp(shader, "Trees")) {
             return luaL_error(
                 L,
-                "Expected Diffuse, Diffuse Bumped, Diffuse Transparent, Diffuse Reflection or Stochastic Texture Sampling");
+                "Expected Diffuse, Diffuse Bumped, Diffuse Transparent, Diffuse Reflection, Stochastic Texture Sampling or Trees");
         }
-        edited.shader = !std::strcmp(shader, "Stochastic Texture Sampling") ? 4
-                        : !std::strcmp(shader, "Diffuse Reflection")        ? 3
+        edited.shader = !std::strcmp(shader, "Trees")                         ? 5
+                        : !std::strcmp(shader, "Stochastic Texture Sampling") ? 4
+                        : !std::strcmp(shader, "Diffuse Reflection")          ? 3
                         : !std::strcmp(shader, "Diffuse Transparent")
                             ? 2
                             : !std::strcmp(shader, "Diffuse Bumped");

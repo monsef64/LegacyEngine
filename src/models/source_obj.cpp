@@ -6,6 +6,36 @@
 #include <tuple>
 namespace SourceModels {
 namespace {
+// Exporters commonly store absolute author-machine paths; tinyobj also prefixes
+// the OBJ directory to mtllib. Accept an existing in-directory absolute path,
+// otherwise try only its basename beside the source. Never follow external paths.
+std::filesystem::path optionalObjCompanion(const std::filesystem::path& source,
+                                           const std::string& uri) {
+    if (uri.empty() || uri.find('\0') != std::string::npos) {
+        return {};
+    }
+    std::string name = uri;
+    std::replace(name.begin(), name.end(), '\\', '/');
+    const auto base = std::filesystem::weakly_canonical(source.parent_path());
+    auto candidate = std::filesystem::u8path(name);
+    if (candidate.is_absolute()) {
+        auto relative = candidate.lexically_normal().lexically_relative(base);
+        if (!relative.empty() && *relative.begin() != "..") {
+            name = relative.generic_string();
+        }
+    }
+    for (const auto& attempt : {name, std::filesystem::u8path(name).filename().generic_string()}) {
+        try {
+            auto path = companion(source, attempt);
+            if (std::filesystem::is_regular_file(path)) {
+                return path;
+            }
+        } catch (const std::filesystem::filesystem_error&) {
+        } catch (const std::runtime_error&) {
+        }
+    }
+    return {};
+}
 struct ObjInput {
     std::filesystem::path source;
     std::map<std::filesystem::path, DocumentBytes> buffers;
@@ -17,7 +47,14 @@ void objRead(void* user, const char* filename, int isMtl, const char*, char** bu
     *buf = nullptr;
     *len = 0;
     try {
-        auto path = isMtl ? companion(io.source, filename) : io.source;
+        auto path = isMtl ? optionalObjCompanion(io.source, filename ? filename : "") : io.source;
+        // A newline is a valid empty MTL, preventing parser stderr errors too.
+        static char emptyMtl[] = "\n";
+        if (isMtl && path.empty()) {
+            *buf = emptyMtl;
+            *len = 1;
+            return;
+        }
         auto& bytes = io.buffers[path];
         bytes = readFile(path);
         auto size = bytes.size();
@@ -25,8 +62,16 @@ void objRead(void* user, const char* filename, int isMtl, const char*, char** bu
         *buf = reinterpret_cast<char*>(bytes.data());
         *len = size;
         io.dependencies.insert(std::filesystem::weakly_canonical(path));
-    } catch (...) {
+    } catch (const std::bad_alloc&) {
         io.error = std::current_exception();
+    } catch (...) {
+        if (!isMtl) {
+            io.error = std::current_exception();
+        } else {
+            static char emptyMtl[] = "\n";
+            *buf = emptyMtl;
+            *len = 1;
+        }
     }
 }
 struct ObjData {
@@ -72,17 +117,32 @@ Scene loadObj(const std::filesystem::path& source) {
         const auto& m = data.materials[i];
         Material material;
         material.name = m.name ? m.name : "Material";
-        material.values.color = {m.diffuse[0], m.diffuse[1], m.diffuse[2]};
-        material.values.alpha = std::clamp(m.dissolve, 0.f, 1.f);
+        auto color = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.f, 100.f) : 1.f; };
+        material.values.color = {color(m.diffuse[0]), color(m.diffuse[1]), color(m.diffuse[2])};
+        material.values.alpha = std::isfinite(m.dissolve) ? std::clamp(m.dissolve, 0.f, 1.f) : 1.f;
         if (material.values.alpha < 1) {
             material.values.shader = 2;
         }
         auto texture = [&](const char* name) {
             Texture t;
             if (name && *name) {
-                auto path = companion(source, name);
-                scene.dependencies.insert(path);
-                t.name = path.string();
+                auto path = optionalObjCompanion(source, name);
+                // MTL-relative maps may be in a nested materials folder.
+                if (path.empty()) {
+                    for (const auto& entry : io.buffers) {
+                        if (entry.first == source) {
+                            continue;
+                        }
+                        path = optionalObjCompanion(entry.first, name);
+                        if (!path.empty()) {
+                            break;
+                        }
+                    }
+                }
+                if (!path.empty()) {
+                    scene.dependencies.insert(path);
+                    t.name = path.string();
+                }
             }
             return t;
         };
@@ -110,7 +170,7 @@ Scene loadObj(const std::filesystem::path& source) {
         }
         int material = a.material_ids ? a.material_ids[f] : -1;
         if (material < -1 || material >= int(data.materialCount)) {
-            throw std::runtime_error("Invalid OBJ material");
+            material = -1; // Missing/broken usemtl must not discard valid geometry.
         }
         auto& group = groups[{shape, material}];
         group.mesh.material = unsigned(material + 1);
@@ -123,10 +183,10 @@ Scene loadObj(const std::filesystem::path& source) {
                 throw std::runtime_error("Invalid OBJ position index");
             }
             if (idx.vn_idx >= 0 && unsigned(idx.vn_idx) >= a.num_normals) {
-                throw std::runtime_error("Invalid OBJ normal index");
+                idx.vn_idx = -1; // Regenerate optional normals.
             }
             if (idx.vt_idx >= 0 && unsigned(idx.vt_idx) >= a.num_texcoords) {
-                throw std::runtime_error("Invalid OBJ UV index");
+                idx.vt_idx = -1; // Untextured fallback.
             }
             Key key{idx.v_idx, idx.vn_idx, idx.vt_idx};
             auto added = group.indices.emplace(key, unsigned(group.mesh.positions.size()));

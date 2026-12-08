@@ -10,7 +10,7 @@ uniform mat3 terrainNormal;
 uniform float time;
 uniform int grass;
 uniform vec3 eye;
-out vec2 uv;out vec3 n;
+out vec2 uv;out vec3 n;out vec3 worldPosition;
 void main(){
  vec3 p=position*vec3(dimensions.x,dimensions.y,dimensions.x)*placement.w;
  if(grass!=0)p.x+=sin(time*1.5+placement.x*.4+placement.z*.3)*.04*position.y;
@@ -27,7 +27,11 @@ void main(){
   // Keep terrain scale and vertical anchoring, but face the camera around local up.
   vec3 wp=center+right*p.x*length(terrainModel[0].xyz)+up*p.y*length(terrainModel[1].xyz);
   n=normalize(cross(right,up));
+  worldPosition=wp;
   gl_Position=vp*vec4(wp,1);
- }else gl_Position=vp*terrainModel*vec4(p+placement.xyz,1);
+ }else{
+  worldPosition=(terrainModel*vec4(p+placement.xyz,1)).xyz;
+  gl_Position=vp*vec4(worldPosition,1);
+ }
  uv=texcoord;
 }

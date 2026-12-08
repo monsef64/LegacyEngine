@@ -51,6 +51,8 @@ struct EditorSettings {
     int filePicker = 0;     // Reserved legacy settings slot; SDL always chooses the dialog.
     int externalEditor = 0; // Legacy serialized slot; retained for compatibility.
     int codeEditor = 0;     // 0: Script Editor (default), 1: Code, 2: Zed
+    bool gizmosInLevel = true, gizmosInGame = false;
+    float gizmoOpacity = .9f, gizmoSize = 36.f; // Screen-space pixels, independent of owner scale.
     float scrollZoomSpeed = 1.f;
     float raycastThickness = 2.f; // viewport pixels; editor gizmo only
     int maxFps = 0;               // legacy persisted field; editor pacing is fixed at 60 Hz
@@ -147,6 +149,22 @@ struct EditorSettings {
             }
         }
         {
+            std::ifstream in(file());
+            std::string line;
+            for (int i = 0; i < 6; ++i) {
+                std::getline(in, line);
+            }
+            bool level = true, game = false;
+            float opacity = .9f, size = 36.f;
+            if (in >> level >> game >> opacity >> size && std::isfinite(opacity) &&
+                std::isfinite(size)) {
+                gizmosInLevel = level;
+                gizmosInGame = game;
+                gizmoOpacity = std::clamp(opacity, 0.f, 1.f);
+                gizmoSize = std::clamp(size, 8.f, 128.f);
+            }
+        }
+        {
             std::ifstream in(themePreference());
             in >> std::quoted(customTheme);
         }
@@ -169,7 +187,8 @@ struct EditorSettings {
             << theme << customTheme << alwaysShowColliders << grid.visible << ':' << grid.cells
             << ':' << grid.plane << ':' << grid.spacing << ':' << grid.position.x << ':'
             << grid.position.y << ':' << grid.position.z << ':' << grid.color.x << ':'
-            << grid.color.y << ':' << grid.color.z << gpuInstancing;
+            << grid.color.y << ':' << grid.color.z << gpuInstancing << ':' << gizmosInLevel << ':'
+            << gizmosInGame << ':' << gizmoOpacity << ':' << gizmoSize;
         return out.str();
     }
     void save() {
@@ -184,7 +203,8 @@ struct EditorSettings {
                 << raycastThickness << ' ' << maxFps << ' ' << scrollZoomSpeed << ' '
                 << externalEditor << ' ' << filePicker << '\n'
                 << codeEditor << '\n'
-                << gpuInstancing;
+                << gpuInstancing << '\n'
+                << gizmosInLevel << ' ' << gizmosInGame << ' ' << gizmoOpacity << ' ' << gizmoSize;
             std::ofstream selected(themePreference());
             selected << std::quoted(customTheme);
         }
@@ -267,6 +287,16 @@ struct EditorSettings {
             }
             ImGui::TextDisabled(
                 "0 disables autosave. Only previously saved projects are autosaved.");
+            ImGui::SeparatorText("Component Gizmo Icons");
+            bool gizmoChanged = EditorValues::Checkbox("Show icons in Level", &gizmosInLevel);
+            gizmoChanged |= EditorValues::Checkbox("Show icons in Game", &gizmosInGame);
+            gizmoChanged |= EditorValues::SliderFloat("Icon opacity", &gizmoOpacity, 0, 1, "%.2f");
+            gizmoChanged |= EditorValues::SliderFloat("Icon size", &gizmoSize, 8, 128, "%.0f px");
+            if (gizmoChanged) {
+                save();
+            }
+            editorHelp(
+                "Editor-only screen-space icons. Game includes the docked and detached editor Game views, not exported players. Empty parents inherit the first supported descendant at that component's world position. Overlapping copies of the same inherited icon are coalesced. Range, frustum and transform handles are separate controls.");
             ImGui::SeparatorText("Scene Grid");
             auto next = grid;
             bool changed = EditorValues::Checkbox("Show grid", &next.visible);

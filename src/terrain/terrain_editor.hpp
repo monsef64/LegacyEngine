@@ -193,7 +193,7 @@ class Editor {
         for (int i = 0; i < count && placed.size() < (trees ? 10000u : 100000u); ++i) {
             float angle = random() * 2 * kPi, r = std::sqrt(random()) * radius_,
                   x = hit.x + std::cos(angle) * r, z = hit.z + std::sin(angle) * r;
-            if (x < 0 || z < 0 || x > d.size || z > d.size) {
+            if (!Terrains::contains(d, x, z)) {
                 continue;
             }
             placed.push_back({x,
@@ -412,10 +412,14 @@ class Editor {
                     "Changes footprint while preserving heights and texture density. Foliage positions scale with the terrain; baked lightmaps are invalidated.");
                 auto& data = *terrain.data;
                 ImGui::TextDisabled("Texture reference span: %.1f m", data.textureSize);
-                ImGui::Text("%d x %d height samples | %.1f m square",
-                            data.resolution,
-                            data.resolution,
-                            data.size);
+                ImGui::Text(
+                    "%d x %d height samples | %.1f x %.1f m",
+                    data.resolution,
+                    data.resolution,
+                    coordinate(data, data.resolution - 1, false) - coordinate(data, 0, false),
+                    coordinate(data, data.resolution - 1, true) - coordinate(data, 0, true));
+                editorHelp(
+                    "Blue Level edge handles move only the perimeter row from its existing geometry. The interior and other sides stay fixed. Inward dragging stops at the adjacent row to avoid folded cells. Apply terrain size is a separate whole-terrain scaling operation.");
                 for (int i = 0; i < 4; ++i) {
                     ImGui::PushID(i);
                     std::string title = "Material layer " + std::to_string(i);
@@ -534,10 +538,10 @@ class Editor {
             return;
         }
         auto project = [&](float x, float z, ImVec2& out) {
-            if (x < 0 || z < 0 || x > d.size || z > d.size) {
+            if (!Terrains::contains(d, x, z)) {
                 return false;
             }
-            float fx = x / d.size * (d.resolution - 1), fz = z / d.size * (d.resolution - 1);
+            float fx = Terrains::sampleIndex(d, x, false), fz = Terrains::sampleIndex(d, z, true);
             int ix = std::min(int(fx), d.resolution - 2), iz = std::min(int(fz), d.resolution - 2);
             float u = fx - ix, v = fz - iz;
             auto a = point(d, ix, iz), b = point(d, ix + 1, iz), c = point(d, ix, iz + 1),

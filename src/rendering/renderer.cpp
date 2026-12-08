@@ -183,7 +183,8 @@ void Renderer::bindMeshLease(MeshRenderer& component) {
     const auto shader = mask & MaterialShader ? values.shader : base.shader;
     materialTextures_.retainMaterial(component.textureLease,
                                      diffuse,
-                                     (shader == 1 || shader == 4) ? normal : emptyTexture,
+                                     (shader == 1 || shader == 4 || shader == 5) ? normal
+                                                                                 : emptyTexture,
                                      component.lightmap,
                                      emptyTexture);
     if (!validMesh(component.mesh) || !glObjects_) {
@@ -296,6 +297,11 @@ bool Renderer::init() {
 
     unlitModelViewProjection_ = glGetUniformLocation(unlitProgram_, "uModelViewProjection");
     unlitColor_ = glGetUniformLocation(unlitProgram_, "uColor");
+    shadowCutout_ = glGetUniformLocation(unlitProgram_, "uCutout");
+    shadowAlphaTexture_ = glGetUniformLocation(unlitProgram_, "uAlphaTexture");
+    shadowAlpha_ = glGetUniformLocation(unlitProgram_, "uAlpha");
+    shadowTiling_ = glGetUniformLocation(unlitProgram_, "uTiling");
+    shadowTextured_ = glGetUniformLocation(unlitProgram_, "uTextured");
     litInstanced_ = glGetUniformLocation(litProgram_, "uInstanced");
     litInstanceViewProjection_ = glGetUniformLocation(litProgram_, "uInstanceViewProjection");
     if (litInstanced_ >= 0 && litInstanceViewProjection_ >= 0) {
@@ -359,6 +365,7 @@ bool Renderer::init() {
     environmentPanorama_ = glGetUniformLocation(litProgram_, "uEnvironmentPanorama");
     environmentType_ = glGetUniformLocation(litProgram_, "uEnvironmentType");
     environmentColor_ = glGetUniformLocation(litProgram_, "uEnvironmentColor");
+    litTree_ = glGetUniformLocation(litProgram_, "uTree");
     litTransparent_ = glGetUniformLocation(litProgram_, "uTransparent");
     litAlpha_ = glGetUniformLocation(litProgram_, "uMaterialAlpha");
     litTexture_ = glGetUniformLocation(litProgram_, "uMaterialTexture");
@@ -1830,7 +1837,7 @@ void Renderer::draw(World& world,
             const auto texture = materialTextures_.get(
                 materialAssets_, material.texture, materialError, false, false);
             const auto normal =
-                (material.shader == 1 || material.shader == 4)
+                (material.shader == 1 || material.shader == 4 || material.shader == 5)
                     ? materialTextures_.get(
                           materialAssets_, material.normalMap, materialError, false, false, false)
                     : 0;
@@ -1880,6 +1887,7 @@ void Renderer::draw(World& world,
             }
             glUniform1i(litReflective_, material.shader == 3);
             glUniform1i(litTransparent_, material.shader == 2);
+            glUniform1i(litTree_, material.shader == 5);
             glUniform1f(litAlpha_, material.alpha);
             glUniform1i(litTexture_, 2);
             glUniform1i(litNormalTexture_, 3);
@@ -1894,6 +1902,10 @@ void Renderer::draw(World& world,
             glUniform3f(litColor_, material.color.x, material.color.y, material.color.z);
         }
 
+        const bool treeCull = material.shader == 5 && glIsEnabled(GL_CULL_FACE);
+        if (treeCull) {
+            glDisable(GL_CULL_FACE);
+        }
         glBindVertexArray(mesh.vertexArray);
         if (instances) {
             glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer_);
@@ -1939,6 +1951,9 @@ void Renderer::draw(World& world,
             } else {
                 glDrawArrays(mesh.lines ? GL_LINES : GL_TRIANGLES, 0, mesh.vertexCount);
             }
+        }
+        if (treeCull) {
+            glEnable(GL_CULL_FACE);
         }
     };
     auto& transparent = transparentDraws_;
@@ -2015,20 +2030,6 @@ void Renderer::draw(World& world,
     shafts_.draw(world, materialAssets_, viewProjection, cameraPosition);
     lasers_.draw(world, viewProjection, cameraPosition);
     particles_.draw(world, materialAssets_, viewProjection, cameraPosition, editorView);
-    if (editorView) {
-        if (audioModel_.id == UINT32_MAX) {
-            audioModel_ = createMesh(audioSourceGlyph());
-        }
-        world.eachReadOnly<AudioSource, Transform>(
-            [&](Entity, const AudioSource&, const Transform& t) {
-                Transform glyph = t;
-                glyph.scale = {1, 1, 1};
-                MeshRenderer icon{audioModel_, {.35f, .8f, 1.0f}, false, 0};
-                if (visibleMesh(glyph, icon)) {
-                    drawMesh(glyph, icon, resolveMaterial(icon));
-                }
-            });
-    }
 }
 
 void Renderer::drawCollider(const Transform& transform,
@@ -2256,7 +2257,7 @@ void Renderer::drawRaycast(const Transform& transform,
 void Renderer::drawAudioSource(const Transform& transform,
                                const AudioSource& source,
                                const Mat4& viewProjection) {
-    drawWire(audioSourceRange(source), transform, viewProjection, {.35f, .8f, 1.0f});
+    drawWire(audioSourceRange(source), transform, viewProjection, audioSourceGizmoColor);
 }
 void Renderer::drawWire(const MeshData& wire,
                         const Transform& transform,
@@ -2452,7 +2453,15 @@ void Renderer::prepareLighting(World& world,
                      t.scale.x * t.scale.y * t.scale.z < 0,
                      !t.isStatic || world.has<Animation>(e) ||
                          (world.has<RigidBody>(e) && world.get<RigidBody>(e).mass > 0) ||
-                         world.has<CharacterController>(e)});
+                         world.has<CharacterController>(e),
+                     material.shader == 5,
+                     material.shader == 5
+                         ? materialTextures_.get(
+                               materialAssets_, material.texture, materialError, false, false)
+                         : 0,
+                     material.alpha,
+                     material.tilingX,
+                     material.tilingY});
             });
     }
     // Use spare layers for dynamic-only occluders over soft direct bakes.
@@ -2508,6 +2517,7 @@ void Renderer::prepareLighting(World& world,
                     glFramebufferTextureLayer(
                         GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture_, 0, layer);
                     glClear(GL_DEPTH_BUFFER_BIT);
+                    glUniform1i(shadowCutout_, false);
                     terrainRenderer_.drawDepth(world, vp, unlitModelViewProjection_, pass == 1);
                     const ViewFrustum shadowFrustum(vp);
                     for (const auto& caster : casters) {
@@ -2519,6 +2529,20 @@ void Renderer::prepareLighting(World& world,
                         }
                         const Mat4 mvp = multiply(vp, caster.model);
                         glUniformMatrix4fv(unlitModelViewProjection_, 1, GL_FALSE, mvp.m);
+                        glUniform1i(shadowCutout_, caster.tree);
+                        if (caster.tree) {
+                            glUniform1i(shadowAlphaTexture_, 2);
+                            glUniform1i(shadowTextured_, caster.alphaTexture != 0);
+                            glUniform1f(shadowAlpha_, caster.alpha);
+                            glUniform2f(shadowTiling_, caster.tilingX, caster.tilingY);
+                            glActiveTexture(GL_TEXTURE2);
+                            glBindTexture(GL_TEXTURE_2D, caster.alphaTexture);
+                            glActiveTexture(GL_TEXTURE0);
+                        }
+                        const bool restoreCull = caster.tree && glIsEnabled(GL_CULL_FACE);
+                        if (restoreCull) {
+                            glDisable(GL_CULL_FACE);
+                        }
                         glFrontFace(caster.mirrored ? GL_CW : GL_CCW);
                         glBindVertexArray(caster.mesh->vertexArray);
                         if (caster.mesh->indexBuffer) {
@@ -2527,10 +2551,14 @@ void Renderer::prepareLighting(World& world,
                         } else {
                             glDrawArrays(GL_TRIANGLES, 0, caster.mesh->vertexCount);
                         }
+                        if (restoreCull) {
+                            glEnable(GL_CULL_FACE);
+                        }
                     }
                 }
             }
         }
+        glUniform1i(shadowCutout_, false);
         glPolygonOffset(1, 1);
         glFrontFace(frontFace);
         glBindVertexArray(0);

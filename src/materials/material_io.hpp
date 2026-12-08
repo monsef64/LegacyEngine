@@ -16,7 +16,8 @@ inline Json materialJson(const MaterialProperties& p) {
     return {{"format", "LegacyEngineMaterial"},
             {"version", 1},
             {"shader",
-             p.shader == 4   ? "Stochastic Texture Sampling"
+             p.shader == 5   ? "Trees"
+             : p.shader == 4 ? "Stochastic Texture Sampling"
              : p.shader == 3 ? "Diffuse Reflection"
              : p.shader == 2 ? "Diffuse Transparent"
              : p.shader == 1 ? "Diffuse Bumped"
@@ -39,13 +40,15 @@ inline MaterialProperties parseMaterial(const Json& json) {
         shader = "Diffuse Bumped";
     }
     if (shader != "Diffuse" && shader != "Diffuse Bumped" && shader != "Diffuse Transparent" &&
-        shader != "Diffuse Reflection" && shader != "Stochastic Texture Sampling") {
+        shader != "Diffuse Reflection" && shader != "Stochastic Texture Sampling" &&
+        shader != "Trees") {
         throw std::runtime_error("Unknown material shader");
     }
-    p.shader = shader == "Stochastic Texture Sampling" ? 4
-               : shader == "Diffuse Reflection"        ? 3
-               : shader == "Diffuse Transparent"       ? 2
-                                                       : shader == "Diffuse Bumped";
+    p.shader = shader == "Trees"                         ? 5
+               : shader == "Stochastic Texture Sampling" ? 4
+               : shader == "Diffuse Reflection"          ? 3
+               : shader == "Diffuse Transparent"         ? 2
+                                                         : shader == "Diffuse Bumped";
     const auto& color = json.at("color");
     const auto& tiling = json.at("tiling");
     if (!color.is_array() || color.size() != 3 || !tiling.is_array() || tiling.size() != 2) {

@@ -15,7 +15,7 @@ Expand **Material properties** in MeshRenderer to edit the shared asset:
   Choose this for PNG/TGA images with transparent or semi-transparent pixels.
 - Texture dropdowns accept PNG, JPEG, BMP and TGA; you can also drag textures
   from the Asset Browser. `None` removes a texture. All built-in solids and the
-  plane have UVs. Diffuse and Diffuse Bumped remain opaque; only Diffuse Transparent uses texture alpha.
+  plane have UVs. Diffuse and Diffuse Bumped remain opaque; Diffuse Transparent uses blended texture alpha, while Trees uses depth-writing alpha cutout.
 
 Inspector edits save to the shared material asset and affect its users. Asset-file
 edits are not scene undo operations. Old projects without material assets retain
@@ -113,3 +113,29 @@ Name collisions create numbered files; failed writes leave no published asset.
 This is disk compression only. It does not change the existing runtime pixel
 conversion, mip-generation policy, GPU texture format or decoded RAM usage.
 HDR panoramas use the separate [`.lehdr` skybox format](skybox.md#hdr-compression-during-import).
+
+
+## Trees / leaf cards
+
+Choose **Trees** in a material's Shader selector (or a MeshRenderer override).
+This mode uses the albedo texture's alpha as a **0.4 cutout**, multiplied by the
+material Alpha control, rather than blending entire trees. Transparent texels
+write neither colour nor depth. Cards are two-sided, with back-face normals
+corrected before tangent-space normal mapping. Normal map, normal strength, UV
+tiling, tint, lighting and specular controls are supported. Ordinary placed tree
+meshes also use matching two-sided alpha-cutout realtime shadow silhouettes and
+are excluded from solid occlusion-bake occluders.
+
+Trees stays in the opaque depth-writing render queue so compatible meshes and
+materials reuse the existing GPU-instancing batches when **GPU Instancing** is
+enabled. Distinct meshes/materials, skinned meshes and lightmapped objects retain
+the renderer's existing batching restrictions; this does not merge unlike trees
+or introduce per-tree transparency sorting. Use Diffuse Transparent instead for
+true partially translucent surfaces.
+
+Terrain-painted trees retain their separate instanced foliage pass and now read
+normal maps, normal strength, tiling, material opacity and diffuse alpha from their
+model materials. That lightweight pass uses two-sided ambient/directional-style
+foliage lighting, not the full placed-mesh lighting/shadow pipeline.
+
+Scripts can select the material with `mesh:setMaterialShader("Trees")`.

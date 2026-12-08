@@ -4,7 +4,7 @@ in vec3 vWorldPosition;
 in vec2 vCheckerUV;
 in vec2 vUV;
 uniform sampler2D uMaterialTexture, uNormalTexture;
-uniform bool uHasMaterialTexture, uBumped, uTransparent;
+uniform bool uHasMaterialTexture, uBumped, uTransparent, uTree;
 uniform float uMaterialAlpha;
 uniform float uNormalStrength;
 uniform vec2 uTiling;
@@ -201,7 +201,13 @@ void main() {
     vec3 worldDx = dFdx(vWorldPosition), worldDy = dFdy(vWorldPosition);
     vec2 uv = vUV * uTiling;
     vec2 uvDx = dFdx(uv), uvDy = dFdy(uv);
-    vec3 normal = normalize(vNormal);
+    // Cutout keeps leaves in the opaque depth-writing/instancing path; no
+    // object sorting or blended leaf overdraw. Derivatives precede discard.
+    vec4 treeTexel=uTree&&uHasMaterialTexture?textureGrad(uMaterialTexture,uv,uvDx,uvDy):vec4(1);
+    if(uTree&&treeTexel.a*uMaterialAlpha<.4)discard;
+    vec3 geometricNormal=normalize(vNormal);
+    if(uTree&&!gl_FrontFacing)geometricNormal=-geometricNormal;
+    vec3 normal = geometricNormal;
     if (uBumped) {
         float det = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
         if (abs(det) > 1e-10) {
@@ -221,7 +227,7 @@ void main() {
         }
     }
     vec3 albedo = uColor;
-    vec4 texel = uHasMaterialTexture ? (uStochastic ? vec4(stochasticSample(uMaterialTexture,uv,uvDx,uvDy,false),1) : texture(uMaterialTexture, uv)) : vec4(1);
+    vec4 texel = uTree?treeTexel:uHasMaterialTexture ? (uStochastic ? vec4(stochasticSample(uMaterialTexture,uv,uvDx,uvDy,false),1) : texture(uMaterialTexture, uv)) : vec4(1);
     albedo *= texel.rgb;
     float alpha = uTransparent ? texel.a * uMaterialAlpha : 1.0;
     if (alpha < 0.001) {
@@ -252,7 +258,7 @@ void main() {
             }
         }
         float diffuse = max(dot(normal, toLight), 0.0);
-        float geometricDiffuse = max(dot(normalize(vNormal), toLight), 0.0);
+        float geometricDiffuse = max(dot(geometricNormal, toLight), 0.0);
         bool bakedLight = uLightmapGrid > 0 && uLightBaked[i];
         if (attenuation <= 0.0 || (diffuse <= 0.0 && (!bakedLight || geometricDiffuse <= 0.0))) {
             continue;

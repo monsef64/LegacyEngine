@@ -559,8 +559,18 @@ inline std::shared_ptr<Result> bake(const std::vector<Object>& objects,
             for (int y = 0; y < size; ++y) {
                 check(*progress);
                 for (int x = 0; x < size; ++x) {
-                    float fx = (x + .5f) / size * (d.resolution - 1),
-                          fz = (y + .5f) / size * (d.resolution - 1);
+                    const float x0 = Terrains::coordinate(d, 0, false),
+                                z0 = Terrains::coordinate(d, 0, true);
+                    float fx = Terrains::sampleIndex(
+                              d,
+                              x0 + (x + .5f) / size *
+                                       (Terrains::coordinate(d, d.resolution - 1, false) - x0),
+                              false),
+                          fz = Terrains::sampleIndex(
+                              d,
+                              z0 + (y + .5f) / size *
+                                       (Terrains::coordinate(d, d.resolution - 1, true) - z0),
+                              true);
                     int ix = std::min(int(fx), d.resolution - 2),
                         iz = std::min(int(fz), d.resolution - 2);
                     float u = fx - ix, v = fz - iz;

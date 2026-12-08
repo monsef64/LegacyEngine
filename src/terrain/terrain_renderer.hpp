@@ -349,9 +349,9 @@ class Renderer {
         try {
             v = shader(GL_VERTEX_SHADER, R"(#version 330 core
 layout(location=0)in vec3 aPosition;layout(location=1)in vec3 aNormal;layout(location=2)in vec4 aWeights;
-uniform mat4 uVP,uModel;uniform mat3 uNormal;uniform float uTerrainSize;
+uniform mat4 uVP,uModel;uniform mat3 uNormal;uniform vec4 uTerrainRect;
 out vec3 vNormal,vWorldPosition;out vec2 vUV,vCheckerUV,vLightmapUV;out vec4 vWeights;
-void main(){vec4 p=uModel*vec4(aPosition,1);vWorldPosition=p.xyz;vNormal=normalize(uNormal*aNormal);vUV=aPosition.xz;vCheckerUV=vec2(0);vLightmapUV=aPosition.xz/uTerrainSize;vWeights=aWeights;gl_Position=uVP*p;}
+void main(){vec4 p=uModel*vec4(aPosition,1);vWorldPosition=p.xyz;vNormal=normalize(uNormal*aNormal);vUV=aPosition.xz;vCheckerUV=vec2(0);vLightmapUV=(aPosition.xz-uTerrainRect.xy)/uTerrainRect.zw;vWeights=aWeights;gl_Position=uVP*p;}
 )");
             // Reuse the mesh lighting implementation, including PCF/CSM, cookies,
             // baked-direct masking and dynamic occluders. Only material evaluation differs.
@@ -394,7 +394,7 @@ void main(){
     if(w.y>.0001)mapped+=w.y*(uHasNormal.y?terrainLayerNormal(uNormal1,vUV*uLayerUV[1],dx*uLayerUV[1],dy*uLayerUV[1],uNormalStrengths.y):vec3(0,0,1));
     if(w.z>.0001)mapped+=w.z*(uHasNormal.z?terrainLayerNormal(uNormal2,vUV*uLayerUV[2],dx*uLayerUV[2],dy*uLayerUV[2],uNormalStrengths.z):vec3(0,0,1));
     if(w.w>.0001)mapped+=w.w*(uHasNormal.w?terrainLayerNormal(uNormal3,vUV*uLayerUV[3],dx*uLayerUV[3],dy*uLayerUV[3],uNormalStrengths.w):vec3(0,0,1));
-    vec3 normal=normalize(vNormal);float det=dx.x*dy.y-dx.y*dy.x;
+    vec3 geometricNormal=normalize(vNormal);vec3 normal=geometricNormal;float det=dx.x*dy.y-dx.y*dy.x;
     if(abs(det)>1e-10){vec3 t=(worldDx*dy.y-worldDy*dx.y)/det,b=(-worldDx*dy.x+worldDy*dx.x)/det;t-=normal*dot(normal,t);if(dot(t,t)>1e-10){t=normalize(t);b=normalize(cross(normal,t))*sign(dot(cross(normal,t),b));normal=normalize(t*mapped.x+b*mapped.y+normal*mapped.z);}}
 )");
             f = shader(GL_FRAGMENT_SHADER, fragment.c_str());
@@ -547,6 +547,7 @@ void main(){
         bool needsLayeredRendering = false;
         world.eachReadOnly<Terrain>([&](Entity e, const Terrain& t) {
             if (t.data) {
+                needsLayeredRendering |= isActive(world, e) && edged(*t.data);
                 textures_.retainTexture(t.data->lightmapLease, t.data->lightmap, true);
                 static const std::string none;
                 for (const auto& layer : t.data->layers) {
@@ -657,7 +658,12 @@ void main(){
             glUniformMatrix4fv(location("uModel"), 1, GL_FALSE, model.m);
             glUniformMatrix3fv(location("uNormal"), 1, GL_FALSE, normals.m);
             glFrontFace(t.scale.x * t.scale.y * t.scale.z < 0 ? GL_CW : GL_CCW);
-            glUniform1f(location("uTerrainSize"), d.size);
+            const float x0 = coordinate(d, 0, false), z0 = coordinate(d, 0, true);
+            glUniform4f(location("uTerrainRect"),
+                        x0,
+                        z0,
+                        coordinate(d, d.resolution - 1, false) - x0,
+                        coordinate(d, d.resolution - 1, true) - z0);
             MeshRenderer baked;
             baked.lightmap = d.lightmap;
             baked.lightmapGrid = 1;
