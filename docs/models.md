@@ -237,7 +237,7 @@ loaded into VRAM. Deletion/unload/shutdown still release GPU resources.
 
 Binary dependency SDKs must now include restricted Assimp and metadata
 `LEGACY_SDK_ASSIMP_FORMATS_REVISION=1`. The producer publishes a new immutable
-`dependencies-v5` release; no SDK was built or published for this change.
+`dependencies-assimp-v1` release; no SDK was built or published for this change.
 Until available, use `PRECOMPILED_LIBS=OFF` or a newly produced matching SDK.
 Do not reuse the old v4 package or bypass its compatibility checks.
 
