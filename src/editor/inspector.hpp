@@ -27,6 +27,7 @@
 #include "scene/scene_camera.hpp"
 #include "scripting/luau_exports.hpp"
 #include "scripting/luau_runtime.hpp"
+#include <set>
 
 #include <ImGuizmo.h>
 #include <SDL3/SDL_log.h>
@@ -38,13 +39,16 @@
 #include <imgui_internal.h>
 #include <map>
 
-inline std::map<std::string, ScriptField> scriptFieldDeclarations;
-inline std::string scriptFieldPath;
-inline std::map<std::string, std::string> scriptFieldAssetTypes;
-inline std::filesystem::file_time_type scriptFieldStamp{};
-inline std::uintmax_t scriptFieldBytes = 0;
-inline std::chrono::steady_clock::time_point scriptFieldChecked{};
-inline std::string scriptFieldError;
+struct ScriptInspectorCache {
+    std::map<std::string, ScriptField> declarations;
+    std::map<std::string, std::string> assetTypes;
+    std::string path, error;
+    std::filesystem::file_time_type stamp{};
+    std::uintmax_t bytes = 0;
+    std::chrono::steady_clock::time_point checked{};
+};
+inline std::map<std::string, ScriptInspectorCache> scriptInspectorCaches;
+inline std::string inspectorScriptEditRequest;
 inline bool compatibleScriptField(const ScriptField& a, const ScriptField& b) {
     if (a.index() != b.index()) {
         return false;
@@ -89,9 +93,19 @@ inline std::string inspectorError(const std::exception& error) {
 }
 
 inline void drawWaterSettings(River& r) {
-    EditorValues::Combo("Water shader",
-                        &r.shaderStyle,
-                        "Classic\0Clear\0Ocean\0Lake\0Rapids\0Tropical\0Marsh\0Industrial canal\0");
+    EditorValues::Combo(
+        "Water shader",
+        &r.shaderStyle,
+        "Classic\0Clear\0Ocean\0Lake\0Rapids\0Tropical\0Marsh\0Industrial canal\0Screen-space water\0");
+    if (r.shaderStyle == 8) {
+        EditorValues::Combo("Refraction", &r.refractionMode, "None\0Simple\0Traced\0");
+        EditorValues::Combo("Reflection", &r.reflectionMode, "Sky\0Screen-space\0");
+        EditorValues::SliderInt("Trace steps", &r.traceSteps, 64, 1024);
+        EditorValues::SliderFloat("Index of refraction", &r.waterIOR, 1, 2.5f);
+        EditorValues::SliderFloat("Absorption", &r.absorption, 0, 100);
+        EditorValues::SliderFloat("Trace distance", &r.traceDistance, .1f, 1000);
+        EditorValues::SliderFloat("Shore fade", &r.edgeFade, .001f, 10);
+    }
     EditorValues::SliderFloat("Wave height", &r.waveHeight, 0, 3);
     EditorValues::DragFloat(
         "Wave length", &r.waveLength, .1f, .1f, 100, "%.2f", ImGuiSliderFlags_AlwaysClamp);
@@ -775,6 +789,83 @@ drawModelImportInspector(World& world, const AssetManager& assets, const std::st
 
 #include "editor/multi_edit.hpp"
 
+namespace HierarchyProperty {
+struct Pending {
+    std::vector<Entity> roots;
+    int kind = 0, value = 0;
+    std::string tag;
+    bool requested = false;
+    World* owner = nullptr;
+};
+inline Pending pending;
+inline void
+request(World& world, std::vector<Entity> roots, int kind, int value = 0, std::string tag = {}) {
+    pending = {std::move(roots), kind, value, std::move(tag), true, &world};
+}
+inline void draw(World& world) {
+    if (pending.owner != &world) {
+        pending = {};
+        return;
+    }
+    if (pending.requested) {
+        ImGui::OpenPopup("Apply hierarchy property?");
+        pending.requested = false;
+    }
+    if (ImGui::BeginPopupModal(
+            "Apply hierarchy property?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Apply this change to all descendants too?");
+        auto apply = [&](bool descendants) {
+            std::set<std::pair<unsigned, unsigned>> targets;
+            for (auto e : world.entities()) {
+                auto ancestor = e;
+                for (size_t depth = 0; ancestor != Entity{} && depth <= world.entities().size();
+                     ++depth) {
+                    if (std::find(pending.roots.begin(), pending.roots.end(), ancestor) !=
+                        pending.roots.end()) {
+                        targets.insert({e.index, e.generation});
+                        break;
+                    }
+                    if (!descendants) {
+                        break;
+                    }
+                    ancestor = getParent(world, ancestor);
+                }
+            }
+            for (const auto& id : targets) {
+                Entity e{id.first, id.second};
+                if (!world.alive(e)) {
+                    continue;
+                }
+                if (pending.kind == 0) {
+                    if (auto* t = world.tryGet<Transform>(e)) {
+                        t->isStatic = pending.value != 0;
+                    }
+                } else if (pending.kind == 1) {
+                    world.add(e, ObjectTag{pending.tag});
+                } else {
+                    world.add(e, ObjectLayer{pending.value});
+                }
+            }
+            pending = {};
+            ImGui::CloseCurrentPopup();
+        };
+        if (ImGui::Button("Selected only")) {
+            apply(false);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Include all children")) {
+            apply(true);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            pending = {};
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+} // namespace HierarchyProperty
+
 inline void drawMultiObjectInspector(World& world, Entity primary, bool disabled, bool runtime) {
     ImGui::Text("%zu GameObjects selected", hierarchySelection.size());
     ImGui::TextWrapped(
@@ -791,11 +882,7 @@ inline void drawMultiObjectInspector(World& world, Entity primary, bool disabled
     if (auto* transform = world.tryGet<Transform>(primary)) {
         bool isStatic = transform->isStatic;
         if (EditorValues::Checkbox("Static", &isStatic)) {
-            for (auto e : hierarchySelection) {
-                if (auto* t = world.tryGet<Transform>(e)) {
-                    t->isStatic = isStatic;
-                }
-            }
+            HierarchyProperty::request(world, hierarchySelection, 0, isStatic);
         }
         const auto original = localTransform(world, primary);
         auto position = original.position, scale = original.scale;
@@ -852,16 +939,21 @@ inline void drawMultiObjectInspector(World& world, Entity primary, bool disabled
             }
         }
     }
+    const auto tag = TagSettings::get(world, primary);
+    if (ImGui::BeginCombo("Tag", tag.c_str())) {
+        for (const auto& name : TagSettings::names) {
+            if (ImGui::Selectable(name.c_str(), tag == name)) {
+                HierarchyProperty::request(world, hierarchySelection, 1, 0, name);
+            }
+        }
+        ImGui::EndCombo();
+    }
     int layer = LayerSettings::effective(world, primary);
     if (ImGui::BeginCombo("Layer", LayerSettings::names[layer].c_str())) {
         for (int i = 0; i < 32; ++i) {
             if (!LayerSettings::names[i].empty() &&
                 ImGui::Selectable(LayerSettings::names[i].c_str(), layer == i)) {
-                for (auto e : hierarchySelection) {
-                    if (world.alive(e)) {
-                        world.add(e, ObjectLayer{i});
-                    }
-                }
+                HierarchyProperty::request(world, hierarchySelection, 2, i);
             }
         }
         ImGui::EndCombo();
@@ -886,6 +978,7 @@ inline void drawInspector(World& world,
     placeEditorPanel(rect);
     static std::string componentAllocationError;
     if (beginEditorPanel("Inspector", fixedPanelFlags)) {
+        HierarchyProperty::draw(world);
         if (!componentAllocationError.empty()) {
             ImGui::TextWrapped("%s", componentAllocationError.c_str());
             if (ImGui::SmallButton("Dismiss allocation error")) {
@@ -928,7 +1021,10 @@ inline void drawInspector(World& world,
             }
             ImGui::SameLine();
             if (auto* t = world.tryGet<Transform>(selected)) {
-                EditorValues::Checkbox("Static", &t->isStatic);
+                bool value = t->isStatic;
+                if (EditorValues::Checkbox("Static", &value)) {
+                    HierarchyProperty::request(world, {selected}, 0, value);
+                }
             }
             const auto tag = TagSettings::get(world, selected);
             const float tagLayerWidth = std::max(
@@ -937,7 +1033,7 @@ inline void drawInspector(World& world,
             if (ImGui::BeginCombo("##Tag", ("Tag   " + tag).c_str())) {
                 for (const auto& name : TagSettings::names) {
                     if (ImGui::Selectable(name.c_str(), tag == name)) {
-                        world.add(selected, ObjectTag{name});
+                        HierarchyProperty::request(world, {selected}, 1, 0, name);
                     }
                 }
                 ImGui::EndCombo();
@@ -949,7 +1045,7 @@ inline void drawInspector(World& world,
                 for (int i = 0; i < 32; ++i) {
                     if (!LayerSettings::names[i].empty() &&
                         ImGui::Selectable(LayerSettings::names[i].c_str(), layer == i)) {
-                        world.add(selected, ObjectLayer{i});
+                        HierarchyProperty::request(world, {selected}, 2, i);
                     }
                 }
                 ImGui::EndCombo();
@@ -1828,10 +1924,25 @@ inline void drawInspector(World& world,
                         const int last[]{2, 6, 7, 10, 11, 12, 13, 13, 15, 17, 19};
                         for (int i = 1; i < int(CameraFx::boolFields.size()); ++i) {
                             const auto& effect = CameraFx::boolFields[i];
-                            if (ImGui::TreeNode(effect.name,
+                            const bool effectOpen =
+                                ImGui::TreeNode(effect.name,
                                                 "%s%s",
                                                 effect.label,
-                                                fx->*effect.member ? " (on)" : "")) {
+                                                fx->*effect.member ? " (on)" : "");
+                            ImGui::PushID(effect.name);
+                            if (ImGui::BeginPopupContextItem("Effect actions")) {
+                                if (ImGui::MenuItem("Reset effect")) {
+                                    const CameraEffects defaults;
+                                    fx->*effect.member = defaults.*effect.member;
+                                    for (int k = first[i - 1]; k < last[i - 1]; ++k) {
+                                        const auto field = CameraFx::floatFields[k].member;
+                                        fx->*field = defaults.*field;
+                                    }
+                                }
+                                ImGui::EndPopup();
+                            }
+                            ImGui::PopID();
+                            if (effectOpen) {
                                 EditorValues::Checkbox("Enabled", &(fx->*effect.member));
                                 for (int k = first[i - 1]; k < last[i - 1]; ++k) {
                                     const auto& f = CameraFx::floatFields[k];
@@ -2355,178 +2466,197 @@ inline void drawInspector(World& world,
             // A window-wide fallback lets scripts be attached without first
             // creating an empty component. Specific field targets take priority.
 
-            if (auto* script = world.tryGet<LuauScript>(selected)) {
-                ImGui::PushID("LuauScript");
-                const bool scriptOpen =
-                    ImGui::CollapsingHeader("Script", ImGuiTreeNodeFlags_DefaultOpen);
-                if (ImGui::BeginDragDropSource()) {
-                    const EditorComponentPayload payload{selected, 5};
-                    ImGui::SetDragDropPayload("EDITOR_COMPONENT", &payload, sizeof(payload));
-                    ImGui::TextUnformatted("Script");
-                    ImGui::EndDragDropSource();
-                }
-                bool removeScript = false;
-                if (ImGui::BeginPopupContextItem("Script actions")) {
-                    if (ImGui::MenuItem(script->enabled ? "Disable" : "Enable")) {
-                        script->enabled = !script->enabled;
+            int removeScriptIndex = -1;
+            if (auto* scripts = world.tryGet<LuauScript>(selected)) {
+                const auto slots = scriptSlots(*scripts);
+                for (std::size_t scriptIndex = 0; scriptIndex < slots.size(); ++scriptIndex) {
+                    auto* script = slots[scriptIndex];
+                    if (script->path.empty()) {
+                        continue;
                     }
-                    ImGui::Separator();
-                    removeScript = ImGui::MenuItem("Remove");
-                    ImGui::EndPopup();
-                }
-                if (scriptOpen && !removeScript) {
-                    assetPicker("Script (.luau / .lua / .ls)",
-                                script->path,
-                                assets,
-                                [](const std::string& path) {
-                                    return AssetManager::extension(path) == ".luau" ||
-                                           AssetManager::extension(path) == ".lua" ||
-                                           AssetManager::extension(path) == ".ls";
-                                });
-                    const auto declarationPath =
-                        assets && !script->path.empty()
-                            ? (assets->root / script->path).generic_string()
-                            : std::string{};
-                    const auto now = std::chrono::steady_clock::now();
-                    const bool changedScript = scriptFieldPath != declarationPath;
-                    if (changedScript) {
-                        scriptFieldDeclarations.clear();
-                        scriptFieldAssetTypes.clear();
-                        scriptFieldError.clear();
-                        scriptFieldPath = declarationPath;
-                        scriptFieldChecked = {};
+                    ImGui::PushID(static_cast<int>(scriptIndex));
+                    const auto title =
+                        std::filesystem::path(script->path).stem().string() + " (Script)";
+                    const bool scriptOpen =
+                        ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+                    bool removeScript = false;
+                    if (ImGui::BeginPopupContextItem("Script actions")) {
+                        if (ImGui::MenuItem(script->enabled ? "Disable" : "Enable")) {
+                            script->enabled = !script->enabled;
+                        }
+                        ImGui::Separator();
+                        removeScript = ImGui::MenuItem("Remove");
+                        ImGui::EndPopup();
                     }
-                    if (assets && !script->path.empty() &&
-                        (changedScript ||
-                         now - scriptFieldChecked > std::chrono::milliseconds(500))) {
-                        scriptFieldChecked = now;
-                        try {
-                            const auto path = assets->resolve(script->path);
-                            const auto stamp = std::filesystem::last_write_time(path);
-                            const auto bytes = std::filesystem::file_size(path);
-                            if (changedScript || !scriptFieldError.empty() ||
-                                stamp != scriptFieldStamp || bytes != scriptFieldBytes) {
-                                if (bytes > 64 * 1024) {
-                                    throw std::runtime_error("Script too large");
-                                }
-                                std::ifstream file(path, std::ios::binary);
-                                if (!file) {
-                                    throw std::runtime_error("Cannot open script");
-                                }
-                                std::string source(static_cast<std::size_t>(bytes), '\0');
-                                file.read(source.data(), std::streamsize(source.size()));
-                                if (!file || file.peek() != std::char_traits<char>::eof()) {
-                                    throw std::runtime_error(
-                                        "Script changed while reading; retrying");
-                                }
-                                auto declarations = LuauRuntime::inspectFields(source);
-                                std::vector<LegacyExportField> metadata;
-                                syncScriptExports(source, metadata);
-                                std::map<std::string, std::string> assetTypes;
-                                for (const auto& field : metadata) {
-                                    if (exportAssetType(field.type)) {
-                                        assetTypes[field.name] = field.type;
+                    if (scriptOpen && !removeScript) {
+                        ImGui::TextDisabled("%s", script->path.c_str());
+                        if (ImGui::Button("Open script")) {
+                            inspectorScriptEditRequest = script->path;
+                        }
+                        const auto cacheKey =
+                            assets ? (assets->root / script->path).generic_string() : script->path;
+                        if (scriptInspectorCaches.size() > 1024) {
+                            scriptInspectorCaches.clear();
+                        }
+                        auto& cache = scriptInspectorCaches[cacheKey];
+                        auto& scriptFieldDeclarations = cache.declarations;
+                        auto& scriptFieldAssetTypes = cache.assetTypes;
+                        auto& scriptFieldPath = cache.path;
+                        auto& scriptFieldError = cache.error;
+                        auto& scriptFieldStamp = cache.stamp;
+                        auto& scriptFieldBytes = cache.bytes;
+                        auto& scriptFieldChecked = cache.checked;
+                        const auto declarationPath =
+                            assets && !script->path.empty()
+                                ? (assets->root / script->path).generic_string()
+                                : std::string{};
+                        const auto now = std::chrono::steady_clock::now();
+                        const bool changedScript = scriptFieldPath != declarationPath;
+                        if (changedScript) {
+                            scriptFieldDeclarations.clear();
+                            scriptFieldAssetTypes.clear();
+                            scriptFieldError.clear();
+                            scriptFieldPath = declarationPath;
+                            scriptFieldChecked = {};
+                        }
+                        if (assets && !script->path.empty() &&
+                            (changedScript ||
+                             now - scriptFieldChecked > std::chrono::milliseconds(500))) {
+                            scriptFieldChecked = now;
+                            try {
+                                const auto path = assets->resolve(script->path);
+                                const auto stamp = std::filesystem::last_write_time(path);
+                                const auto bytes = std::filesystem::file_size(path);
+                                if (changedScript || !scriptFieldError.empty() ||
+                                    stamp != scriptFieldStamp || bytes != scriptFieldBytes) {
+                                    if (bytes > 64 * 1024) {
+                                        throw std::runtime_error("Script too large");
                                     }
+                                    std::ifstream file(path, std::ios::binary);
+                                    if (!file) {
+                                        throw std::runtime_error("Cannot open script");
+                                    }
+                                    std::string source(static_cast<std::size_t>(bytes), '\0');
+                                    file.read(source.data(), std::streamsize(source.size()));
+                                    if (!file || file.peek() != std::char_traits<char>::eof()) {
+                                        throw std::runtime_error(
+                                            "Script changed while reading; retrying");
+                                    }
+                                    auto declarations = LuauRuntime::inspectFields(source);
+                                    std::vector<LegacyExportField> metadata;
+                                    syncScriptExports(source, metadata);
+                                    std::map<std::string, std::string> assetTypes;
+                                    for (const auto& field : metadata) {
+                                        if (exportAssetType(field.type)) {
+                                            assetTypes[field.name] = field.type;
+                                        }
+                                    }
+                                    scriptFieldDeclarations = std::move(declarations);
+                                    scriptFieldAssetTypes = std::move(assetTypes);
+                                    scriptFieldStamp = stamp;
+                                    scriptFieldBytes = bytes;
+                                    scriptFieldError.clear();
                                 }
-                                scriptFieldDeclarations = std::move(declarations);
-                                scriptFieldAssetTypes = std::move(assetTypes);
-                                scriptFieldStamp = stamp;
-                                scriptFieldBytes = bytes;
-                                scriptFieldError.clear();
-                            }
-                        } catch (const std::exception& e) {
-                            scriptFieldError = inspectorError(e);
-                        }
-                    }
-                    if (!scriptFieldError.empty()) {
-                        ImGui::TextWrapped("%s", scriptFieldError.c_str());
-                    }
-                    // Source defaults are visible immediately but remain source-owned
-                    // until an actual edit creates an instance value.
-                    if (scriptFieldError.empty()) {
-                        for (auto it = script->fields.begin(); it != script->fields.end();) {
-                            const auto declaration = scriptFieldDeclarations.find(it->first);
-                            if (declaration != scriptFieldDeclarations.end() &&
-                                !compatibleScriptField(declaration->second, it->second)) {
-                                it = script->fields.erase(it); // Source changed the field type.
-                            } else {
-                                ++it;
+                            } catch (const std::exception& e) {
+                                scriptFieldError = inspectorError(e);
                             }
                         }
-                    }
-                    auto displayedFields = scriptFieldDeclarations;
-                    for (const auto& entry : script->fields) {
-                        if (!displayedFields.count(entry.first) ||
-                            compatibleScriptField(displayedFields.at(entry.first), entry.second)) {
-                            displayedFields[entry.first] = entry.second;
+                        if (!scriptFieldError.empty()) {
+                            ImGui::TextWrapped("%s", scriptFieldError.c_str());
                         }
-                    }
-                    for (auto it = displayedFields.begin(); it != displayedFields.end(); ++it) {
-                        ImGui::PushID(it->first.c_str());
-                        const auto originalValue = it->second;
-                        ImGui::BeginGroup();
-                        std::visit(
-                            [&](auto& value) {
-                                using T = std::decay_t<decltype(value)>;
-                                if constexpr (std::is_same_v<T, bool>) {
-                                    EditorValues::Checkbox(it->first.c_str(), &value);
-                                } else if constexpr (std::is_same_v<T, int>) {
-                                    ImGui::InputInt(it->first.c_str(), &value);
-                                } else if constexpr (std::is_same_v<T, float>) {
-                                    EditorValues::DragFloat(it->first.c_str(), &value, .02f);
-                                } else if constexpr (std::is_same_v<T, Vec3>) {
-                                    editVector(it->first.c_str(), value);
-                                } else if constexpr (std::is_same_v<T, ScriptReference>) {
-                                    referencePicker(
-                                        it->first.c_str(), world, value.entity, value.type);
+                        // Source defaults are visible immediately but remain source-owned
+                        // until an actual edit creates an instance value.
+                        if (scriptFieldError.empty()) {
+                            for (auto it = script->fields.begin(); it != script->fields.end();) {
+                                const auto declaration = scriptFieldDeclarations.find(it->first);
+                                if (declaration != scriptFieldDeclarations.end() &&
+                                    !compatibleScriptField(declaration->second, it->second)) {
+                                    it = script->fields.erase(it); // Source changed the field type.
                                 } else {
-                                    const auto assetType = scriptFieldAssetTypes.find(it->first);
-                                    if (assetType != scriptFieldAssetTypes.end() &&
-                                        scriptFieldPath == declarationPath) {
-                                        assetPicker(it->first.c_str(),
-                                                    value,
-                                                    assets,
-                                                    [&](const std::string& path) {
-                                                        return exportAssetValueValid(
-                                                            assetType->second, path);
-                                                    });
+                                    ++it;
+                                }
+                            }
+                        }
+                        auto displayedFields = scriptFieldDeclarations;
+                        for (const auto& entry : script->fields) {
+                            if (!displayedFields.count(entry.first) ||
+                                compatibleScriptField(displayedFields.at(entry.first),
+                                                      entry.second)) {
+                                displayedFields[entry.first] = entry.second;
+                            }
+                        }
+                        for (auto it = displayedFields.begin(); it != displayedFields.end(); ++it) {
+                            ImGui::PushID(it->first.c_str());
+                            const auto originalValue = it->second;
+                            ImGui::BeginGroup();
+                            std::visit(
+                                [&](auto& value) {
+                                    using T = std::decay_t<decltype(value)>;
+                                    if constexpr (std::is_same_v<T, bool>) {
+                                        EditorValues::Checkbox(it->first.c_str(), &value);
+                                    } else if constexpr (std::is_same_v<T, int>) {
+                                        ImGui::InputInt(it->first.c_str(), &value);
+                                    } else if constexpr (std::is_same_v<T, float>) {
+                                        EditorValues::DragFloat(it->first.c_str(), &value, .02f);
+                                    } else if constexpr (std::is_same_v<T, Vec3>) {
+                                        editVector(it->first.c_str(), value);
+                                    } else if constexpr (std::is_same_v<T, ScriptReference>) {
+                                        referencePicker(
+                                            it->first.c_str(), world, value.entity, value.type);
                                     } else {
-                                        char text[4097]{};
-                                        std::snprintf(text, sizeof(text), "%s", value.c_str());
-                                        if (EditorValues::InputText(
-                                                it->first.c_str(), text, sizeof(text))) {
-                                            value = text;
-                                        }
-                                        assetDropTarget(
-                                            value, assets, [](const std::string&) { return true; });
-                                        if (ImGui::IsItemHovered()) {
-                                            ImGui::SetTooltip(
-                                                "Drop an asset, script or prefab path; pass prefab strings to spawn()");
+                                        const auto assetType =
+                                            scriptFieldAssetTypes.find(it->first);
+                                        if (assetType != scriptFieldAssetTypes.end() &&
+                                            scriptFieldPath == declarationPath) {
+                                            assetPicker(it->first.c_str(),
+                                                        value,
+                                                        assets,
+                                                        [&](const std::string& path) {
+                                                            return exportAssetValueValid(
+                                                                assetType->second, path);
+                                                        });
+                                        } else {
+                                            char text[4097]{};
+                                            std::snprintf(text, sizeof(text), "%s", value.c_str());
+                                            if (EditorValues::InputText(
+                                                    it->first.c_str(), text, sizeof(text))) {
+                                                value = text;
+                                            }
+                                            assetDropTarget(value, assets, [](const std::string&) {
+                                                return true;
+                                            });
+                                            if (ImGui::IsItemHovered()) {
+                                                ImGui::SetTooltip(
+                                                    "Drop an asset, script or prefab path; pass prefab strings to spawn()");
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            it->second);
-                        ImGui::EndGroup();
-                        if (!sameScriptField(originalValue, it->second)) {
-                            script->fields[it->first] = it->second;
-                        }
-                        if (ImGui::BeginPopupContextItem("Field actions")) {
-                            if (ImGui::MenuItem("Reset to source default",
-                                                nullptr,
-                                                false,
-                                                script->fields.count(it->first) != 0)) {
-                                script->fields.erase(it->first);
+                                },
+                                it->second);
+                            ImGui::EndGroup();
+                            if (!sameScriptField(originalValue, it->second)) {
+                                script->fields[it->first] = it->second;
                             }
-                            ImGui::EndPopup();
+                            if (ImGui::BeginPopupContextItem("Field actions")) {
+                                if (ImGui::MenuItem("Reset to source default",
+                                                    nullptr,
+                                                    false,
+                                                    script->fields.count(it->first) != 0)) {
+                                    script->fields.erase(it->first);
+                                }
+                                ImGui::EndPopup();
+                            }
+                            ImGui::PopID();
                         }
-                        ImGui::PopID();
                     }
+                    if (removeScript) {
+                        removeScriptIndex = static_cast<int>(scriptIndex);
+                    }
+                    ImGui::PopID();
                 }
-                if (removeScript) {
-                    world.remove<LuauScript>(selected);
-                }
-                ImGui::PopID();
+            }
+            if (removeScriptIndex >= 0) {
+                removeScriptSlot(world, selected, static_cast<std::size_t>(removeScriptIndex));
             }
             if (ImGui::Button("Add Component")) {
                 ImGui::OpenPopup("AddComponent");
@@ -2536,8 +2666,44 @@ inline void drawInspector(World& world,
                     world.add(selected, Timer{});
                 }
 
-                if (!world.has<LuauScript>(selected) && ImGui::MenuItem("Script")) {
-                    world.add(selected, LuauScript{});
+                if (assets && ImGui::BeginMenu("Scripts")) {
+                    auto paths = assets->files();
+                    paths.erase(std::remove_if(paths.begin(),
+                                               paths.end(),
+                                               [](const auto& p) { return !scriptSourcePath(p); }),
+                                paths.end());
+                    std::sort(paths.begin(), paths.end(), [](const auto& a, const auto& b) {
+                        auto x = std::filesystem::path(a).stem().string(),
+                             y = std::filesystem::path(b).stem().string();
+                        for (auto& c : x) {
+                            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                        }
+                        for (auto& c : y) {
+                            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                        }
+                        return x == y ? a < b : x < y;
+                    });
+                    if (paths.empty()) {
+                        ImGui::TextDisabled("No scripts in Assets");
+                    }
+                    for (const auto& path : paths) {
+                        bool attached = false;
+                        if (const auto* scripts = world.tryGet<LuauScript>(selected)) {
+                            for (const auto* item : scriptSlots(*scripts)) {
+                                attached |= std::filesystem::path(item->path).stem() ==
+                                            std::filesystem::path(path).stem();
+                            }
+                        }
+                        const auto label =
+                            std::filesystem::path(path).stem().string() + "##" + path;
+                        if (ImGui::MenuItem(label.c_str(), nullptr, attached, !attached)) {
+                            attachScript(world, selected, path);
+                        }
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("%s", path.c_str());
+                        }
+                    }
+                    ImGui::EndMenu();
                 }
 
                 if (!world.has<Animator>(selected) && ImGui::MenuItem("Animator")) {
@@ -2762,6 +2928,18 @@ inline void drawInspector(World& world,
                     world.add(selected, Vehicle{});
                 }
                 ImGui::EndPopup();
+            }
+            if (!runtime && assets &&
+                ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect,
+                                                 ImGui::GetID("Attach script"))) {
+                if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
+                    const auto* path = static_cast<const char*>(payload->Data);
+                    if (path && payload->DataSize > 0 && payload->DataSize <= 4097 &&
+                        path[payload->DataSize - 1] == '\0') {
+                        attachScript(world, selected, path);
+                    }
+                }
+                ImGui::EndDragDropTarget();
             }
             ImGui::EndDisabled();
             ImGui::PopID();

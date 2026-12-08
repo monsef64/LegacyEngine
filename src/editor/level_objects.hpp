@@ -205,9 +205,11 @@ copyLevelHierarchy(World& sourceWorld, Entity source, World& world, bool preserv
             setParent(world, copies[i], remap(parent));
         }
         if (auto* script = world.tryGet<LuauScript>(copies[i])) {
-            for (auto& [name, field] : script->fields) {
-                if (auto* ref = std::get_if<ScriptReference>(&field)) {
-                    ref->entity = remap(ref->entity);
+            for (auto* attachment : scriptSlots(*script)) {
+                for (auto& [name, field] : attachment->fields) {
+                    if (auto* ref = std::get_if<ScriptReference>(&field)) {
+                        ref->entity = remap(ref->entity);
+                    }
                 }
             }
         }
@@ -291,9 +293,11 @@ inline Entity duplicateHierarchySelection(World& world, Entity primary) {
                 setParent(world, copy, remap(parent));
             }
             if (auto* script = world.tryGet<LuauScript>(copy)) {
-                for (auto& [name, field] : script->fields) {
-                    if (auto* ref = std::get_if<ScriptReference>(&field)) {
-                        ref->entity = remap(ref->entity);
+                for (auto* attachment : scriptSlots(*script)) {
+                    for (auto& [name, field] : attachment->fields) {
+                        if (auto* ref = std::get_if<ScriptReference>(&field)) {
+                            ref->entity = remap(ref->entity);
+                        }
                     }
                 }
             }

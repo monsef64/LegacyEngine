@@ -705,8 +705,8 @@ void main(){
                 }
                 strengths[i] = layer.normalStrength;
                 glUniform2f(location(("uLayerUV[" + std::to_string(i) + "]").c_str()),
-                            layer.tiling / d.size * tilingX,
-                            layer.tiling / d.size * tilingY);
+                            layer.tiling / d.textureSize * tilingX * std::abs(t.scale.x),
+                            layer.tiling / d.textureSize * tilingY * std::abs(t.scale.z));
                 glActiveTexture(GL_TEXTURE0 + units[i]);
                 const auto texture = textures_.get(assets, layer.texture, error);
                 glBindTexture(GL_TEXTURE_2D, texture);

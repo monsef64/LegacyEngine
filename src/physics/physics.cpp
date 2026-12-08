@@ -746,7 +746,7 @@ struct Physics::Impl {
                     settings.mCollideKinematicVsNonDynamic = sensor;
                     settings.mAllowSleeping = !sensor;
                     settings.mFriction = box.friction;
-                    settings.mRestitution = box.bounciness;
+                    settings.mRestitution = controller ? 0.f : box.bounciness;
                     if (controller) {
                         settings.mAllowedDOFs = JPH::EAllowedDOFs::TranslationX |
                                                 JPH::EAllowedDOFs::TranslationY |
@@ -786,7 +786,7 @@ struct Physics::Impl {
                     needsWake_ = true;
                 }
                 api.SetFriction(body.id, box.friction);
-                api.SetRestitution(body.id, box.bounciness);
+                api.SetRestitution(body.id, controller ? 0.f : box.bounciness);
                 if (rigid && motion != JPH::EMotionType::Static) {
                     api.SetGravityFactor(body.id, rigid->useGravity ? 1 : 0);
                     if (rebuild || rigid->linearVelocity != body.rigid.linearVelocity ||

@@ -31,13 +31,21 @@ struct LuauRuntime::Impl {
         std::uint64_t audioInstance = 0, animationInstance = 0;
         std::string navStatus;
     };
-    std::map<std::uint64_t, Entry> entries;
+    using Key = std::pair<std::uint64_t, std::string>;
+    std::map<Key, Entry> entries;
     static std::uint64_t key(Entity e) {
         return (std::uint64_t(e.generation) << 32) | e.index;
     }
     bool valid(const Entry& entry) const {
         const auto* script = world ? world->tryGet<LuauScript>(entry.owner) : nullptr;
-        return script && script->enabled && script->path == entry.path;
+        if (script) {
+            for (const auto* item : scriptSlots(*script)) {
+                if (item->enabled && item->path == entry.path) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     void log(const std::string& message) {
         if (logger) {
@@ -69,16 +77,29 @@ struct LuauRuntime::Impl {
                 ++it;
             }
         }
-        std::vector<Entity> pending;
-        world->each<LuauScript>([&](Entity e, const LuauScript& script) {
-            if (script.enabled && !script.path.empty() && isActive(*world, e) &&
-                !entries.count(key(e)) && pending.size() + entries.size() < 128) {
-                pending.push_back(e);
+        std::vector<std::pair<Entity, std::string>> pending;
+        world->each<LuauScript>([&](Entity e, const LuauScript& scripts) {
+            for (const auto* script : scriptSlots(scripts)) {
+                if (script->enabled && !script->path.empty() && isActive(*world, e) &&
+                    !entries.count({key(e), script->path}) &&
+                    pending.size() + entries.size() < 128) {
+                    pending.push_back({e, script->path});
+                }
             }
         });
-        std::vector<Entity> initialized;
-        for (auto e : pending) {
-            auto* script = world->tryGet<LuauScript>(e);
+        std::vector<Key> initialized;
+        for (const auto& pendingScript : pending) {
+            const auto e = pendingScript.first;
+            auto* scripts = world->tryGet<LuauScript>(e);
+            ScriptAttachment* script = nullptr;
+            if (scripts) {
+                for (auto* item : scriptSlots(*scripts)) {
+                    if (item->path == pendingScript.second && item->enabled) {
+                        script = item;
+                        break;
+                    }
+                }
+            }
             if (!script) {
                 continue;
             }
@@ -178,33 +199,37 @@ struct LuauRuntime::Impl {
                 }
                 entry.vm.reset();
             }
-            auto [it, inserted] = entries.emplace(key(e), std::move(entry));
+            auto [it, inserted] =
+                entries.emplace(Key{key(e), pendingScript.second}, std::move(entry));
             if (inserted && it->second.vm) {
-                initialized.push_back(e);
+                initialized.push_back({key(e), pendingScript.second});
             }
         }
         // Register/initialize the entire batch before onStart so a script can
         // resolve another object's script regardless of entity creation order.
         // Callback ordering itself remains unspecified.
-        for (auto e : initialized) {
-            auto it = entries.find(key(e));
-            if (it != entries.end() && valid(it->second) && it->second.vm && isActive(*world, e)) {
+        for (const auto& id : initialized) {
+            auto it = entries.find(id);
+            if (it != entries.end() && valid(it->second) && it->second.vm &&
+                isActive(*world, it->second.owner)) {
                 it->second.vm->startRuntime();
                 drain(it->second);
             }
         }
     }
     void event(Entity e, const char* name, Entity other = {}, bool collider = false) {
-        auto it = entries.find(key(e));
-        if (it != entries.end() && valid(it->second) && it->second.vm && isActive(*world, e)) {
-            it->second.vm->objectEvent(e, name, other, collider);
-            drain(it->second);
+        for (auto& pair : entries) {
+            auto& entry = pair.second;
+            if (entry.owner == e && valid(entry) && entry.vm && isActive(*world, e)) {
+                entry.vm->objectEvent(e, name, other, collider);
+                drain(entry);
+            }
         }
     }
     void notifications() {
         for (auto& pair : entries) {
             auto& entry = pair.second;
-            if (!valid(entry) || !entry.vm) {
+            if (!valid(entry) || !entry.vm || !isActive(*world, entry.owner)) {
                 continue;
             }
             auto emit = [&](auto& previous, const auto current, const char* const* names) {
@@ -213,7 +238,8 @@ struct LuauRuntime::Impl {
                     previous[i] = current[i];
                     for (unsigned n = 0; n < count; ++n) {
                         const auto name = std::string("on") + names[i];
-                        event(entry.owner, name.c_str());
+                        entry.vm->objectEvent(entry.owner, name.c_str());
+                        drain(entry);
                     }
                 }
             };
@@ -237,7 +263,8 @@ struct LuauRuntime::Impl {
                 const auto status = a->status;
                 if (!entry.navStatus.empty() && entry.navStatus != status) {
                     entry.navStatus = status;
-                    event(entry.owner, "onNavMeshAgentStatusChanged");
+                    entry.vm->objectEvent(entry.owner, "onNavMeshAgentStatusChanged");
+                    drain(entry);
                     const char* name = status == "Moving"                ? "onNavMeshAgentMoving"
                                        : status == "Arrived"             ? "onNavMeshAgentArrived"
                                        : status == "Stopped"             ? "onNavMeshAgentStopped"
@@ -246,7 +273,8 @@ struct LuauRuntime::Impl {
                                            ? "onNavMeshAgentUnreachable"
                                            : nullptr;
                     if (name) {
-                        event(entry.owner, name);
+                        entry.vm->objectEvent(entry.owner, name);
+                        drain(entry);
                     }
                 } else {
                     entry.navStatus = status;

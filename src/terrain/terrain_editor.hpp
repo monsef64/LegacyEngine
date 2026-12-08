@@ -16,6 +16,8 @@ class Editor {
     float radius_ = 5, strength_ = 5, falloff_ = .5f, flatten_ = 0, size_ = 128, importScale_ = 50,
           importOffset_ = 0;
     std::string source_, heightmap_, error_;
+    float resizeSize_ = 128;
+    unsigned resizeIdentity_ = 0;
     int tab_ = 0, grassType_ = 0, treeType_ = 0;
     float foliageRate_ = 100, foliageAccumulator_ = 0;
     unsigned foliageRandom_ = 1337;
@@ -393,7 +395,32 @@ class Editor {
             }
             ImGui::TextDisabled("Load/Import/Flat replace data; Undo restores the prior sculpt.");
             if (terrain.data) {
+                if (resizeIdentity_ != terrain.data->identity) {
+                    resizeIdentity_ = terrain.data->identity;
+                    resizeSize_ = terrain.data->size;
+                }
+                EditorValues::DragFloat("Resize terrain",
+                                        &resizeSize_,
+                                        1,
+                                        1,
+                                        10000,
+                                        "%.1f m",
+                                        ImGuiSliderFlags_AlwaysClamp);
+                if (ImGui::Button("Apply terrain size")) {
+                    try {
+                        finish(world, selected, history);
+                        history.commit(world, selected);
+                        resize(terrain, resizeSize_);
+                        history.commit(world, selected);
+                        error_.clear();
+                    } catch (const std::exception& e) {
+                        error_ = e.what();
+                    }
+                }
+                editorHelp(
+                    "Changes footprint while preserving heights and texture density. Foliage positions scale with the terrain; baked lightmaps are invalidated.");
                 auto& data = *terrain.data;
+                ImGui::TextDisabled("Texture reference span: %.1f m", data.textureSize);
                 ImGui::Text("%d x %d height samples | %.1f m square",
                             data.resolution,
                             data.resolution,
@@ -420,7 +447,7 @@ class Editor {
                         changed |= EditorValues::SliderFloat(
                             "Normal strength", &edited.normalStrength, 0, 4);
                         changed |= EditorValues::ColorEdit3("Tint", &edited.color.x);
-                        changed |= EditorValues::DragFloat("Tiles across terrain",
+                        changed |= EditorValues::DragFloat("Tiles per reference span",
                                                            &edited.tiling,
                                                            .1f,
                                                            .01f,
@@ -473,6 +500,7 @@ class Editor {
                     auto d = makeData();
                     d->resolution = (1 << (resolution_ + 6)) + 1;
                     d->size = size_;
+                    d->textureSize = size_;
                     d->heights.assign(d->resolution * d->resolution, 0);
                     d->weights.assign(d->resolution * d->resolution, {1, 0, 0, 0});
                     invalidate(*d);

@@ -92,3 +92,14 @@ can report airborne. No stairs, crouching or moving-platform attachment is suppl
 This change bridges existing native behavior; native graphical movement/feel still
 needs Play verification on the target platform. See the [component API catalog](components-scripting.md),
 [base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).
+
+
+## Small contact hops on raised surfaces
+
+Character-controlled rigid bodies now use zero restitution. While the capsule
+remains within two centimetres of walkable support, small upward contact lift
+(up to 0.75 m/s relative to the supporting body) is suppressed unless a commanded
+jump is ascending. Downward motion and larger external impulses are preserved;
+commanded jumps track ascent separately from solver-generated lift. This is a
+conservative anti-bounce adjustment, not a new stair-stepping/teleport controller.
+It has not been compiled or runtime-verified against stair fixtures.

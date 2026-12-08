@@ -17,5 +17,9 @@ struct LuauAttachmentView {
     bool enabled;
 };
 inline std::vector<LuauAttachmentView> scriptAttachments(const LuauScript& script) {
-    return {{script.path, script.enabled}};
+    std::vector<LuauAttachmentView> result;
+    for (const auto* item : scriptSlots(script)) {
+        result.push_back({item->path, item->enabled});
+    }
+    return result;
 }

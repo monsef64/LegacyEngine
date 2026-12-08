@@ -958,48 +958,53 @@ inline std::string encode(World& world,
         if (world.has<PrefabMember>(entities[i])) {
             document["objects"][i]["components"]["PrefabMember"] = Json::object();
         }
-        if (const auto* script = world.tryGet<LuauScript>(entities[i])) {
-            require(script->path.empty() ||
-                    (script->path.size() <= 4096 && materialPathValid(script->path) &&
-                     (AssetManager::extension(script->path) == ".luau" ||
-                      AssetManager::extension(script->path) == ".lua" ||
-                      AssetManager::extension(script->path) == ".ls")));
-            document["version"] = 29; // Older editors must not silently discard the new component.
-            document["objects"][i]["components"]["LuauScript"] =
-                Json{{"path", script->path}, {"enabled", script->enabled}};
-            auto& fields = document["objects"][i]["components"]["LuauScript"]["fields"];
-            fields = Json::object();
-            require(script->fields.size() <= 128);
-            for (const auto& entry : script->fields) {
-                // C++17 lambdas cannot capture structured-binding names.
-                const auto& name = entry.first;
-                const auto& field = entry.second;
-                require(!name.empty() && name.size() <= 128 && name != "self");
-                std::visit(
-                    [&](const auto& v) {
-                        using T = std::decay_t<decltype(v)>;
-                        Json value;
-                        if constexpr (std::is_same_v<T, ScriptReference>) {
-                            require(!v.type.empty() && v.type.size() <= 128);
-                            auto target = std::find(entities.begin(), entities.end(), v.entity);
-                            value = Json{
-                                {"component", v.type},
-                                {"object",
-                                 target == entities.end() ? -1 : int(target - entities.begin())}};
-                        } else if constexpr (std::is_same_v<T, Vec3>) {
-                            require(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z));
-                            value = Json::array({v.x, v.y, v.z});
-                        } else {
-                            if constexpr (std::is_same_v<T, std::string>) {
-                                require(v.size() <= 4096);
-                            } else if constexpr (std::is_same_v<T, float>) {
-                                require(std::isfinite(v));
+        if (const auto* scripts = world.tryGet<LuauScript>(entities[i])) {
+            require(scripts->additional.size() < 64);
+            auto& serialized = document["objects"][i]["components"]["LuauScript"];
+            serialized = Json::array();
+            for (const auto* script : scriptSlots(*scripts)) {
+                require(script->path.empty() ||
+                        (script->path.size() <= 4096 && materialPathValid(script->path) &&
+                         (AssetManager::extension(script->path) == ".luau" ||
+                          AssetManager::extension(script->path) == ".lua" ||
+                          AssetManager::extension(script->path) == ".ls")));
+                serialized.push_back(Json{{"path", script->path}, {"enabled", script->enabled}});
+                auto& fields = serialized.back()["fields"];
+                fields = Json::object();
+                require(script->fields.size() <= 128);
+                for (const auto& entry : script->fields) {
+                    // C++17 lambdas cannot capture structured-binding names.
+                    const auto& name = entry.first;
+                    const auto& field = entry.second;
+                    require(!name.empty() && name.size() <= 128 && name != "self");
+                    std::visit(
+                        [&](const auto& v) {
+                            using T = std::decay_t<decltype(v)>;
+                            Json value;
+                            if constexpr (std::is_same_v<T, ScriptReference>) {
+                                require(!v.type.empty() && v.type.size() <= 128);
+                                auto target = std::find(entities.begin(), entities.end(), v.entity);
+                                value = Json{{"component", v.type},
+                                             {"object",
+                                              target == entities.end()
+                                                  ? -1
+                                                  : int(target - entities.begin())}};
+                            } else if constexpr (std::is_same_v<T, Vec3>) {
+                                require(std::isfinite(v.x) && std::isfinite(v.y) &&
+                                        std::isfinite(v.z));
+                                value = Json::array({v.x, v.y, v.z});
+                            } else {
+                                if constexpr (std::is_same_v<T, std::string>) {
+                                    require(v.size() <= 4096);
+                                } else if constexpr (std::is_same_v<T, float>) {
+                                    require(std::isfinite(v));
+                                }
+                                value = v;
                             }
-                            value = v;
-                        }
-                        fields[name] = Json{{"type", field.index()}, {"value", value}};
-                    },
-                    field);
+                            fields[name] = Json{{"type", field.index()}, {"value", value}};
+                        },
+                        field);
+                }
             }
         }
     }
@@ -1016,6 +1021,10 @@ inline std::string encode(World& world,
     if (std::any_of(
             entities.begin(), entities.end(), [&](Entity e) { return world.has<ObjectTag>(e); })) {
         document["version"] = 32;
+    }
+    if (std::any_of(
+            entities.begin(), entities.end(), [&](Entity e) { return world.has<LuauScript>(e); })) {
+        document["version"] = 33;
     }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
@@ -1052,63 +1061,82 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
                 result.world.add(entities[i], PrefabMember{});
             }
             if (components.contains("LuauScript")) {
-                const auto& value = components.at("LuauScript");
-                LuauScript script{value.at("path").get<std::string>(),
-                                  value.value("enabled", true)};
-                require(script.path.empty() ||
-                        (script.path.size() <= 4096 && materialPathValid(script.path) &&
-                         (AssetManager::extension(script.path) == ".luau" ||
-                          AssetManager::extension(script.path) == ".lua" ||
-                          AssetManager::extension(script.path) == ".ls")));
-                if (value.contains("fields")) {
-                    const auto& fields = value.at("fields");
-                    require(fields.is_object() && fields.size() <= 128);
-                    for (auto it = fields.begin(); it != fields.end(); ++it) {
-                        require(!it.key().empty() && it.key().size() <= 128 && it.key() != "self");
-                        const auto& v = it.value().at("value");
-                        ScriptField field;
-                        switch (it.value().at("type").get<int>()) {
-                        case 0:
-                            field = v.get<bool>();
-                            break;
-                        case 1:
-                            field = v.get<int>();
-                            break;
-                        case 2: {
-                            auto f = v.get<float>();
-                            require(std::isfinite(f));
-                            field = f;
-                            break;
+                const auto& stored = components.at("LuauScript");
+                const Json attachments = stored.is_array() ? stored : Json::array({stored});
+                require(!attachments.empty() && attachments.size() <= 64);
+                LuauScript scripts;
+                std::set<std::string> names;
+                for (const auto& value : attachments) {
+                    LuauScript script{value.at("path").get<std::string>(),
+                                      value.value("enabled", true)};
+                    require(script.path.empty() ||
+                            (script.path.size() <= 4096 && materialPathValid(script.path) &&
+                             (AssetManager::extension(script.path) == ".luau" ||
+                              AssetManager::extension(script.path) == ".lua" ||
+                              AssetManager::extension(script.path) == ".ls")));
+                    if (value.contains("fields")) {
+                        const auto& fields = value.at("fields");
+                        require(fields.is_object() && fields.size() <= 128);
+                        for (auto it = fields.begin(); it != fields.end(); ++it) {
+                            require(!it.key().empty() && it.key().size() <= 128 &&
+                                    it.key() != "self");
+                            const auto& v = it.value().at("value");
+                            ScriptField field;
+                            switch (it.value().at("type").get<int>()) {
+                            case 0:
+                                field = v.get<bool>();
+                                break;
+                            case 1:
+                                field = v.get<int>();
+                                break;
+                            case 2: {
+                                auto f = v.get<float>();
+                                require(std::isfinite(f));
+                                field = f;
+                                break;
+                            }
+                            case 3: {
+                                auto text = v.get<std::string>();
+                                require(text.size() <= 4096);
+                                field = std::move(text);
+                                break;
+                            }
+                            case 4: {
+                                require(v.is_array() && v.size() == 3);
+                                Vec3 p{v[0].get<float>(), v[1].get<float>(), v[2].get<float>()};
+                                require(std::isfinite(p.x) && std::isfinite(p.y) &&
+                                        std::isfinite(p.z));
+                                field = p;
+                                break;
+                            }
+                            case 5: {
+                                auto type = v.at("component").get<std::string>();
+                                auto target = v.at("object").get<int>();
+                                require(!type.empty() && type.size() <= 128 && target >= -1 &&
+                                        (target < 0 || std::size_t(target) < entities.size()));
+                                field = ScriptReference{
+                                    type, target < 0 ? Entity{} : entities[std::size_t(target)]};
+                                break;
+                            }
+                            default:
+                                require(false);
+                            }
+                            script.fields.emplace(it.key(), std::move(field));
                         }
-                        case 3: {
-                            auto text = v.get<std::string>();
-                            require(text.size() <= 4096);
-                            field = std::move(text);
-                            break;
-                        }
-                        case 4: {
-                            require(v.is_array() && v.size() == 3);
-                            Vec3 p{v[0].get<float>(), v[1].get<float>(), v[2].get<float>()};
-                            require(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z));
-                            field = p;
-                            break;
-                        }
-                        case 5: {
-                            auto type = v.at("component").get<std::string>();
-                            auto target = v.at("object").get<int>();
-                            require(!type.empty() && type.size() <= 128 && target >= -1 &&
-                                    (target < 0 || std::size_t(target) < entities.size()));
-                            field = ScriptReference{
-                                type, target < 0 ? Entity{} : entities[std::size_t(target)]};
-                            break;
-                        }
-                        default:
-                            require(false);
-                        }
-                        script.fields.emplace(it.key(), std::move(field));
+                    }
+                    if (!script.path.empty()) {
+                        require(names.insert(std::filesystem::path(script.path).stem().string())
+                                    .second);
+                    }
+                    if (&value == &attachments.front()) {
+                        static_cast<ScriptAttachment&>(scripts) =
+                            std::move(static_cast<ScriptAttachment&>(script));
+                    } else {
+                        scripts.additional.push_back(
+                            std::move(static_cast<ScriptAttachment&>(script)));
                     }
                 }
-                result.world.add(entities[i], std::move(script));
+                result.world.add(entities[i], std::move(scripts));
             }
         }
     } else {
@@ -1128,7 +1156,7 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
     // Validate the document envelope before attempting property repair.
     require(document.is_object() && document.at("format") == "LegacyEngine" &&
             document.at("version").is_number_integer() && document.at("version").get<int>() >= 9 &&
-            document.at("version").get<int>() <= 32 && document.at("objects").is_array() &&
+            document.at("version").get<int>() <= 33 && document.at("objects").is_array() &&
             document.at("objects").size() <= maxObjects);
     auto tryDecode = [&](const Json& candidate, Loaded& target) {
         try {
@@ -1212,14 +1240,25 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
             auto value = it.value();
             // Cross-object script references are valid in the real scene. Probe
             // their property types with null targets, not out-of-range IDs.
-            if (it.key() == "LuauScript" && value.is_object() && value.contains("fields") &&
-                value["fields"].is_object()) {
-                for (auto& field : value["fields"].items()) {
-                    if (field.value().is_object() && field.value().contains("type") &&
-                        field.value()["type"] == 5 && field.value().contains("value") &&
-                        field.value()["value"].is_object()) {
-                        field.value()["value"]["object"] = -1;
+            if (it.key() == "LuauScript") {
+                auto clearReferences = [](Json& script) {
+                    if (!script.is_object() || !script.contains("fields") ||
+                        !script["fields"].is_object()) {
+                        return;
                     }
+                    for (auto& field : script["fields"].items()) {
+                        if (field.value().is_object() && field.value().value("type", -1) == 5 &&
+                            field.value().contains("value") && field.value()["value"].is_object()) {
+                            field.value()["value"]["object"] = -1;
+                        }
+                    }
+                };
+                if (value.is_array()) {
+                    for (auto& script : value) {
+                        clearReferences(script);
+                    }
+                } else {
+                    clearReferences(value);
                 }
             }
             probe["objects"] =
@@ -1353,7 +1392,25 @@ inline void pruneMissingAssets(World& world, const AssetManager& assets) {
     removeMissing(static_cast<Terrain*>(nullptr), [](const Terrain& v) { return v.asset; });
     removeMissing(static_cast<PrefabInstance*>(nullptr),
                   [](const PrefabInstance& v) { return v.asset; });
-    removeMissing(static_cast<LuauScript*>(nullptr), [](const LuauScript& v) { return v.path; });
+    std::vector<Entity> emptyScripts;
+    world.each<LuauScript>([&](Entity e, LuauScript& scripts) {
+        for (std::size_t n = scripts.additional.size(); n > 0; --n) {
+            if (missingAsset(assets, scripts.additional[n - 1].path)) {
+                scripts.additional.erase(scripts.additional.begin() + n - 1);
+            }
+        }
+        if (missingAsset(assets, scripts.path)) {
+            if (scripts.additional.empty()) {
+                emptyScripts.push_back(e);
+            } else {
+                static_cast<ScriptAttachment&>(scripts) = std::move(scripts.additional.front());
+                scripts.additional.erase(scripts.additional.begin());
+            }
+        }
+    });
+    for (auto e : emptyScripts) {
+        world.remove<LuauScript>(e);
+    }
     removeMissing(static_cast<Animation*>(nullptr), [](const Animation& v) { return v.clip; });
     removeMissing(static_cast<Animator*>(nullptr), [](const Animator& v) { return v.controller; });
     removeMissing(static_cast<AudioSource*>(nullptr), [](const AudioSource& v) { return v.clip; });

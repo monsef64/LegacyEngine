@@ -403,7 +403,14 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         W(waveStrength, 0, 10);
         W(foam, 0, 1);
         W(subdivisions, 2, 32);
-        W(shaderStyle, 0, 7);
+        W(shaderStyle, 0, 8);
+        W(refractionMode, 0, 2);
+        W(reflectionMode, 0, 1);
+        W(traceSteps, 64, 1024);
+        W(waterIOR, 1, 2.5f);
+        W(absorption, 0, 100);
+        W(traceDistance, .1f, 1000);
+        W(edgeFade, .001f, 10);
         W(waveHeight, 0, 3);
         W(waveLength, .1f, 100);
         W(waveSpeed, 0, 10);

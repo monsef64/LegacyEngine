@@ -12,6 +12,27 @@ inline void writable(Terrain& t) {
         t.data = makeData(*t.data);
     }
 }
+// Resize the horizontal footprint without resampling heights or changing texel density.
+inline void resize(Terrain& terrain, float size) {
+    if (!std::isfinite(size) || size < 1 || size > 10000) {
+        throw std::runtime_error("Terrain size must be 1..10000 metres");
+    }
+    writable(terrain);
+    auto& data = *terrain.data;
+    const float ratio = size / data.size;
+    for (auto& instance : data.grass) {
+        instance.x *= ratio;
+        instance.z *= ratio;
+    }
+    for (auto& instance : data.trees) {
+        instance.x *= ratio;
+        instance.z *= ratio;
+    }
+    data.size = size;
+    data.lightmap.clear();
+    data.lightmapLease = {};
+    invalidate(data); // Rebuild render bounds, chunks and the terrain collision shape.
+}
 inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
     float entry = 0, exit = 1e6f;
     for (int axis : {0, 2}) {

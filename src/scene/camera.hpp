@@ -43,7 +43,9 @@ struct OrbitCamera {
         const float halfHorizontal = std::atan(std::tan(halfVertical) * aspect);
         const float halfAngle = std::max(radians(1.0f), std::min(halfVertical, halfHorizontal));
         target = centre;
-        distance = std::clamp(std::max(radius, .25f) * 1.2f / std::sin(halfAngle), 2.0f, 150.0f);
+        // Tight framing with a small safety margin; small objects should not be
+        // held two metres away merely because focus was requested.
+        distance = std::clamp(std::max(radius, .1f) * 1.05f / std::sin(halfAngle), .5f, 150.0f);
     }
 
     // Free-look rotates about the eye, unlike orbiting about the target.
