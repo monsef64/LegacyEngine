@@ -19,6 +19,7 @@
 #include "prefabs/prefab.hpp"
 #include "project/project_assets.hpp"
 #include "terrain/terrain_io.hpp"
+#include <algorithm>
 #include <deque>
 #include <future>
 #include <imgui_internal.h>
@@ -36,6 +37,51 @@ class AssetBrowser {
     };
     std::map<std::string, ModelGroup> modelGroups_;
     std::set<std::string> expandedModels_;
+    std::set<std::string> selectedAssets_;
+    std::string selectionAnchor_, selectionFolder_;
+    void clearAssetSelection() {
+        selected.clear();
+        selectedAssets_.clear();
+        selectionAnchor_.clear();
+    }
+    void focusAsset(const std::string& path) {
+        if (!selectedAssets_.count(path)) {
+            selectedAssets_.clear();
+            selectedAssets_.insert(path);
+            selectionAnchor_ = path;
+        }
+        selected = path;
+    }
+    void selectAsset(const std::string& path,
+                     const std::vector<std::string>& visible,
+                     bool toggle,
+                     bool range) {
+        if (range) {
+            auto first = std::find(visible.begin(), visible.end(), selectionAnchor_);
+            auto last = std::find(visible.begin(), visible.end(), path);
+            if (first != visible.end() && last != visible.end()) {
+                if (!toggle) {
+                    selectedAssets_.clear();
+                }
+                if (last < first) {
+                    std::swap(first, last);
+                }
+                selectedAssets_.insert(first, last + 1);
+                selected = path;
+                return;
+            }
+        }
+        if (!toggle) {
+            selectedAssets_.clear();
+        }
+        if (toggle && selectedAssets_.erase(path)) {
+            selected = selectedAssets_.empty() ? std::string{} : *selectedAssets_.begin();
+        } else {
+            selectedAssets_.insert(path);
+            selected = path;
+        }
+        selectionAnchor_ = path;
+    }
 
     // UI snapshots only: all actual file operations still use AssetManager::resolve.
     // Never canonicalize/stat paths from a sort comparator or every drawn tile.
@@ -62,6 +108,9 @@ class AssetBrowser {
     }
     bool gridMode() const {
         return grid_;
+    }
+    const std::set<std::string>& selectedAssets() const {
+        return selectedAssets_;
     }
     AssetManager assets;
     Entity prefabCreation;
@@ -557,7 +606,7 @@ class AssetBrowser {
         assets.root = root;
         listingUntil_ = selectionCheckAt_ = 0;
         currentFolder.clear();
-        selected.clear();
+        clearAssetSelection();
     }
     // Main-thread, CPU-only maintenance; safe without an ImGui frame or GPU work.
     void pollImports() {
@@ -626,9 +675,17 @@ class AssetBrowser {
         preview.update();
         if (ImGui::GetTime() >= selectionCheckAt_) {
             selectionCheckAt_ = ImGui::GetTime() + 1.0;
+            for (auto it = selectedAssets_.begin(); it != selectedAssets_.end();) {
+                if (!std::filesystem::exists(assetContainerPath(assets.resolve(*it)))) {
+                    it = selectedAssets_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
             if (!selected.empty() &&
                 !std::filesystem::exists(assetContainerPath(assets.resolve(selected)))) {
-                selected.clear();
+                selected = selectedAssets_.empty() ? std::string{} : *selectedAssets_.begin();
+                selectionAnchor_ = selected;
             }
         }
         if (dockedEditor && !panelOpen[5]) {
@@ -660,7 +717,7 @@ class AssetBrowser {
             ImGui::SameLine();
             if (!currentFolder.empty() && ImGui::ArrowButton("##UpFolder", ImGuiDir_Up)) {
                 currentFolder = std::filesystem::path(currentFolder).parent_path().generic_string();
-                selected.clear();
+                clearAssetSelection();
             }
             if (!currentFolder.empty() && ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("Up one folder");
@@ -837,6 +894,37 @@ class AssetBrowser {
                     }
                 }
                 files = std::move(grouped);
+                if (selectionFolder_ != currentFolder) {
+                    clearAssetSelection();
+                    selectionFolder_ = currentFolder;
+                }
+                if (selected.empty()) {
+                    selectedAssets_.clear();
+                } else if (!selectedAssets_.count(selected)) {
+                    focusAsset(selected);
+                }
+                std::vector<std::string> visibleFiles;
+                for (const auto& file : files) {
+                    const auto name = childNames.count(file)
+                                          ? childNames.at(file)
+                                          : std::filesystem::path(file).stem().string();
+                    if (search.PassFilter(file.c_str()) || search.PassFilter(name.c_str())) {
+                        visibleFiles.push_back(file);
+                    }
+                }
+                if (shortcutFocus && ImGui::GetIO().KeyCtrl &&
+                    ImGui::IsKeyPressed(ImGuiKey_A, false)) {
+                    selectedAssets_.clear();
+                    selectedAssets_.insert(visibleFiles.begin(), visibleFiles.end());
+                    selected = visibleFiles.empty() ? std::string{} : visibleFiles.front();
+                    selectionAnchor_ = selected;
+                }
+                if (shortcutFocus && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                    clearAssetSelection();
+                }
+                ImGui::TextDisabled(
+                    "%zu selected | Ctrl-click toggle, Shift-click range, Ctrl+A select all",
+                    selectedAssets_.size());
                 const int columns =
                     grid_ ? std::clamp(
                                 static_cast<int>(ImGui::GetContentRegionAvail().x /
@@ -845,7 +933,7 @@ class AssetBrowser {
                                 64)
                           : 1;
                 if (ImGui::BeginTable("Asset items", columns, ImGuiTableFlags_SizingStretchSame)) {
-                    for (const auto& file : files) {
+                    for (const auto& file : visibleFiles) {
                         const bool folderItem = listingDirectories_.at(file);
                         const auto assetPath = std::filesystem::path(file);
                         const std::string fullName = childNames.count(file) ? childNames.at(file)
@@ -885,7 +973,7 @@ class AssetBrowser {
                         }
                         const bool clicked = ImGui::Selectable(
                             "##tile",
-                            selected == file,
+                            selectedAssets_.count(file) != 0,
                             ImGuiSelectableFlags_AllowDoubleClick |
                                 ImGuiSelectableFlags_AllowOverlap,
                             ImVec2(0,
@@ -985,7 +1073,10 @@ class AssetBrowser {
                             }
                         }
                         if (clicked && !toggleGroup) {
-                            selected = file;
+                            selectAsset(file,
+                                        visibleFiles,
+                                        ImGui::GetIO().KeyCtrl,
+                                        ImGui::GetIO().KeyShift);
                             if (!folderItem &&
                                 (AssetManager::extension(file) == ".luau" ||
                                  AssetManager::extension(file) == ".lua" ||
@@ -1012,7 +1103,7 @@ class AssetBrowser {
                             }
                             if (folderItem && ImGui::IsMouseDoubleClicked(0)) {
                                 currentFolder = file;
-                                selected.clear();
+                                clearAssetSelection();
                             }
                         }
                         if (!folderItem && modelAsset(file) &&
@@ -1024,7 +1115,7 @@ class AssetBrowser {
                                 assetViewerRequest = file;
                             }
 
-                            selected = file;
+                            focusAsset(file);
                             if (ImGui::MenuItem(folderItem ? "Open folder location"
                                                            : "Open asset location")) {
                                 try {
@@ -1041,7 +1132,7 @@ class AssetBrowser {
                         }
                         if (!folderItem && AssetManager::extension(file) == ".prefab" &&
                             ImGui::BeginPopupContextItem("Prefab actions")) {
-                            selected = file;
+                            focusAsset(file);
                             if (ImGui::MenuItem(folderItem ? "Open folder location"
                                                            : "Open asset location")) {
                                 try {
@@ -1107,7 +1198,7 @@ class AssetBrowser {
                                 assetViewerRequest = file;
                             }
 
-                            selected = file;
+                            focusAsset(file);
                             if (ImGui::MenuItem(folderItem ? "Open folder location"
                                                            : "Open asset location")) {
                                 try {
@@ -1143,10 +1234,12 @@ class AssetBrowser {
                                                 editable && world.alive(selectedObject))) {
                                 world.add(selectedObject, LuauScript{file, true});
                             }
-                            if (ImGui::MenuItem("Copy", "Ctrl+C")) {
+                            if (ImGui::MenuItem(
+                                    "Copy", "Ctrl+C", false, selectedAssets_.size() <= 1)) {
                                 copySelected(false);
                             }
-                            if (ImGui::MenuItem("Move (Cut)", "Ctrl+X")) {
+                            if (ImGui::MenuItem(
+                                    "Move (Cut)", "Ctrl+X", false, selectedAssets_.size() <= 1)) {
                                 copySelected(true);
                             }
                             if (folderItem && ImGui::MenuItem("Paste into folder",
@@ -1156,8 +1249,9 @@ class AssetBrowser {
                                 pasteFolder_ = file;
                                 pasteRequested_ = true;
                             }
-                            if (ImGui::MenuItem("Rename...", "F2")) {
-                                selected = file;
+                            if (ImGui::MenuItem(
+                                    "Rename...", "F2", false, selectedAssets_.size() <= 1)) {
+                                focusAsset(file);
                                 if (!folderItem && AssetManager::extension(file) == ".leanim" &&
                                     ImGui::IsMouseDoubleClicked(0)) {
                                     editAnimationRequest = file;
@@ -1168,8 +1262,9 @@ class AssetBrowser {
                                 }
                                 renameRequested_ = true;
                             }
-                            if (ImGui::MenuItem("Move to Trash", "Del")) {
-                                selected = file;
+                            if (ImGui::MenuItem(
+                                    "Move to Trash", "Del", false, selectedAssets_.size() <= 1)) {
+                                focusAsset(file);
                                 if (!folderItem && AssetManager::extension(file) == ".leanim" &&
                                     ImGui::IsMouseDoubleClicked(0)) {
                                     editAnimationRequest = file;
@@ -1276,7 +1371,7 @@ class AssetBrowser {
                     }
                     ImGui::EndPopup();
                 }
-                if (shortcutFocus && !selected.empty()) {
+                if (shortcutFocus && !selected.empty() && selectedAssets_.size() <= 1) {
                     if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
                         renameRequested_ = true;
                     }
@@ -1294,6 +1389,9 @@ class AssetBrowser {
                     ImGui::IsKeyPressed(ImGuiKey_V, false)) {
                     pasteFolder_ = currentFolder;
                     pasteRequested_ = true;
+                }
+                if (selectedAssets_.size() > 1) {
+                    renameRequested_ = deleteRequested_ = false;
                 }
                 if (!editable || embeddedAsset(selected)) {
                     pasteRequested_ = renameRequested_ = deleteRequested_ = false;
@@ -1421,7 +1519,7 @@ class AssetBrowser {
                                 ++modelAssetRevision;
                             })) {
 
-                            selected.clear();
+                            clearAssetSelection();
                             preview.stop();
                         } else {
                             assets.error = history->error;
@@ -1467,7 +1565,7 @@ class AssetBrowser {
                                                     .generic_string();
                             }
                             if (inside(selected)) {
-                                selected.clear();
+                                clearAssetSelection();
                             }
                             preview.stop();
                             ++modelAssetRevision;

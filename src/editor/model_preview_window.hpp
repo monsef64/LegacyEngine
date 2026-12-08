@@ -18,7 +18,7 @@ class ModelPreviewWindow {
     float time_ = 0, fadeSeconds_ = .25f, fadeElapsed_ = 0, fadeDuration_ = 0, sourceDuration_ = 1;
     bool blendClips_ = true;
     std::array<float, 12> lastView_{};
-    bool rendered_ = false, streaming_ = false;
+    bool rendered_ = false, streaming_ = false, boundsPending_ = false;
     unsigned openedRevision_ = ~0u;
     bool playing_ = false, loop_ = true, bind_ = true;
 
@@ -92,12 +92,12 @@ class ModelPreviewWindow {
             fillLight.shadows = false;
             world->add(fill, fillLight);
             Vec3 low{}, high{};
-            if (!renderer.modelBounds(assets, path, low, high)) {
-                throw std::runtime_error("Model has no geometry");
-            }
+            boundsPending_ = !renderer.modelBounds(assets, path, low, high, 0, true);
             camera_ = {};
-            camera_.target = (low + high) * .5f;
-            camera_.distance = std::max(.1f, std::sqrt(dot(high - low, high - low)) * 1.5f);
+            if (!boundsPending_) {
+                camera_.target = (low + high) * .5f;
+                camera_.distance = std::max(.1f, std::sqrt(dot(high - low, high - low)) * 1.5f);
+            }
             openedRevision_ = modelAssetRevision;
             root_ = assets.root;
             path_ = path;
@@ -139,6 +139,23 @@ class ModelPreviewWindow {
         if (ImGui::Begin("Model Viewer", &visible)) {
             ImGui::TextWrapped("%s", path_.c_str());
             if (world_) {
+                if (boundsPending_) {
+                    try {
+                        Vec3 low{}, high{};
+                        if (renderer.modelBounds(assets, path_, low, high, 0, true)) {
+                            camera_.target = (low + high) * .5f;
+                            camera_.distance =
+                                std::max(.1f, std::sqrt(dot(high - low, high - low)) * 1.5f);
+                            boundsPending_ = false;
+                            rendered_ = false;
+                        } else {
+                            ImGui::TextUnformatted("Loading model geometry...");
+                        }
+                    } catch (const std::exception& e) {
+                        error_ = e.what();
+                        boundsPending_ = false;
+                    }
+                }
                 static const Json emptyClips = Json::array();
                 const auto& clips =
                     document_.contains("animations") ? document_.at("animations") : emptyClips;
@@ -186,7 +203,8 @@ class ModelPreviewWindow {
                                                  bind_ ? 1.f : 0.f,
                                                  float(modelAssetRevision),
                                                  float(fadeDuration_)};
-                if (!rendered_ || view != lastView_ || streaming_ || renderer.streaming()) {
+                if (!rendered_ || view != lastView_ || streaming_ || boundsPending_ ||
+                    renderer.streaming()) {
                     GLint draw = 0, read = 0, viewport[4];
                     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
                     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
