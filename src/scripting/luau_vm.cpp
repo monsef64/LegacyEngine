@@ -350,6 +350,33 @@ bool LuauVM::bindObject(Entity entity) {
     return true;
 }
 
+bool LuauVM::bindScriptTypes(const std::vector<std::string>& names) {
+    if (!state_) {
+        return false;
+    }
+    lua_pushcfunction(
+        state_, +[](lua_State* L) -> int {
+            const auto* names = static_cast<const std::vector<std::string>*>(lua_touserdata(L, 1));
+            for (const auto& name : *names) {
+                lua_getglobal(L, name.c_str());
+                const bool available = lua_isnil(L, -1);
+                lua_pop(L, 1);
+                if (available) {
+                    lua_pushlstring(L, name.data(), name.size());
+                    lua_setglobal(L, name.c_str());
+                }
+            }
+            return 0;
+        });
+    lua_pushlightuserdata(state_, const_cast<std::vector<std::string>*>(&names));
+    if (lua_pcall(state_, 1, 0, 0) != LUA_OK) {
+        append(Kind::Error, lua_tostring(state_, -1));
+        lua_pop(state_, 1);
+        return false;
+    }
+    return true;
+}
+
 bool LuauVM::bindExports(const std::vector<LegacyExportField>& fields) {
     if (!state_ || !scene_) {
         return false;

@@ -1161,7 +1161,12 @@ void Renderer::draw(World& world,
     std::array<Mat4, Lighting::maxShadowLayers> streamingShadows{};
     std::size_t streamingShadowCount = 0;
     bool uncertainShadowDemand = false;
-    Lighting::gather(world, viewProjection, cameraPosition, lights_, shadowSettings_.mode == 0);
+    Lighting::gather(world,
+                     viewProjection,
+                     cameraPosition,
+                     lights_,
+                     shadowSettings_.mode == 0,
+                     &materialAssets_);
     for (const auto& light : lights_) {
         if (light.shadowLayer < 0) {
             continue;
@@ -2328,7 +2333,8 @@ void Renderer::prepareLighting(World& world,
         glDisable(GL_CULL_FACE);
     }
     auto& lights = lights_;
-    Lighting::gather(world, viewProjection, cameraPosition, lights, shadowSettings_.mode == 0);
+    Lighting::gather(
+        world, viewProjection, cameraPosition, lights, shadowSettings_.mode == 0, &materialAssets_);
     if (prefabPreview) {
         // Render-only studio rig: no ECS entities, hierarchy entries, undo records,
         // prefab serialization, baked lighting or gameplay state are modified.

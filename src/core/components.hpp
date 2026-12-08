@@ -318,6 +318,7 @@ struct CharacterController {
     Vec3 movement;
     bool sprintRequested = false, jumpRequested = false;
     bool jumpAscending = false; // Runtime intent: distinguish a commanded jump from contact lift.
+    float groundSlopeVelocity = 0; // Runtime-only slope ascent; do not launch off a crest.
 };
 struct FPSCamera {
     bool isFreecam = true, mouseLook = true;

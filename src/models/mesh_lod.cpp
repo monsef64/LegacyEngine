@@ -5,7 +5,7 @@
 
 // Explicit asset-authoring operation; never run while importing or rendering.
 // Original geometry, collision, skinning and lightmap topology remain untouched.
-void generateMeshLODs(const AssetManager& assets, const std::string& path) {
+bool generateMeshLODs(const AssetManager& assets, const std::string& path) {
     auto document = modelDocument(assets, path);
     if (document.at("version") != 1 ||
         (document.contains("bones") && !document.at("bones").empty())) {
@@ -14,7 +14,7 @@ void generateMeshLODs(const AssetManager& assets, const std::string& path) {
     }
     const auto mesh = loadModelAsset(assets, path);
     if (mesh.vertices.size() < 24) {
-        throw std::runtime_error("Mesh is already too small to simplify");
+        return false;
     }
     MeshOwnedArray<unsigned> remap(mesh.vertices.size()), indices(mesh.vertices.size());
     const auto count = meshopt_generateVertexRemap(remap.data(),
@@ -28,22 +28,37 @@ void generateMeshLODs(const AssetManager& assets, const std::string& path) {
         vertices.data(), mesh.vertices.data(), mesh.vertices.size(), sizeof(Vertex), remap.data());
     meshopt_remapIndexBuffer(indices.data(), nullptr, mesh.vertices.size(), remap.data());
     Json levels = Json::array();
+    std::size_t previous = indices.size();
     for (int level = 1; level <= 2; ++level) {
         MeshOwnedArray<unsigned> simplified(indices.size());
         const std::size_t target = std::max(
             std::size_t(3), (std::size_t(indices.size() * (level == 1 ? .5 : .2)) / 3) * 3);
-        const auto size = meshopt_simplify(simplified.data(),
-                                           indices.data(),
-                                           indices.size(),
-                                           &vertices[0].position.x,
-                                           vertices.size(),
-                                           sizeof(Vertex),
-                                           target,
-                                           .02f,
-                                           meshopt_SimplifyLockBorder);
-        if (!size || size >= indices.size()) {
+        auto size = meshopt_simplify(simplified.data(),
+                                     indices.data(),
+                                     indices.size(),
+                                     &vertices[0].position.x,
+                                     vertices.size(),
+                                     sizeof(Vertex),
+                                     target,
+                                     .02f,
+                                     meshopt_SimplifyLockBorder);
+        if (!size || size >= previous) {
+            // A standalone mesh need not lock every perimeter vertex like a streamed chunk.
+            // Keep original attribute indices: hard-normal and UV seams remain split.
+            size = meshopt_simplify(simplified.data(),
+                                    indices.data(),
+                                    indices.size(),
+                                    &vertices[0].position.x,
+                                    vertices.size(),
+                                    sizeof(Vertex),
+                                    target,
+                                    .05f,
+                                    0);
+        }
+        if (!size || size >= previous) {
             continue;
         }
+        previous = size;
         Json output = {{"format", "LegacyEngineMesh"},
                        {"version", 1},
                        {"importScale", 1},
@@ -73,7 +88,7 @@ void generateMeshLODs(const AssetManager& assets, const std::string& path) {
             {{"mesh", destination}, {"distance", level == 1 ? 20 : 50}, {"vertices", size}});
     }
     if (levels.empty()) {
-        throw std::runtime_error("No safe reduction found (borders/seams are preserved)");
+        return false; // Irreducible meshes are a valid no-op; keep any existing LODs.
     }
     document["lods"] = levels;
     float scale = modelImportScale(document);
@@ -84,6 +99,7 @@ void generateMeshLODs(const AssetManager& assets, const std::string& path) {
     document["lodSourceScale"] = scale;
     writeJsonFile(assets.resolve(path), document); // publish only once both levels are complete
     ++modelAssetRevision;
+    return true;
 }
 
 DocumentArray<Json> generateChunkLODs(const Json& part) {

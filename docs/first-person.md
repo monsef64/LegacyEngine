@@ -103,3 +103,18 @@ jump is ascending. Downward motion and larger external impulses are preserved;
 commanded jumps track ascent separately from solver-generated lift. This is a
 conservative anti-bounce adjustment, not a new stair-stepping/teleport controller.
 It has not been compiled or runtime-verified against stair fixtures.
+
+### Foot support and slope ascent
+
+Ground detection now combines a slightly inset foot-sphere sweep with five
+centre/offset rays. Rounded foot offsets account for capsule/sphere curvature;
+wall/riser contacts steeper than 50 degrees are not walkable ground. Contact
+micro-lift correction uses moving-support Y velocity and expected slope ascent,
+while commanded jumps and larger launches remain exempt. Runtime-only remembered
+slope ascent is removed when leaving a crest so it is not carried into a ballistic
+hop. This remains a rigid-body controller, not a CharacterVirtual/teleporting
+step-up solver; tall risers can still block movement.
+
+These changes have only been statically inspected and formatted. Stair traversal,
+slope transitions, jump arcs and moving platforms require runtime verification;
+no builds or tests were run here.

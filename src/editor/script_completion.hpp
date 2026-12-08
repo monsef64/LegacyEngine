@@ -26,8 +26,22 @@ struct Member {
 };
 class Types {
     std::map<std::string, std::vector<Member>> members_;
+    std::vector<std::string> projectTypes_;
 
   public:
+    void clearProjectTypes() {
+        for (const auto& name : projectTypes_) {
+            members_.erase(name);
+        }
+        projectTypes_.clear();
+    }
+    void addProjectType(const std::string& name, std::vector<Member> members) {
+        if (members_.count(name)) {
+            return;
+        }
+        members_[name] = std::move(members);
+        projectTypes_.push_back(name);
+    }
     void load(const char* definitions) {
         std::istringstream input(definitions);
         const std::regex block(R"(^\s*declare extern type (\w+) with\s*$)");

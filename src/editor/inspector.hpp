@@ -49,6 +49,7 @@ struct ScriptInspectorCache {
 };
 inline std::map<std::string, ScriptInspectorCache> scriptInspectorCaches;
 inline std::string inspectorScriptEditRequest;
+inline std::function<void()> inspectorTerrainControls;
 inline bool compatibleScriptField(const ScriptField& a, const ScriptField& b) {
     if (a.index() != b.index()) {
         return false;
@@ -93,19 +94,9 @@ inline std::string inspectorError(const std::exception& error) {
 }
 
 inline void drawWaterSettings(River& r) {
-    EditorValues::Combo(
-        "Water shader",
-        &r.shaderStyle,
-        "Classic\0Clear\0Ocean\0Lake\0Rapids\0Tropical\0Marsh\0Industrial canal\0Screen-space water\0");
-    if (r.shaderStyle == 8) {
-        EditorValues::Combo("Refraction", &r.refractionMode, "None\0Simple\0Traced\0");
-        EditorValues::Combo("Reflection", &r.reflectionMode, "Sky\0Screen-space\0");
-        EditorValues::SliderInt("Trace steps", &r.traceSteps, 64, 1024);
-        EditorValues::SliderFloat("Index of refraction", &r.waterIOR, 1, 2.5f);
-        EditorValues::SliderFloat("Absorption", &r.absorption, 0, 100);
-        EditorValues::SliderFloat("Trace distance", &r.traceDistance, .1f, 1000);
-        EditorValues::SliderFloat("Shore fade", &r.edgeFade, .001f, 10);
-    }
+    EditorValues::Combo("Water shader",
+                        &r.shaderStyle,
+                        "Classic\0Clear\0Ocean\0Lake\0Rapids\0Tropical\0Marsh\0Industrial canal\0");
     EditorValues::SliderFloat("Wave height", &r.waveHeight, 0, 3);
     EditorValues::DragFloat(
         "Wave length", &r.waveLength, .1f, .1f, 100, "%.2f", ImGuiSliderFlags_AlwaysClamp);
@@ -1330,15 +1321,18 @@ inline void drawInspector(World& world,
                         editorHelp("LOD generation is opt-in (shared model asset).");
                         if (ImGui::Button("Generate LODs (50% / 20%)")) {
                             try {
-                                generateMeshLODs(*assets, r->model);
-                                lodStatus = "LODs generated. Switch distances: 20m / 50m.";
+                                const bool generated = generateMeshLODs(*assets, r->model);
+                                lodStatus =
+                                    generated
+                                        ? "LODs generated (available reductions only). Switch distances: 20m / 50m."
+                                        : "Already at the minimum safe topology for these error limits; existing LODs kept.";
                             } catch (const std::exception& e) {
                                 lodStatus = inspectorError(e);
                             }
                         }
                         if (ImGui::IsItemHovered()) {
                             ImGui::SetTooltip(
-                                "Preserves seams/borders. Single unskinned meshes only. Switches at 20m / 50m; original retained for shadows, physics and lightmaps.");
+                                "Preserves attribute seams; standalone borders may simplify. Single unskinned meshes only. Switches at 20m / 50m; original retained for shadows, physics and lightmaps.");
                         }
                         ImGui::EndDisabled();
                         if (!lodStatus.empty()) {
@@ -1870,22 +1864,25 @@ inline void drawInspector(World& world,
                         EditorValues::SliderFloat("Surface detail", &r->waveStrength, 0, 1);
                         EditorValues::SliderFloat("Edge foam", &r->foam, 0, 1);
                         EditorValues::SliderInt("Curve subdivisions", &r->subdivisions, 2, 32);
-                        if (r->points.size() < 64 && ImGui::Button("Add curve point")) {
-                            auto n = r->points.size();
-                            r->points.push_back(r->points.back() +
-                                                (r->points[n - 1] - r->points[n - 2]));
-                        }
-                        if (r->points.size() > 2 && ImGui::Button("Remove last point")) {
-                            r->points.pop_back();
-                        }
-                        for (int i = 0; i < int(r->points.size()); ++i) {
-                            ImGui::PushID(i);
-                            editVector(("Point " + std::to_string(i + 1)).c_str(),
-                                       r->points[i],
-                                       .1f,
-                                       -100000,
-                                       100000);
-                            ImGui::PopID();
+                        if (ImGui::TreeNode("Curve points")) {
+                            if (r->points.size() < 64 && ImGui::Button("Add curve point")) {
+                                auto n = r->points.size();
+                                r->points.push_back(r->points.back() +
+                                                    (r->points[n - 1] - r->points[n - 2]));
+                            }
+                            if (r->points.size() > 2 && ImGui::Button("Remove last point")) {
+                                r->points.pop_back();
+                            }
+                            for (int i = 0; i < int(r->points.size()); ++i) {
+                                ImGui::PushID(i);
+                                editVector(("Point " + std::to_string(i + 1)).c_str(),
+                                           r->points[i],
+                                           .1f,
+                                           -100000,
+                                           100000);
+                                ImGui::PopID();
+                            }
+                            ImGui::TreePop();
                         }
                         editorHelp(
                             "Scene: enable curve editing there or here. Drag points on XZ; Ctrl-drag changes height. Shift-click places a point. Points are local to Transform. No automatic terrain carving, collision or physical fluid simulation.");
@@ -1986,8 +1983,8 @@ inline void drawInspector(World& world,
                                 ImGui::SetTooltip("%s", terrain->asset.c_str());
                             }
                         }
-                        if (ImGui::Button("Open terrain tools")) {
-                            Terrains::openTools = true;
+                        if (inspectorTerrainControls) {
+                            inspectorTerrainControls();
                         }
                     }
                 }
@@ -2118,6 +2115,26 @@ inline void drawInspector(World& world,
                                             0,
                                             10,
                                             "%.3f");
+                    if (kind != 0 && ImGui::TreeNode("Light LOD")) {
+                        EditorValues::Checkbox("Enable distance LOD", &edited.lodEnabled);
+                        EditorValues::DragFloat(
+                            "Light cull distance", &edited.lodDistance, 1, 1, 1000000, "%.1f m");
+                        EditorValues::DragFloat("Shadow cull distance",
+                                                &edited.lodShadowDistance,
+                                                1,
+                                                1,
+                                                1000000,
+                                                "%.1f m");
+                        ImGui::TextWrapped(
+                            "Distances start outside the light range sphere. Far lights fade out; shadow quality drops at 50%% and 75%% of the shadow distance.");
+                        ImGui::TreePop();
+                    }
+                    if (kind != 0 && edited.mode == 1 && !edited.bake.empty()) {
+                        ImGui::TextDisabled(
+                            "Baked-only when its manifest and direct atlases are available.");
+                        editorHelp(
+                            "Accepted static point/spot bakes do not emit realtime light or specular and do not cast realtime shadows. Dynamic objects are not illuminated by these baked-only sources. Clear the bake or use Dynamic mode for realtime lighting.");
+                    }
                     EditorValues::Checkbox("Cast dynamic shadows", &edited.shadows);
                     EditorValues::Combo("Shadow quality",
                                         &edited.shadowQuality,
@@ -2803,7 +2820,6 @@ inline void drawInspector(World& world,
                             world.add(selected, Transform{});
                         }
                         world.add(selected, Terrain{});
-                        Terrains::openTools = true;
                     }
                     if (!world.has<Water>(selected) && !world.has<River>(selected) &&
                         ImGui::MenuItem("Water")) {

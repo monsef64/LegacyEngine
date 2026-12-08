@@ -195,6 +195,9 @@ inline std::string sceneSignature(World& world,
             scalar(l.shadowBias);
             scalar(l.mode);
             scalar(l.softness);
+            scalar(l.lodEnabled);
+            scalar(l.lodDistance);
+            scalar(l.lodShadowDistance);
             scalar(l.bake.size());
             result += l.bake;
             scalar(l.shadowQuality);

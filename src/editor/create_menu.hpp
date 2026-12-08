@@ -211,7 +211,6 @@ inline Entity createEditorObject(World& world,
     }
     if (item == 18) {
         world.add(entity, Terrain{});
-        Terrains::openTools = true;
     }
     if (item == 17) {
         world.add(entity, LightShafts{});

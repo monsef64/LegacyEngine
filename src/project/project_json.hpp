@@ -433,7 +433,7 @@ inline std::string toLegacy(const Json& doc) {
          doc.at("version") != 24 && doc.at("version") != 25 && doc.at("version") != 26 &&
          doc.at("version") != 27 && doc.at("version") != 28 && doc.at("version") != 29 &&
          doc.at("version") != 30 && doc.at("version") != 31 && doc.at("version") != 32 &&
-         doc.at("version") != 33) ||
+         doc.at("version") != 33 && doc.at("version") != 34) ||
         !doc.at("objects").is_array() || doc.at("objects").size() > 10000) {
         throw std::runtime_error("Invalid JSON project format");
     }

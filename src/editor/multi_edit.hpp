@@ -263,6 +263,11 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         field<C>(w, p, "Shadows", &LightSettings::shadows);
         field<C>(w, p, "Range", &LightSettings::range, .1f, 10000);
         field<C>(w, p, "Source softness", &LightSettings::softness, 0, 10);
+        if constexpr (!std::is_same_v<C, DirectionalLight>) {
+            field<C>(w, p, "Distance LOD", &LightSettings::lodEnabled, 0, 1);
+            field<C>(w, p, "Light LOD distance", &LightSettings::lodDistance, 1, 1000000);
+            field<C>(w, p, "Shadow LOD distance", &LightSettings::lodShadowDistance, 1, 1000000);
+        }
         field<C>(w, p, "Shadow distance", &LightSettings::shadowDistance, 1, 10000);
         field<C>(w, p, "Shadow quality", &LightSettings::shadowQuality, 0, 3);
         field<C>(w, p, "Shadow bias", &LightSettings::shadowBias, 0, .1f);
@@ -403,14 +408,7 @@ LEGACY_BATCH_NOINLINE inline void draw(World& w, Entity p, bool runtime) {
         W(waveStrength, 0, 10);
         W(foam, 0, 1);
         W(subdivisions, 2, 32);
-        W(shaderStyle, 0, 8);
-        W(refractionMode, 0, 2);
-        W(reflectionMode, 0, 1);
-        W(traceSteps, 64, 1024);
-        W(waterIOR, 1, 2.5f);
-        W(absorption, 0, 100);
-        W(traceDistance, .1f, 1000);
-        W(edgeFade, .001f, 10);
+        W(shaderStyle, 0, 7);
         W(waveHeight, 0, 3);
         W(waveLength, .1f, 100);
         W(waveSpeed, 0, 10);

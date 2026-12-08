@@ -250,9 +250,6 @@ struct EditorSettings {
             if (!themeErrors.empty()) {
                 ImGui::TextWrapped("%s", themeErrors.c_str());
             }
-            if (EditorValues::Combo("Code editor", &codeEditor, "Script Editor\0Code\0Zed\0")) {
-                save();
-            }
             if (EditorValues::Checkbox("GPU instancing", &gpuInstancing)) {
                 save();
             }

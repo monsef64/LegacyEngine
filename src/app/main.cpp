@@ -3,10 +3,12 @@
 #include "editor/project_launcher.hpp"
 #include "editor/recent_projects.hpp"
 #include "editor/scene_picking.hpp"
+#include "editor/terrain_handles.hpp"
 #include "effects/laser_update.hpp"
 #include "engine_version.hpp"
 #include "memory/budget.hpp"
 #include "platform/application_lifecycle.hpp"
+#include "platform/desktop_open.hpp"
 #include "project/discord_settings.hpp"
 #include "project/project_creation.hpp"
 #include "scripting/gameplay_host.hpp"
@@ -1442,35 +1444,28 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             if (ImGui::BeginMenu("Help")) {
                 auto openManual = [&](const char* page) {
-                    // Release packages place docs beside the executable, independent of project
-                    // cwd.
-                    const char* base = SDL_GetBasePath();
-                    auto path = std::filesystem::path(base ? base : ".") / "docs" / page;
-                    if (!std::filesystem::is_regular_file(path)) {
-                        SDL_LogError(
-                            SDL_LOG_CATEGORY_APPLICATION,
-                            "%s",
-                            "Offline documentation missing. Build docs with python docs/build.py --output build/docs.");
-                        return;
-                    }
-                    auto raw = std::filesystem::absolute(path).generic_string();
-                    std::string url = "file://";
-                    if (raw.empty() || raw.front() != '/') {
-                        url += '/';
-                    }
-                    for (unsigned char c : raw) {
-                        if (std::isalnum(c) || c == '/' || c == ':' || c == '-' || c == '_' ||
-                            c == '.' || c == '~') {
-                            url += static_cast<char>(c);
-                        } else {
-                            const char* hex = "0123456789ABCDEF";
-                            url += '%';
-                            url += hex[c >> 4];
-                            url += hex[c & 15];
+                    try {
+                        const char* base = SDL_GetBasePath();
+                        const auto executable = std::filesystem::path(base ? base : ".");
+                        const std::filesystem::path roots[]{
+                            executable / "docs",
+                            engineDataRoot / "docs",
+                            executable / "../share/legacyengine/docs",
+                            std::filesystem::current_path() / "build/docs",
+                            std::filesystem::current_path() / "docs"};
+                        for (const auto& root : roots) {
+                            if (std::filesystem::is_regular_file(root / page)) {
+                                openDesktopURL(desktopFileURL(root / page));
+                                return;
+                            }
                         }
-                    }
-                    if (!SDL_OpenURL(url.c_str())) {
-                        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", SDL_GetError());
+                        const std::string source = std::string(page) == "index.html"
+                                                       ? "editor.md"
+                                                       : "scripting-reference.md";
+                        openDesktopURL("https://github.com/monsef64/LegacyEngine/blob/main/docs/" +
+                                       source);
+                    } catch (const std::exception& ex) {
+                        browser.assets.error = ex.what();
                     }
                 };
                 if (ImGui::MenuItem("Documentation")) {
@@ -1481,7 +1476,11 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     openManual("scripting-reference.html");
                 }
                 if (ImGui::MenuItem("GitHub")) {
-                    SDL_OpenURL("https://github.com/monsef64/LegacyEngine");
+                    try {
+                        openDesktopURL("https://github.com/monsef64/LegacyEngine");
+                    } catch (const std::exception& ex) {
+                        browser.assets.error = ex.what();
+                    }
                 }
                 showAbout = ImGui::MenuItem("About");
                 ImGui::EndMenu();
@@ -2180,6 +2179,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         const MeshHandle meshOptions[]{cubeMesh, sphereMesh, capsuleMesh, coneMesh, planeMesh};
         Entity savePrefabRequest;
+        bool terrainControlsDrawn = false;
+        bool terrainEdgeInteracting = false;
+        inspectorTerrainControls = [&] {
+            terrainControlsDrawn = true;
+            terrainEditor.draw(
+                world, selectedEntity, browser.assets, history, editAllowed, !playMode.active());
+        };
         drawInspector(world,
                       selectedEntity,
                       layout.inspector,
@@ -2206,8 +2212,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 browser.assets.error = error.what();
             }
         }
-        terrainEditor.draw(
-            world, selectedEntity, browser.assets, history, editAllowed, !playMode.active());
+        inspectorTerrainControls = {};
+        if (!terrainControlsDrawn) {
+            terrainEditor.hide(world, selectedEntity, history);
+        }
 
         diagnostics.draw(&layout);
 
@@ -2216,6 +2224,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                     : std::filesystem::absolute(currentProject).parent_path();
         browser.draw(window, world, selectedEntity, editAllowed && !playMode.active(), &history);
         for (const auto& moved : std::exchange(browser.movedAssets, {})) {
+            scriptEditor.remapAssetPaths(browser.assets, moved.first, moved.second);
             animationWindow.remapAssetPaths(moved.first, moved.second);
             animatorWindow.remapAssetPaths(moved.first, moved.second);
             modelPreviewWindow.visible = false;
@@ -2584,6 +2593,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             browser.editScriptRequest.clear();
         }
         scriptEditor.draw(browser.assets);
+        const auto scriptFileAction = scriptEditor.takeFileAction();
+        if (!scriptFileAction.first.empty() && editAllowed && !playMode.active()) {
+            browser.requestScriptFileAction(scriptFileAction.first, scriptFileAction.second);
+        }
         const auto settingsBefore = browser.settings;
         ImGui::BeginDisabled(playMode.active());
         browser.settings.draw(browser.projectFolder);
@@ -2764,6 +2777,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (curveInteracting) {
                     clicking = false;
                 }
+                terrainEdgeInteracting = drawTerrainEdges(
+                    world,
+                    selectedEntity,
+                    camera,
+                    sceneRect,
+                    history,
+                    editAllowed && !cameraLooking && !orientationInteracting && !curveInteracting &&
+                        !editor.dragging() && !terrainEditor.active(world, selectedEntity));
+                if (terrainEdgeInteracting) {
+                    clicking = false;
+                }
                 const bool lightInteracting =
                     drawLightHandles(world,
                                      selectedEntity,
@@ -2779,7 +2803,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 editor.draw(world,
                             selectedEntity,
                             !projectDialog.pending() && !browser.dialog.pending() &&
-                                HierarchyProperty::pending.owner != &world && !lightInteracting &&
+                                HierarchyProperty::pending.owner != &world &&
+                                !terrainEdgeInteracting && !lightInteracting &&
                                 !orientationInteracting && !playbackHovered && !cameraLooking &&
                                 !terrainEditor.active(world, selectedEntity) && !curveEditing &&
                                 (!world.has<BoneAttachment>(selectedEntity) ||
@@ -2802,9 +2827,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             Ray terrainRay;
             const auto mouse = ImGui::GetIO().MousePos;
             const auto* curveRiver = world.tryGet<River>(selectedEntity);
-            const bool brushHover = !(curveRiver && curveRiver->editCurve) && editAllowed &&
-                                    sceneHovered && !cameraLooking &&
-                                    !(SDL_GetModState() & SDL_KMOD_ALT);
+            const bool brushHover =
+                !terrainEdgeInteracting && !(curveRiver && curveRiver->editCurve) && editAllowed &&
+                sceneHovered && !cameraLooking && !(SDL_GetModState() & SDL_KMOD_ALT);
             const bool brushDown = brushHover && ImGui::IsMouseDown(0);
             bool rayValid =
                 brushHover && mouseRay(window, camera, mouse.x, mouse.y, terrainRay, layout.scene);

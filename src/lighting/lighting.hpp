@@ -1,6 +1,7 @@
 #pragma once
 #include "core/components.hpp"
 #include "core/frustum.hpp"
+#include "lighting/baked_source.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -32,14 +33,25 @@ inline bool visibleSphere(const Mat4& vp, Vec3 center, float radius) {
 }
 using Frustum = ViewFrustum; // Compatibility for existing lighting clients.
 // Caller-owned scratch storage avoids allocation churn across viewport renders.
-inline void
-gather(World& world, const Mat4& vp, Vec3 eye, std::vector<Light>& lights, bool cascaded = false) {
+inline void gather(World& world,
+                   const Mat4& vp,
+                   Vec3 eye,
+                   std::vector<Light>& lights,
+                   bool cascaded = false,
+                   const AssetManager* assets = nullptr) {
     lights.clear();
+    static thread_local BakedSourceCache bakedSources;
     const Frustum frustum(vp);
     auto collect = [&](int type, Entity e, const LightSettings& l, const Transform& t) {
         if (!isActive(world, e) || !l.enabled || l.intensity <= 0 || !validLight(l) ||
             !std::isfinite(t.position.x) || !std::isfinite(t.position.y) ||
             !std::isfinite(t.position.z)) {
+            return;
+        }
+        // Accepted static point/spot bakes already contain direct illumination.
+        // Exclude the source itself, including specular, shadow allocation and
+        // dynamic-receiver lighting; per-receiver masks alone are mixed lighting.
+        if (type != 0 && assets && bakedSources.accepted(*assets, l)) {
             return;
         }
         if (type != 0 && !frustum.visible(t.position, l.range)) {
@@ -50,6 +62,26 @@ gather(World& world, const Mat4& vp, Vec3 eye, std::vector<Light>& lights, bool 
         light.right = {r.m[0], r.m[1], r.m[2]};
         light.up = {r.m[3], r.m[4], r.m[5]};
         const auto delta = t.position - eye;
+        const float distance = std::max(0.f, std::sqrt(dot(delta, delta)) - l.range);
+        if (type != 0 && l.lodEnabled) {
+            if (distance >= l.lodDistance) {
+                return;
+            }
+            const float fade =
+                std::clamp((l.lodDistance - distance) / (.2f * l.lodDistance), 0.f, 1.f);
+            light.settings.intensity *= fade * fade * (3 - 2 * fade);
+            if (distance >= l.lodShadowDistance) {
+                light.settings.shadows = false;
+                light.settings.shadowQuality = 0;
+            } else {
+                const int reduction = distance >= l.lodShadowDistance * .75f  ? 2
+                                      : distance >= l.lodShadowDistance * .5f ? 1
+                                                                              : 0;
+                if (l.shadowQuality > 0) {
+                    light.settings.shadowQuality = std::max(1, l.shadowQuality - reduction);
+                }
+            }
+        }
         light.priority = type == 0 ? -1.0f : dot(delta, delta) / std::max(.01f, l.range * l.range);
         lights.push_back(light);
     };

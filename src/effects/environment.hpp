@@ -18,8 +18,6 @@ struct River {
     Vec3 color{.03f, .28f, .36f};
     float width = 3, opacity = .85f, speed = 1, waveScale = 2, waveStrength = .15f, foam = .3f;
     int subdivisions = 12;
-    int refractionMode = 1, reflectionMode = 1, traceSteps = 512;
-    float waterIOR = 1.33f, absorption = 1, traceDistance = 50, edgeFade = .1f;
     int shaderStyle = 0; // Classic, Clear, Ocean, Lake, Rapids, Tropical, Marsh, Industrial.
     float waveHeight = .08f, waveLength = 4, waveSpeed = 1;
     std::vector<Vec3> points{{-10, 0, 0}, {0, 0, 3}, {10, 0, 0}};
@@ -58,13 +56,9 @@ inline bool valid(const CloudSystem& c) {
            range(c.opacity, 0, 1) && c.steps >= 4 && c.steps <= 24;
 }
 inline bool valid(const River& r) {
-    if (r.shaderStyle < 0 || r.shaderStyle > 8 || r.refractionMode < 0 || r.refractionMode > 2 ||
-        r.reflectionMode < 0 || r.reflectionMode > 1 || r.traceSteps < 64 || r.traceSteps > 1024 ||
-        !range(r.waterIOR, 1, 2.5f) || !range(r.absorption, 0, 100) ||
-        !range(r.traceDistance, .1f, 1000) || !range(r.edgeFade, .001f, 10) ||
-        !range(r.waveHeight, 0, 3) || !range(r.waveLength, .1f, 100) ||
-        !range(r.waveSpeed, 0, 10) || !color(r.color) || !range(r.width, .05f, 1000) ||
-        !range(r.opacity, 0, 1) || !range(r.flowAmount, 0, 2) ||
+    if (r.shaderStyle < 0 || r.shaderStyle > 7 || !range(r.waveHeight, 0, 3) ||
+        !range(r.waveLength, .1f, 100) || !range(r.waveSpeed, 0, 10) || !color(r.color) ||
+        !range(r.width, .05f, 1000) || !range(r.opacity, 0, 1) || !range(r.flowAmount, 0, 2) ||
         !range(r.collisionStrength, 0, 2) || !range(r.speed, -100, 100) ||
         !range(r.waveScale, .01f, 100) || !range(r.waveStrength, 0, 1) || !range(r.foam, 0, 1) ||
         r.subdivisions < 2 || r.subdivisions > 32 || r.points.size() < 2 || r.points.size() > 64) {
@@ -103,13 +97,6 @@ inline Json settings(const River& r) {
             {"collisionEffects", r.collisionEffects},
             {"collisionStrength", r.collisionStrength},
             {"shaderStyle", r.shaderStyle},
-            {"refractionMode", r.refractionMode},
-            {"reflectionMode", r.reflectionMode},
-            {"traceSteps", r.traceSteps},
-            {"waterIOR", r.waterIOR},
-            {"absorption", r.absorption},
-            {"traceDistance", r.traceDistance},
-            {"edgeFade", r.edgeFade},
             {"waveHeight", r.waveHeight},
             {"waveLength", r.waveLength},
             {"waveSpeed", r.waveSpeed},
@@ -147,13 +134,9 @@ template <class T> T parse(const Json& j) {
         ENV_VALUE(collisionEffects);
         ENV_VALUE(collisionStrength);
         ENV_VALUE(shaderStyle);
-        ENV_VALUE(refractionMode);
-        ENV_VALUE(reflectionMode);
-        ENV_VALUE(traceSteps);
-        ENV_VALUE(waterIOR);
-        ENV_VALUE(absorption);
-        ENV_VALUE(traceDistance);
-        ENV_VALUE(edgeFade);
+        if (c.shaderStyle == 8) {
+            c.shaderStyle = 0; // Removed screen-space style migrates to Classic.
+        }
         c.waveHeight = j.value("waveHeight", 0.f); // Legacy files retain flat geometry.
         ENV_VALUE(waveLength);
         ENV_VALUE(waveSpeed);
