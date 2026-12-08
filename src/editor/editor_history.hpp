@@ -46,6 +46,9 @@ inline std::string sceneSignature(World& world,
     };
 
     for (Entity e : (subset ? *subset : world.entities())) {
+        if (world.has<TerrainTreeMember>(e)) {
+            continue;
+        }
         scalar(e.index);
         scalar(e.generation);
         component(e, ParticleSystem{}, [&](const ParticleSystem& p) {
@@ -533,6 +536,26 @@ class EditorHistory {
     static void compact(Entry& previous, const Entry& next) {
         auto& before = *previous.scene;
         auto& after = *next.scene;
+        // Derived prefab trees allocate slots between editor commits. Sparse
+        // deltas restore allocator metadata globally, so they cannot omit those
+        // slots safely. Keep full snapshots whenever prefab foliage is present
+        // or configured (including the first paint before proxies are expanded).
+        auto prefabTrees = [](World& world) {
+            bool found = false;
+            world.eachReadOnly<TerrainTreeMember>(
+                [&](Entity, const TerrainTreeMember&) { found = true; });
+            world.eachReadOnly<Terrain>([&](Entity, const Terrain& terrain) {
+                if (terrain.data) {
+                    for (const auto& type : terrain.data->treeTypes) {
+                        found |= materialExtensionEquals(type.asset, ".prefab");
+                    }
+                }
+            });
+            return found;
+        };
+        if (prefabTrees(before) || prefabTrees(after)) {
+            return;
+        }
         if (before.entities() == after.entities() &&
             sceneSignature(before, false) == sceneSignature(after, false)) {
             auto changes = transformChanges(before, after);

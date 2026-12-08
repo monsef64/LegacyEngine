@@ -221,15 +221,7 @@ class FoliageRenderer {
         }
     }
     static float height(const Terrains::Data& d, float x, float z) {
-        float fx = Terrains::sampleIndex(d, x, false), fz = Terrains::sampleIndex(d, z, true);
-        int ix = std::clamp(int(fx), 0, d.resolution - 2),
-            iz = std::clamp(int(fz), 0, d.resolution - 2);
-        float u = fx - ix, v = fz - iz;
-        auto a = d.heights[iz * d.resolution + ix], b = d.heights[iz * d.resolution + ix + 1],
-             c = d.heights[(iz + 1) * d.resolution + ix],
-             e = d.heights[(iz + 1) * d.resolution + ix + 1];
-        return u + v <= 1 ? a * (1 - u - v) + b * u + c * v
-                          : b * (1 - v) + c * (1 - u) + e * (u + v - 1);
+        return Terrains::height(d, x, z);
     }
 
   public:
@@ -267,6 +259,7 @@ class FoliageRenderer {
                         const auto* key = trees ? &proto.asset : nullptr;
                         const char* generated = proto.billboard ? "@billboard" : "@grass";
                         if (proto.asset.empty() ||
+                            (trees && AssetManager::extension(proto.asset) == ".prefab") ||
                             (key ? proto.geometryKey != *key : proto.geometryKey != generated)) {
                             proto.geometryLease.reset();
                         }
@@ -334,7 +327,8 @@ class FoliageRenderer {
                     const auto& placed = trees ? d.trees : d.grass;
                     for (int type = 0; type < int(types.size()); ++type) {
                         const auto& proto = types[type];
-                        if (proto.asset.empty()) {
+                        if (proto.asset.empty() ||
+                            (trees && AssetManager::extension(proto.asset) == ".prefab")) {
                             proto.geometryLease.reset();
                             proto.textureLease = {};
                             continue;

@@ -16,7 +16,7 @@ inline bool riverCurveOwnsPointer(World& world,
     if (!river || !t || rect.width <= 0 || rect.height <= 0 || !rect.contains(x, y)) {
         return false;
     }
-    if (x < rect.x + 360 && y < rect.y + ImGui::GetFrameHeight() + 16) {
+    if (x < rect.x + 460 && y < rect.y + ImGui::GetFrameHeight() + 16) {
         return true;
     }
     if (!river->editCurve) {
@@ -72,6 +72,7 @@ inline bool drawRiverCurve(World& world,
         return Environment::finite(out) && std::abs(out.x) <= 100000 && std::abs(out.y) <= 100000 &&
                std::abs(out.z) <= 100000;
     };
+    static bool extendStart = false;
     auto append = [&](Vec3 point) {
         if (river->points.size() >= 64 || !Environment::finite(point) ||
             std::abs(point.x) > 100000 || std::abs(point.y) > 100000 ||
@@ -79,8 +80,9 @@ inline bool drawRiverCurve(World& world,
             return;
         }
         history.commit(world, selected);
-        river->points.push_back(point);
-        selectedPoint = int(river->points.size()) - 1;
+        const auto slot = extendStart ? 0 : river->points.size();
+        river->points.insert(river->points.begin() + slot, point);
+        selectedPoint = int(slot);
         history.commit(world, selected);
     };
     const Mat4 vp = camera.viewProjection(rect.width / rect.height);
@@ -104,7 +106,7 @@ inline bool drawRiverCurve(World& world,
     draw->PushClipRect({rect.x, rect.y}, {rect.x + rect.width, rect.y + rect.height}, true);
     draw->AddRectFilled(
         {rect.x + 4, rect.y + 4},
-        {rect.x + std::min(360.f, rect.width - 4), rect.y + ImGui::GetFrameHeight() + 12},
+        {rect.x + std::min(460.f, rect.width - 4), rect.y + ImGui::GetFrameHeight() + 12},
         IM_COL32(15, 20, 24, 220),
         4);
     ImGui::SetCursorScreenPos({rect.x + 8, rect.y + 8});
@@ -113,9 +115,15 @@ inline bool drawRiverCurve(World& world,
     interacting |= ImGui::IsItemHovered() || ImGui::IsItemActive();
     ImGui::SameLine();
     ImGui::BeginDisabled(!river->editCurve || river->points.size() >= 64);
-    if (ImGui::Button("+ Point")) {
-        const auto n = river->points.size();
-        append(river->points.back() + (river->points[n - 1] - river->points[n - 2]));
+    if (ImGui::Button("+ Start")) {
+        extendStart = true;
+        append(Environment::riverInsertionPoint(*river, 0));
+    }
+    interacting |= ImGui::IsItemHovered() || ImGui::IsItemActive();
+    ImGui::SameLine();
+    if (ImGui::Button("+ End")) {
+        extendStart = false;
+        append(Environment::riverInsertionPoint(*river, river->points.size()));
     }
     interacting |= ImGui::IsItemHovered() || ImGui::IsItemActive();
     ImGui::EndDisabled();
@@ -151,7 +159,7 @@ inline bool drawRiverCurve(World& world,
                 continue;
             }
             // The on-viewport toolbar owns its rectangle, not point handles underneath it.
-            if (p.y < rect.y + ImGui::GetFrameHeight() + 16 && p.x < rect.x + 360) {
+            if (p.y < rect.y + ImGui::GetFrameHeight() + 16 && p.x < rect.x + 460) {
                 continue;
             }
             ImGui::PushID(i);
@@ -195,7 +203,7 @@ inline bool drawRiverCurve(World& world,
             }
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip(
-                    "Point %d: drag XZ, Ctrl-drag height. Right-click to insert/delete. Shift-click empty Scene to append.",
+                    "Point %d: drag XZ, Ctrl-drag height. Right-click to insert/delete. Shift-click empty Scene extends the nearest end.",
                     i + 1);
             }
             if (ImGui::BeginPopupContextItem("Point actions")) {
@@ -203,6 +211,10 @@ inline bool drawRiverCurve(World& world,
                 interacting = true;
                 if (ImGui::MenuItem(
                         "Insert point after", nullptr, false, river->points.size() < 64)) {
+                    insert = i + 1;
+                }
+                if (ImGui::MenuItem(
+                        "Insert point before", nullptr, false, river->points.size() < 64)) {
                     insert = i;
                 }
                 if (ImGui::MenuItem("Delete point", nullptr, false, river->points.size() > 2)) {
@@ -227,17 +239,10 @@ inline bool drawRiverCurve(World& world,
             history.commit(world, selected);
         }
         if (insert >= 0) {
-            auto point = insert + 1 < int(river->points.size())
-                             ? (river->points[insert] + river->points[insert + 1]) * .5f
-                             : river->points.back() +
-                                   (river->points.back() - river->points[river->points.size() - 2]);
-            if (!Environment::finite(point) || std::abs(point.x) > 100000 ||
-                std::abs(point.y) > 100000 || std::abs(point.z) > 100000) {
-                point = river->points.back();
-            }
+            const auto point = Environment::riverInsertionPoint(*river, std::size_t(insert));
             history.commit(world, selected);
-            river->points.insert(river->points.begin() + insert + 1, point);
-            selectedPoint = insert + 1;
+            river->points.insert(river->points.begin() + insert, point);
+            selectedPoint = insert;
             history.commit(world, selected);
         }
         auto mouse = ImGui::GetIO().MousePos;
@@ -250,8 +255,18 @@ inline bool drawRiverCurve(World& world,
                                          (mouse.y - rect.y) / rect.height,
                                          rect.width / rect.height);
             if (std::abs(ray.direction.y) > .0001f) {
+                ImVec2 start, end;
+                const bool startVisible = screen(river->points.front(), start),
+                           endVisible = screen(river->points.back(), end);
+                auto distance2 = [&](ImVec2 p) {
+                    const float x = p.x - mouse.x, y = p.y - mouse.y;
+                    return x * x + y * y;
+                };
+                extendStart = startVisible && (!endVisible || distance2(start) < distance2(end));
                 float distance =
-                    (worldPoint(river->points.back()).y - ray.origin.y) / ray.direction.y;
+                    (worldPoint(extendStart ? river->points.front() : river->points.back()).y -
+                     ray.origin.y) /
+                    ray.direction.y;
                 Vec3 local;
                 if (distance > 0 && localPoint(ray.origin + ray.direction * distance, local)) {
                     append(local);

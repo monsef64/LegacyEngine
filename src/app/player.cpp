@@ -30,6 +30,7 @@
 #include "rendering/scene_surface.hpp"
 #include "rendering/shader_data.hpp"
 #include "scene/scene_camera.hpp"
+#include "terrain/tree_prefabs.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -104,6 +105,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     levels.commit(package.metadata.value("startLevel", std::string{}), false);
 
     Physics physics;
+    Terrains::TreePrefabs terrainTreePrefabs;
     physics.setAssetRoot(assets.root);
     AnimationSystem animations;
     Navigation::System navigation;
@@ -299,6 +301,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
 
         updateHierarchy(world);
         Terrains::update(world, assets);
+        terrainTreePrefabs.update(world, assets, meshes);
         physics.update(world, dt, [&](float fixed) {
             input.beginFixedInput();
             scripting.fixedUpdate(fixed);

@@ -100,7 +100,8 @@ inline Entity pick(
     }
     Entity result = initial;
     world.eachReadOnly<Transform>([&](Entity e, const Transform& t) {
-        if (!isActive(world, e) || std::abs(t.scale.x * t.scale.y * t.scale.z) < 1e-9f) {
+        if (world.has<TerrainTreeMember>(e) || !isActive(world, e) ||
+            std::abs(t.scale.x * t.scale.y * t.scale.z) < 1e-9f) {
             return;
         }
         const Quat inv{-t.rotation.x, -t.rotation.y, -t.rotation.z, t.rotation.w};

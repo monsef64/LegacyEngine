@@ -38,7 +38,7 @@ class Editor {
             "Brush radius", &radius_, .1f, .1f, 500, "%.1f", ImGuiSliderFlags_AlwaysClamp);
         EditorValues::SliderFloat("Placement rate", &foliageRate_, 1, 5000, "%.0f / sec");
         editorHelp(
-            "Paint in Scene. Hold Shift to erase the selected prototype. Grass and trees are GPU-instanced cutouts, not GameObjects.");
+            "Paint in Scene. Hold Shift to erase the selected prototype. Mesh trees and grass use the instanced foliage pass. Tree prefabs preserve their authored hierarchy and colliders; edit the source prefab to change them. No collider is added automatically.");
 
         auto& types = trees ? terrain.data->treeTypes : terrain.data->grassTypes;
         if (types.size() < 16 &&
@@ -70,15 +70,15 @@ class Editor {
                 ImGui::EndCombo();
             }
             auto edited = list[selected];
-            bool changed = assetPicker(trees ? "Tree mesh" : "Grass texture",
+            bool changed = assetPicker(trees ? "Tree mesh / prefab" : "Grass texture",
                                        edited.asset,
                                        &assets,
                                        [&](const std::string& path) {
                                            auto ext = AssetManager::extension(path);
-                                           return trees
-                                                      ? (sourceModelAsset(path) || ext == ".mesh" ||
-                                                         ext == ".model" || ext == ".lemesh")
-                                                      : materialTexturePath(path);
+                                           return trees ? (sourceModelAsset(path) ||
+                                                           ext == ".mesh" || ext == ".model" ||
+                                                           ext == ".lemesh" || ext == ".prefab")
+                                                        : materialTexturePath(path);
                                        });
             if (!trees) {
                 int style = edited.billboard ? 1 : 0;
@@ -116,8 +116,15 @@ class Editor {
                                                100,
                                                "%.2f",
                                                ImGuiSliderFlags_AlwaysClamp);
+            const bool prefab = trees && AssetManager::extension(edited.asset) == ".prefab";
+            ImGui::BeginDisabled(prefab);
             changed |=
                 EditorValues::SliderFloat("Draw distance", &edited.distance, 1, 2000, "%.0f m");
+            ImGui::EndDisabled();
+            if (prefab) {
+                editorHelp(
+                    "Prefab trees use regular scene rendering and GPU batching. Their colliders stay active regardless of camera distance; Draw distance applies only to foliage meshes.");
+            }
             if (changed) {
                 writable(terrain);
                 (trees ? terrain.data->treeTypes : terrain.data->grassTypes)[selected] = edited;
@@ -140,6 +147,9 @@ class Editor {
                 selected = 0;
                 terrain.data->revision = nextRevision();
             }
+        }
+        if (!treePrefabError.empty()) {
+            ImGui::TextWrapped("Tree prefab: %s", treePrefabError.c_str());
         }
         ImGui::Text("Placed: %zu", (trees ? terrain.data->trees : terrain.data->grass).size());
         ImGui::BeginDisabled(!allowSave);

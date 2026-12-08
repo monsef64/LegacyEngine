@@ -211,6 +211,9 @@ class GizmoIcons {
         std::vector<Node> nodes;
         std::map<std::uint64_t, std::size_t> index;
         for (auto e : world.entities()) {
+            if (world.has<TerrainTreeMember>(e)) {
+                continue;
+            }
             index.emplace(key(e), nodes.size());
             Node node;
             node.entity = e;

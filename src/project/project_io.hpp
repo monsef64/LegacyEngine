@@ -58,13 +58,21 @@ inline Transform readTransform(std::istream& in) {
     t.scale = readVec(in);
     return t;
 }
+inline std::vector<Entity> persistentEntities(World& world) {
+    auto entities = world.entities();
+    entities.erase(std::remove_if(entities.begin(),
+                                  entities.end(),
+                                  [&](Entity e) { return world.has<TerrainTreeMember>(e); }),
+                   entities.end());
+    return entities;
+}
 inline std::string encodeLegacy(World& world,
                                 std::string_view source,
                                 const OrbitCamera& camera,
                                 const Meshes& meshes,
                                 std::string_view assetDirectory = {}) {
     require(source.size() <= maxScript);
-    const auto entities = world.entities();
+    const auto entities = persistentEntities(world);
     require(entities.size() <= maxObjects);
     auto entityIndex = [&](Entity target) {
         int index = -1;
@@ -942,7 +950,7 @@ inline std::string encode(World& world,
                           std::string_view assetDirectory = {}) {
     auto document = ProjectJson::fromLegacy(encodeLegacy(
         world, source, camera, meshes, assetDirectory.empty() ? "Assets" : assetDirectory));
-    const auto entities = world.entities();
+    const auto entities = persistentEntities(world);
     for (std::size_t i = 0; i < entities.size(); ++i) {
         if (const auto* tag = world.tryGet<ObjectTag>(entities[i])) {
             require(!tag->value.empty() && tag->value.size() <= 64);

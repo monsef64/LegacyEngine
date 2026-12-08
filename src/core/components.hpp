@@ -341,3 +341,10 @@ struct Raycast {
     unsigned layerMask = 0xffffffffu;
     bool includeTriggers = true;
 };
+
+// Derived terrain prefab entities are rebuilt from .terrain placement records.
+// They participate in normal rendering/physics but are not independently saved.
+struct TerrainTreeMember {
+    Entity terrain{}, anchor{};
+    std::string key; // Only the placement wrapper carries a reuse key.
+};

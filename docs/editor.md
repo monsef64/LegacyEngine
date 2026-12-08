@@ -1679,3 +1679,51 @@ This does not grant arbitrary filesystem access: external absolute references,
 traversal and symlinks are never followed. Core geometry corruption, invalid
 position indices, source-file read failures and count/size/allocation safety
 limits still fail explicitly.
+
+
+### River insertion from either side
+
+The River component's **Curve points** section has **Add at start** and **Add at
+end**, plus **Insert before** / **Insert after** beside every point. Interior
+insertions use the midpoint of adjacent control points; endpoint insertions
+continue the first or last segment. Scene curve editing exposes **+ Start** and
+**+ End**, and the point context menu offers insertion on either side.
+Shift-clicking empty Scene space extends whichever visible endpoint is closer
+on screen, using that endpoint's height plane. Point limits (2–64), local-space
+coordinates, drag controls and Undo/Redo remain unchanged.
+
+### Terrain tree prefabs and colliders
+
+In **Terrain → Trees**, **Tree mesh / prefab** accepts `.prefab` as well as model
+and mesh assets. Paint and Shift-erase work with the same terrain placement
+records, and prefab assignments/positions save with the `.terrain` asset.
+
+Prefab trees are expanded into derived scene hierarchies in the editor and the
+exported player. They follow the terrain surface, asymmetric edge geometry,
+terrain transforms, placement yaw/random scale and prototype width/height.
+The source prefab's root translation is treated as editor placement and removed;
+its root rotation/scale and descendant offsets remain authored. Prototype tint
+multiplies mesh material colour. Edit the **source prefab** to change its meshes
+or colliders; saved prefab changes are picked up on a one-second refresh.
+
+**Only authored colliders are used.** A Collider on the prefab root or any child
+participates in the regular physics path with its settings and transform. A
+prefab without a Collider receives none automatically. The tree wrapper itself
+has no Collider. Other prefab components, including rigid bodies and triggers,
+keep their normal semantics. Mesh-collider restrictions still apply.
+
+Derived trees are managed by their terrain: they do not clutter the Hierarchy,
+receive component icon overlays, or get saved as duplicate independent objects.
+Painting, erasing, prototype edits, terrain removal and Undo/Redo reconcile the
+derived hierarchies and their physics bodies. Nested terrain components inside a
+tree prefab do not recursively expand more prefab forests.
+
+Prefab trees use regular scene rendering and compatible GPU-instancing batches,
+not the simplified foliage shader. Assign **Trees** materials in the source
+prefab for two-sided leaf cutouts and normal maps. The foliage **Draw distance**
+control is disabled for prefab prototypes: their physics is not culled by camera
+distance. Direct model trees and grass keep their existing lightweight instanced
+foliage path. Prefabs cost ordinary scene entities/bodies; large forests populate
+incrementally (up to 16 new prefab hierarchies per update) and remain subject to
+existing scene-object and physics capacity limits. Missing/invalid prefabs show
+a Terrain tree warning without invalidating the terrain itself.

@@ -82,6 +82,7 @@
 #include "scene/camera.hpp"
 #include "scene/scene_camera.hpp"
 #include "scene/skybox_transition.hpp"
+#include "terrain/tree_prefabs.hpp"
 
 #include "terrain/terrain_editor.hpp"
 
@@ -279,6 +280,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
     EditorHistory history(world);
     Terrains::Editor terrainEditor;
+    Terrains::TreePrefabs terrainTreePrefabs;
     PlayMode playMode;
     ObjectClipboard clipboard;
     float particlePreviewSpeed = 1;
@@ -3083,6 +3085,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         profiler.checkpoint(ProfilePart::Hierarchy);
         physics.setAssetRoot(browser.assets.root);
         Terrains::update(world, browser.assets);
+        terrainTreePrefabs.update(world, browser.assets, projectMeshes);
         physics.update(world, playMode.playing() ? seconds : 0.0f, [&](float dt) {
             if (playMode.playing()) {
                 input.beginFixedInput();
