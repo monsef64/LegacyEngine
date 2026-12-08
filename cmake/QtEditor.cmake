@@ -5,7 +5,7 @@ if(LEGACY_BUILD_QT_EDITOR)
   if(LEGACY_WINDOWS7)
     message(FATAL_ERROR "The Qt 6 editor prototype is not part of the Windows 7 distribution")
   endif()
-  find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGL OpenGLWidgets)
   add_executable(LegacyEngineQt
     src/editor_qt/main.cpp
     src/editor_qt/scene_view.cpp

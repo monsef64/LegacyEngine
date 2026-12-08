@@ -97,7 +97,7 @@ the document dirty; the current camera is included on an explicit save.
 
 ## Opt-in dependency configuration
 
-Use Qt **6.5+** Widgets, OpenGL and OpenGLWidgets with a matching compiler/ABI.
+Use Qt **6.4+** Widgets, OpenGL and OpenGLWidgets with a matching compiler/ABI.
 Point CMake at an externally installed SDK using `CMAKE_PREFIX_PATH` or `Qt6_DIR`,
 then enable `LEGACY_BUILD_QT_EDITOR=ON` in a separate build directory. The target
 is `LegacyEngineQt`. Engine shader/data files are copied beside this target.
