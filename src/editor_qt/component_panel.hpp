@@ -48,7 +48,7 @@ class QtComponentPanel final : public QWidget {
                     if (entities.size() != 1 || !isolated.has<T>(entities.front())) {
                         throw std::runtime_error("Invalid component document");
                     }
-                    world.add(e, isolated.get<T>(entities.front()));
+                    world.add(e, *isolated.tryGet<T>(entities.front()));
                 },
                 [](World& world, Entity e) { world.remove<T>(e); }};
     }

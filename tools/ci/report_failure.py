@@ -6,12 +6,17 @@ import sys
 
 process = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, errors='replace', bufsize=1)
-tail = collections.deque(maxlen=100)
+tail = collections.deque(maxlen=160)
+errors = []
 for line in process.stdout:
     print(line, end='', flush=True)
     tail.append(line.rstrip())
+    if "error:" in line or "undefined reference" in line or "CMake Error" in line:
+        errors.append(line.rstrip())
 code = process.wait()
 if code:
-    message = '\n'.join(tail).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-    print(f'::error title=Command failed::{message}', flush=True)
+    lines = list(dict.fromkeys(errors)) or list(tail)
+    for start in range(0, len(lines), 8):
+        message = '\n'.join(lines[start:start + 8]).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print(f'::error title=Command failed::{message}', flush=True)
 sys.exit(code)
