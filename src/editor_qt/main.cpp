@@ -158,7 +158,7 @@ class QtEditor final : public QMainWindow {
             const auto copy = Prefabs::clone(world_, source, world_);
             const auto parent = getParent(world_, source);
             if (parent != Entity{}) {
-                setParent(world_, copy, parent);
+                ::setParent(world_, copy, parent);
             }
             if (auto* name = world_.tryGet<ObjectName>(copy)) {
                 name->value += " Copy";
@@ -210,7 +210,7 @@ class QtEditor final : public QMainWindow {
         if (index < 0) {
             return;
         }
-        if (setParent(world_, selected_, parents[std::size_t(index)])) {
+        if (::setParent(world_, selected_, parents[std::size_t(index)])) {
             edited();
             rebuildHierarchy();
         }
@@ -476,7 +476,7 @@ class QtEditor final : public QMainWindow {
                             renderer.model = mesh;
                             renderer.material = material;
                             world_.add(child, std::move(renderer));
-                            setParent(world_, child, root);
+                            ::setParent(world_, child, root);
                         }
                         selected_ = root;
                     } else {
