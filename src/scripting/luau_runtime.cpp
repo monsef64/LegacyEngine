@@ -22,6 +22,7 @@ struct LuauRuntime::Impl {
     std::function<void(const std::string&)> logger;
     bool editor = true, stopping = false;
     Entity mouseHovered{};
+    std::vector<std::string> scriptTypes;
     struct Entry {
         Entity owner;
         std::string path;
@@ -172,6 +173,9 @@ struct LuauRuntime::Impl {
                 entry.vm->bindWorld(*world, meshes[2], meshes[3], meshes[4], meshes[5], meshes[1]);
                 if (!entry.vm->bindObject(e)) {
                     throw std::runtime_error("Cannot bind script exports");
+                }
+                if (!entry.vm->bindScriptTypes(scriptTypes)) {
+                    throw std::runtime_error("Cannot register script component types");
                 }
                 entry.vm->nameScript(e, entry.path);
                 if (!entry.vm->execute(source, entry.path, false)) {
@@ -349,6 +353,23 @@ void LuauRuntime::start(World& world, const AssetManager& assets) {
         timer.elapsed = 0;
         timer.running = timer.paused = timer.initialized = false;
     });
+    impl_->scriptTypes.clear();
+    for (const auto& file : assets.files()) {
+        if (scriptSourcePath(file)) {
+            auto name = std::filesystem::path(file).stem().string();
+            const auto start = [](unsigned char c) { return std::isalpha(c) || c == '_'; };
+            if (name.empty() || !start(static_cast<unsigned char>(name.front())) ||
+                !std::all_of(name.begin(), name.end(), [](unsigned char c) {
+                    return std::isalnum(c) || c == '_';
+                })) {
+                continue;
+            }
+            impl_->scriptTypes.push_back(std::move(name));
+        }
+    }
+    std::sort(impl_->scriptTypes.begin(), impl_->scriptTypes.end());
+    impl_->scriptTypes.erase(std::unique(impl_->scriptTypes.begin(), impl_->scriptTypes.end()),
+                             impl_->scriptTypes.end());
     impl_->sync();
 }
 void LuauRuntime::stop() {

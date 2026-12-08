@@ -5,6 +5,7 @@
 #include "editor/editor_theme.hpp"
 #include "editor/script_completion.hpp"
 #include "script_editor_api.hpp"
+#include "scripting/luau_exports.hpp"
 #include "scripting/luau_runtime.hpp"
 #include <chrono>
 #include <fstream>
@@ -33,6 +34,7 @@ class ScriptEditor {
     std::future<Result> checking;
     Json api = Json::object();
     ScriptCompletion::Types completionTypes;
+    float fontSize_ = 17.f;
     unsigned nextId = 0, selectId = 0, closeId = 0;
     bool& visible = panelOpen[3];
     bool exitDialog = false, exitReady = false;
@@ -45,12 +47,38 @@ class ScriptEditor {
     ScriptFolder scriptTree;
     std::filesystem::path browserRoot;
     double browserRefreshAt = -10;
+    std::string treeSelection_;
+    std::pair<std::string, bool> fileAction_;
+    void requestFileAction(const AssetManager& assets, const std::string& path, bool rename) {
+        const auto full = std::filesystem::weakly_canonical(assets.resolve(path));
+        for (const auto& doc : documents) {
+            if (doc->path == full && doc->dirty) {
+                error = "Save or close the modified script before renaming/deleting it.";
+                return;
+            }
+        }
+        treeSelection_ = path;
+        fileAction_ = {path, rename};
+    }
     void drawScriptBrowser(const AssetManager& assets) {
         ImGui::TextUnformatted("Scripts");
         ImGui::SameLine();
         const bool refresh = ImGui::SmallButton("Refresh");
         if (refresh || browserRoot != assets.root || ImGui::GetTime() - browserRefreshAt > 2) {
+            if (browserRoot != assets.root) {
+                treeSelection_.clear();
+            }
             scriptTree = {};
+            documents.erase(std::remove_if(documents.begin(),
+                                           documents.end(),
+                                           [](const auto& doc) {
+                                               std::error_code ec;
+                                               return !doc->dirty &&
+                                                      !std::filesystem::exists(doc->path, ec) &&
+                                                      !ec;
+                                           }),
+                            documents.end());
+            completionTypes.clearProjectTypes();
             browserRoot = assets.root;
             browserRefreshAt = ImGui::GetTime();
             try {
@@ -58,6 +86,37 @@ class ScriptEditor {
                     const auto ext = AssetManager::extension(file);
                     if (ext != ".luau" && ext != ".lua" && ext != ".ls") {
                         continue;
+                    }
+                    const auto typeName = std::filesystem::path(file).stem().string();
+                    if (std::regex_match(typeName, std::regex("[A-Za-z_][A-Za-z0-9_]*"))) {
+                        std::vector<ScriptCompletion::Member> members;
+                        try {
+                            const auto sourcePath = assets.resolve(file);
+                            if (std::filesystem::file_size(sourcePath) <= maxBytes) {
+                                std::ifstream input(sourcePath, std::ios::binary);
+                                const std::string source{std::istreambuf_iterator<char>(input), {}};
+                                std::vector<LegacyExportField> fields;
+                                syncScriptExports(source, fields);
+                                for (const auto& f : fields) {
+                                    members.push_back(
+                                        {f.name, typeName + "." + f.name + ": " + f.type, f.type});
+                                }
+                                const std::regex function(
+                                    R"(\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)\n]*)\))");
+                                for (std::sregex_iterator
+                                         it(source.begin(), source.end(), function),
+                                     end;
+                                     it != end;
+                                     ++it) {
+                                    members.push_back({(*it)[1],
+                                                       typeName + "." + (*it)[1].str() + "(" +
+                                                           (*it)[2].str() + ")",
+                                                       ""});
+                                }
+                            }
+                        } catch (const std::exception&) {
+                        }
+                        completionTypes.addProjectType(typeName, std::move(members));
                     }
                     auto* folder = &scriptTree;
                     const std::filesystem::path path(file);
@@ -82,7 +141,9 @@ class ScriptEditor {
                 ImGui::PushID(file.c_str());
                 if (ImGui::Selectable((std::string(assetIcon(file)) + "  " +
                                        std::filesystem::path(file).filename().string())
-                                          .c_str())) {
+                                          .c_str(),
+                                      treeSelection_ == file)) {
+                    treeSelection_ = file;
                     try {
                         open(assets.resolve(file));
                     } catch (const std::exception& e) {
@@ -92,10 +153,28 @@ class ScriptEditor {
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("%s", file.c_str());
                 }
+                if (ImGui::BeginPopupContextItem("Script file actions")) {
+                    treeSelection_ = file;
+                    if (ImGui::MenuItem("Rename...", "F2")) {
+                        requestFileAction(assets, file, true);
+                    }
+                    if (ImGui::MenuItem("Delete...", "Delete")) {
+                        requestFileAction(assets, file, false);
+                    }
+                    ImGui::EndPopup();
+                }
                 ImGui::PopID();
             }
         };
         drawFolder(drawFolder, scriptTree);
+        if (ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput && !treeSelection_.empty()) {
+            if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+                requestFileAction(assets, treeSelection_, true);
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+                requestFileAction(assets, treeSelection_, false);
+            }
+        }
         if (scriptTree.folders.empty() && scriptTree.files.empty()) {
             ImGui::TextDisabled("No scripts in this project");
         }
@@ -117,7 +196,9 @@ class ScriptEditor {
         static const std::regex receiverPattern(
             R"((\w+(?:\s*[.:]\s*\w+\s*\([^()\n]*\))?)\s*[.:]\s*$)");
         const auto cleanPrefix = ScriptCompletion::Types::codeOnly(prefix);
-        if (std::regex_search(cleanPrefix, match, receiverPattern)) {
+        static const std::regex annotation(R"((?:\blocal\s+|[(,]\s*)\w+\s*:\s*$)");
+        const bool typeAnnotation = std::regex_search(cleanPrefix, annotation);
+        if (!typeAnnotation && std::regex_search(cleanPrefix, match, receiverPattern)) {
             memberContext = true;
             const std::string receiver = match[1];
             type = completionTypes.infer(receiver, variables);
@@ -346,6 +427,27 @@ class ScriptEditor {
         exitReady = false;
         return result;
     }
+    std::pair<std::string, bool> takeFileAction() {
+        return std::exchange(fileAction_, {});
+    }
+    void
+    remapAssetPaths(const AssetManager& assets, const std::string& from, const std::string& to) {
+        const auto root = std::filesystem::weakly_canonical(assets.root);
+        const auto old = (root / from).lexically_normal();
+        const auto next = (root / to).lexically_normal();
+        for (auto& doc : documents) {
+            const auto relative = doc->path.lexically_relative(old);
+            if (!relative.empty() && *relative.begin() != "..") {
+                doc->path = (next / relative).lexically_normal();
+            }
+        }
+        if (treeSelection_ == from) {
+            treeSelection_ = to;
+        } else if (treeSelection_.rfind(from + "/", 0) == 0) {
+            treeSelection_ = to + treeSelection_.substr(from.size());
+        }
+        browserRefreshAt = -10;
+    }
     void show() {
         visible = true;
     }
@@ -457,8 +559,31 @@ class ScriptEditor {
                                 1.f, availableHeight - errorsHeight - dividerHeight - gap * 2);
                             ImGui::BeginChild(
                                 "Source area", {0, sourceHeight}, ImGuiChildFlags_Borders);
+                            const bool sourceHovered =
+                                ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+                            const bool sourceFocused =
+                                ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+                            auto& zoomIO = ImGui::GetIO();
+                            if (zoomIO.KeyCtrl) {
+                                float change = 0;
+                                if (sourceHovered && zoomIO.MouseWheel != 0) {
+                                    change += zoomIO.MouseWheel;
+                                    zoomIO.MouseWheel = 0;
+                                }
+                                if (sourceFocused) {
+                                    if (ImGui::IsKeyPressed(ImGuiKey_Equal) ||
+                                        ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) {
+                                        change += 1;
+                                    }
+                                    if (ImGui::IsKeyPressed(ImGuiKey_Minus) ||
+                                        ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) {
+                                        change -= 1;
+                                    }
+                                }
+                                fontSize_ = std::clamp(fontSize_ + change, 8.f, 48.f);
+                            }
                             if (editorCodeFont) {
-                                ImGui::PushFont(editorCodeFont, 17.0f);
+                                ImGui::PushFont(editorCodeFont, fontSize_);
                             }
                             doc->editor.Render("Source", {0, 0});
                             if (editorCodeFont) {

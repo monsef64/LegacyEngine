@@ -112,6 +112,15 @@ class AssetBrowser {
     const std::set<std::string>& selectedAssets() const {
         return selectedAssets_;
     }
+    void requestScriptFileAction(const std::string& path, bool rename) {
+        clearAssetSelection();
+        focusAsset(path);
+        currentFolder = std::filesystem::path(path).parent_path().generic_string();
+        listingUntil_ = 0;
+        renameRequested_ = rename;
+        deleteRequested_ = !rename;
+        panelOpen[5] = true;
+    }
     AssetManager assets;
     Entity prefabCreation;
     std::string editPrefabRequest, spawnPrefabRequest, editCubemapRequest, spawnModelRequest,

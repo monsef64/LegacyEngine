@@ -1,7 +1,7 @@
 #pragma once
 #include "assets/assets.hpp"
 
-void generateMeshLODs(const AssetManager& assets, const std::string& path);
+bool generateMeshLODs(const AssetManager& assets, const std::string& path);
 
 #include "project/json_io.hpp"
 // Offline, chunk-bounded simplification in source bind-node space. No files or

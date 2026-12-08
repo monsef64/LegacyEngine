@@ -55,6 +55,7 @@ class LuauVM {
                    MeshHandle cone = {},
                    MeshHandle plane = {});
     bool bindObject(Entity entity);
+    bool bindScriptTypes(const std::vector<std::string>& names);
     bool bindExports(const std::vector<LegacyExportField>& fields);
     void nameScript(Entity entity, const std::string& path);
     static int pushNamedScript(lua_State* caller, World& world, Entity entity, const char* name);

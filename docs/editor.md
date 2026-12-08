@@ -327,7 +327,7 @@ versions, nested dependency notices, and the refresh command.
 
 ## Terrain foliage and mesh workflow
 
-Terrain tools has separate Grass and Trees painting tabs, including GPU-instanced
+The Terrain component has separate Grass and Trees painting tabs, including GPU-instanced
 placements and five generated grass test cutouts. New imported models use `.mesh`,
 with `.lemesh` backward compatibility. See the
 [terrain foliage and mesh guide](../docs/manual/terrain-foliage-and-mesh-assets.md)
@@ -375,10 +375,8 @@ scale gizmo. Uniform spheres retain the exact sphere collider; non-uniform spher
 use a bounded convex ellipsoid approximation for collision. Collider wireframes
 follow the ellipsoid dimensions. Existing objects are not automatically rescaled.
 
-Terrain tools docks into the Hierarchy dock node when it appears, sharing the tab
-bar rather than covering Hierarchy in a floating window. Click either tab to
-switch. Reset Layout also places Terrain tools beside Hierarchy. The panel can
-still be manually undocked; reopening it docks it with Hierarchy again.
+Terrain editing controls are embedded in the Terrain component in the Inspector;
+there is no separate Terrain tools window or dock tab.
 
 ### Layer collision matrix
 
@@ -398,7 +396,7 @@ symmetrically, including terrain colliders and stationary trigger overlaps.
 - Add two layers, assign a falling rigid body and floor, and disable their pair.
   Verify pass-through; enable again and verify contact. Check same-layer diagonal,
   triggers (including stationary ones), terrain colliders and save/reopen behavior.
-- Select terrain and verify Terrain tools and Hierarchy share one tab strip, both
+- Select terrain and verify its controls are embedded in the Terrain component
   in an existing layout and after Reset Layout.
 - Alt-Tab during Play: simulation/audio should pause and CPU/GPU usage should drop.
   Return after several seconds: no time jump or stuck keys. Test with the external
@@ -498,9 +496,8 @@ for the selected camera frustum lines, which remain visible for orientation.
 
 ### Terrain tools and folder deletion
 
-Selecting a Terrain no longer opens Terrain tools automatically. Use **Open terrain
-tools** in its Inspector to open the panel. Creating/adding a Terrain can still
-open its tools as part of that explicit creation action.
+Selecting a Terrain exposes its editing controls directly in the Terrain
+component. Expand the component for sculpting, painting, foliage and asset tools.
 
 Folder deletion first attempts the normal Trash/bin operation with Undo support.
 If that fails, the Assets browser offers a separate **Permanently delete** warning
@@ -1490,7 +1487,7 @@ actions; this change does not add batch trash or batch undo.
 
 ## Resizing terrain without stretching textures
 
-In Terrain tools, edit Resize terrain and click Apply terrain size. The horizontal
+In the Terrain component, edit Resize terrain and click Apply terrain size. The horizontal
 footprint changes without replacing height samples or painted layer weights.
 Foliage X/Z positions scale with the footprint, render/collision bounds are rebuilt,
 and baked terrain lightmaps are invalidated. The terrain edit participates in the
@@ -1511,36 +1508,19 @@ were run.
   terrain descendants). Origin mode is unchanged.
 - Changing Static, Tag or Layer queues a blocking confirmation: selected objects only,
   include all descendants, or cancel. Multi-selection uses the same confirmation.
-- Selected point/spot lights show a source-radius ring and draggable point. Spot
-  lights also expose length and outer-cone radius points. Directional lights show an
-  aim point: click it, then click visible world geometry; Escape cancels aiming.
+- Selected point lights show a wire sphere with six range handles. Spotlights show
+  four cone sides and an end circle: drag its upper dot for range or right dot for
+  cone radius. Directional lights aim at visible geometry while their dot is held;
+  releasing ends the gesture. Source radius remains an Inspector property.
 - Right-click an individual Camera Effects header, even when collapsed, to reset
   that effect's enable flag and its parameters without resetting other effects.
 
-### Screen-space water
+### Water rendering
 
-Water/River shader style 8 adds general GLSL screen-space water in
-`data/shaders/environment.vert` and `environment.frag`. It supports None/Simple/Traced
-refraction, screen-space reflections with sky fallback, Beer-Lambert absorption,
-IOR Fresnel/total internal reflection, and depth-based shore fading/foam. Scene
-colour/depth are copied once per view only when this style is visible; ray marching
-is bounded to 64..1024 steps. Only visible opaque scene surfaces can be traced;
-off-screen/occluded information and other transparent water layers are unavailable.
-
-This is an engine adaptation, not a feature-identical port of the supplied Godot
-shader: it retains the engine's analytic world-space displacement and dual procedural
-surface detail rather than adding the supplied shader's height/normal/edge texture
-map slots. Buoyancy continues to match the engine's analytic displacement.
-
-Environment shader programs compile automatically on first use. Their GLSL files
-are checked once per second while rendering; appearing/changed source files trigger
-compilation/linking, preserving the previous program if replacement fails. Existing
-engine shader programs also compile their GLSL on initialization; there is no required
-manual offline shader compilation step. This does not add a project custom-shader
-asset importer or a general shader graph.
-
-Validation for these changes is formatting/static inspection only. No local build,
-shader compiler, test suite, or runtime was run.
+Screen-space water has been removed. Water uses the existing lightweight styles
+(Classic through Industrial canal), without scene-colour/depth snapshots or traced
+refraction/reflections. Saved style 8 selections migrate to Classic on load.
+Engine shaders still compile automatically when initialized.
 
 ### Named script components
 
@@ -1568,3 +1548,85 @@ the first attachment, while named script lookups resolve individual scripts.
 
 Validation: formatting and static diff inspection only; no builds, tests, script
 execution, or runtime runs performed.
+
+### Terrain component, editor zoom and light LOD
+
+All terrain sculpt/paint, grass/tree, asset save/load, heightmap import and resize
+controls now live directly in the Terrain component. There is no Terrain tools
+window or dock tab. Collapsing the component stops its brush. With the brush off,
+four blue footprint-edge dots resize the square terrain (1..10000 metres), retaining
+height samples, texture density and foliage placement proportions. Positive edges
+keep the origin corner fixed; negative edges keep the opposite far corner fixed.
+
+River curve points are under a collapsed **Curve points** dropdown. Expand it to
+show/edit all points and add/remove points.
+
+In the script source editor, **Ctrl++ / Ctrl+-** (including keypad +/-), or **Ctrl +
+mouse wheel** over the source, changes the code font from 8 to 48 pixels. The zoom
+is shared by open script tabs for the current session; it does not change other
+editor fonts or source text.
+
+Project script filename stems are suggested as component types, with exported
+fields and plain global functions offered as members. Names must be valid Luau
+identifiers, and cannot replace built-in globals/types. For example, when
+`FPSController.luau` is attached to the object:
+
+```lua
+local fps: FPSController = self:getComponent(FPSController)
+-- Equivalent lookup: self:getComponent("FPSController")
+```
+
+The annotation is authoring information, not automatic instantiation. A lookup
+returns nil if that script is absent or disabled. Script calls retain the existing
+cross-VM scalar-only bridge restrictions. Suggestions use saved source, refreshed
+with the script browser; they are not full cross-file semantic analysis.
+
+Point/spot **Light LOD** is enabled by default, with per-light opt-out and editable
+light/shadow cull distances. Distances start outside the influence sphere, so lights
+still covering the camera are not culled. Shadow quality drops at 50% and 75% of its
+LOD distance, then realtime shadows stop; light intensity fades smoothly over the
+last 20% of its cull distance. Directional lights and baked lightmaps are unchanged.
+LOD is evaluated per camera without mutating authored light settings. JSON version
+34 preserves these settings and continues to load earlier scenes.
+
+Only formatting/static checks were performed for these changes. No build, shader
+compilation, script execution, tests or runtime verification was run.
+
+### Script file actions and desktop launching
+
+Script Editor is opened from **Windows > Script Editor**; its old Settings
+code-editor selector has been removed. In the script file tree, use the context
+menu or **F2** to rename and **Delete** to move a script to Trash through the Assets
+operation/history path. Rename/delete require saving or closing a dirty tab first.
+Clean tabs follow file/folder renames and close when their files disappear.
+
+Help searches packaged/generated offline HTML documentation and falls back to the
+GitHub manual if it is missing. Linux launching uses `xdg-open` / `gio open`, with
+SDL URL handling as a final fallback; Windows/macOS file-manager actions use
+Explorer/Finder. Linux file reveal opens the containing directory. Desktop helper
+startup errors are surfaced, but a helper accepting a request is not proof that a
+browser/file-manager window opened (desktop/session configuration still matters).
+
+Standalone Mesh LOD generation first preserves borders, then retries with movable
+borders and a 5% extent-relative error limit if reduction stalls. Attribute seams
+remain split; streamed/chunk LOD borders remain locked. Levels must decrease in
+index count. Irreducible/tiny meshes are a successful no-op, not an exception, and
+existing LOD assignments are kept. This does not guarantee requested percentages
+for every topology or add destructive seam welding.
+
+### Baked-only static point/spot sources
+
+A Static point/spot light with an accepted bake manifest and available, nonempty
+direct atlases is now omitted from realtime light gathering. It does not consume
+realtime light/shadow slots, re-light dynamic receivers, add realtime specular, or
+modify the baked atlas through a moving realtime shadow mask. Both render gathering
+and shadow-streaming demand use this rule; meshes, terrain and foliage share the
+resulting light list. Directional-light mixed behavior is unchanged.
+
+Unbaked lights, Dynamic mode, and missing/unreadable/unsupported manifests or
+missing direct atlases retain realtime fallback. Bake availability is cached for
+one second per manifest and project. Legacy `@legacy` markers without a specific
+manifest retain the older receiver-specific path until rebaked. Baked snapshots
+stay static when their source is moved; rebake to update their illumination.
+
+Validation was formatting/static inspection only. No build or runtime test was run.

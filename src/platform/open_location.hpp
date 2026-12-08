@@ -1,39 +1,37 @@
 #pragma once
-#include <SDL3/SDL.h>
-#include <filesystem>
-#include <stdexcept>
-#include <string>
+#include "platform/desktop_open.hpp"
 
-// Launch the desktop file manager without shell interpolation. Assets open their
-// containing folder; directories open themselves. Never create missing paths.
+// No shell interpolation. Windows/macOS reveal files; Linux opens their parent.
 inline void openLocation(const std::filesystem::path& path) {
-    auto folder = std::filesystem::absolute(path);
-    if (!std::filesystem::exists(folder)) {
+    const auto absolute = std::filesystem::absolute(path);
+    if (!std::filesystem::exists(absolute)) {
         throw std::runtime_error("Location no longer exists");
     }
-    if (!std::filesystem::is_directory(folder)) {
-        folder = folder.parent_path();
+    const bool directory = std::filesystem::is_directory(absolute);
+#ifdef _WIN32
+    const auto native = absolute.string();
+    const char* folderArgs[]{"explorer.exe", native.c_str(), nullptr};
+    const char* fileArgs[]{"explorer.exe", "/select,", native.c_str(), nullptr};
+    if (launchDesktopCommand(directory ? folderArgs : fileArgs)) {
+        return;
     }
-    auto raw = folder.generic_u8string();
-    std::string encoded;
-    constexpr char hex[] = "0123456789ABCDEF";
-    for (unsigned char c : raw) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-            c == '/' || c == ':' || c == '-' || c == '_' || c == '.' || c == '~') {
-            encoded += char(c);
-        } else {
-            encoded += '%';
-            encoded += hex[c >> 4];
-            encoded += hex[c & 15];
-        }
+#elif defined(__APPLE__)
+    const auto native = absolute.string();
+    const char* folderArgs[]{"open", native.c_str(), nullptr};
+    const char* fileArgs[]{"open", "-R", native.c_str(), nullptr};
+    if (launchDesktopCommand(directory ? folderArgs : fileArgs)) {
+        return;
     }
-    std::string uri;
-    if (encoded.rfind("//", 0) == 0) {
-        uri = "file:" + encoded; // UNC share
-    } else {
-        uri = (encoded.front() == '/' ? "file://" : "file:///") + encoded;
+#else
+    const auto folder = (directory ? absolute : absolute.parent_path()).string();
+    const char* xdg[]{"xdg-open", folder.c_str(), nullptr};
+    if (launchDesktopCommand(xdg)) {
+        return;
     }
-    if (!SDL_OpenURL(uri.c_str())) {
-        throw std::runtime_error(std::string("Cannot open location: ") + SDL_GetError());
+    const char* gio[]{"gio", "open", folder.c_str(), nullptr};
+    if (launchDesktopCommand(gio)) {
+        return;
     }
+#endif
+    openDesktopURL(desktopFileURL(directory ? absolute : absolute.parent_path()));
 }

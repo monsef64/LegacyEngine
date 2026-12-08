@@ -12,7 +12,6 @@ namespace Terrains {
 template <class T>
 using PayloadVector = std::vector<T, LowMemory::TrackedAllocator<T, LowMemory::Tag::Level>>;
 template <class... Args> inline std::shared_ptr<struct Data> makeData(Args&&... args);
-inline bool openTools = false;
 inline constexpr int chunkCells = 16;
 inline unsigned nextRevision() {
     static std::atomic<unsigned> value{1};

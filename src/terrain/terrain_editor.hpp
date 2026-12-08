@@ -268,6 +268,11 @@ class Editor {
         }
         stroke_ = {};
     }
+    void hide(World& world, Entity selected, EditorHistory& history) {
+        finish(world, selected, history);
+        visible_ = false;
+        enabled_ = false;
+    }
     void draw(World& world,
               Entity selected,
               const AssetManager& assets,
@@ -287,25 +292,12 @@ class Editor {
             selected_ = selected;
             enabled_ = false;
         }
-        if (openTools) {
-            visible_ = true;
-            openTools = false;
-        }
+        visible_ = true;
         if (!editable) {
             finish(world, selected, history);
             enabled_ = false;
         }
-        if (!visible_) {
-            return;
-        }
-        if (dockedEditor) {
-            if (auto* hierarchy = ImGui::FindWindowByName("Hierarchy");
-                hierarchy && hierarchy->DockId) {
-                ImGui::SetNextWindowDockID(hierarchy->DockId, ImGuiCond_Appearing);
-            }
-        }
-        ImGui::SetNextWindowSize(ImVec2(360, 600), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Terrain tools", &visible_)) {
+        {
             ImGui::BeginDisabled(!editable);
             auto& terrain = world.get<Terrain>(selected);
             if (ImGui::BeginTabBar("Terrain tabs")) {
@@ -325,7 +317,6 @@ class Editor {
             if (tab_ > 0) {
                 foliageUI(terrain, assets, allowSave);
                 ImGui::EndDisabled();
-                ImGui::End();
                 return;
             }
 
@@ -513,7 +504,6 @@ class Editor {
             }
             ImGui::EndDisabled();
         }
-        ImGui::End();
         if (!visible_ || !enabled_) {
             finish(world, selected, history);
         }

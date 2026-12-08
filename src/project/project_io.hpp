@@ -958,6 +958,16 @@ inline std::string encode(World& world,
         if (world.has<PrefabMember>(entities[i])) {
             document["objects"][i]["components"]["PrefabMember"] = Json::object();
         }
+        auto writeLOD = [&](const char* name, const LightSettings* light) {
+            if (light) {
+                auto& j = document["objects"][i]["components"][name];
+                j["lodEnabled"] = light->lodEnabled;
+                j["lodDistance"] = light->lodDistance;
+                j["lodShadowDistance"] = light->lodShadowDistance;
+            }
+        };
+        writeLOD("PointLight", world.tryGet<PointLight>(entities[i]));
+        writeLOD("SpotLight", world.tryGet<SpotLight>(entities[i]));
         if (const auto* scripts = world.tryGet<LuauScript>(entities[i])) {
             require(scripts->additional.size() < 64);
             auto& serialized = document["objects"][i]["components"]["LuauScript"];
@@ -1026,6 +1036,11 @@ inline std::string encode(World& world,
             entities.begin(), entities.end(), [&](Entity e) { return world.has<LuauScript>(e); })) {
         document["version"] = 33;
     }
+    if (std::any_of(entities.begin(), entities.end(), [&](Entity e) {
+            return world.has<PointLight>(e) || world.has<SpotLight>(e);
+        })) {
+        document["version"] = 34;
+    }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
     return text;
@@ -1060,6 +1075,17 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
                 require(components.at("PrefabMember").is_object());
                 result.world.add(entities[i], PrefabMember{});
             }
+            auto readLOD = [&](const char* name, LightSettings* light) {
+                if (light) {
+                    const auto& j = components.at(name);
+                    light->lodEnabled = j.value("lodEnabled", true);
+                    light->lodDistance = j.value("lodDistance", 100.f);
+                    light->lodShadowDistance = j.value("lodShadowDistance", 50.f);
+                    require(validLight(*light));
+                }
+            };
+            readLOD("PointLight", result.world.tryGet<PointLight>(entities[i]));
+            readLOD("SpotLight", result.world.tryGet<SpotLight>(entities[i]));
             if (components.contains("LuauScript")) {
                 const auto& stored = components.at("LuauScript");
                 const Json attachments = stored.is_array() ? stored : Json::array({stored});
@@ -1156,7 +1182,7 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
     // Validate the document envelope before attempting property repair.
     require(document.is_object() && document.at("format") == "LegacyEngine" &&
             document.at("version").is_number_integer() && document.at("version").get<int>() >= 9 &&
-            document.at("version").get<int>() <= 33 && document.at("objects").is_array() &&
+            document.at("version").get<int>() <= 34 && document.at("objects").is_array() &&
             document.at("objects").size() <= maxObjects);
     auto tryDecode = [&](const Json& candidate, Loaded& target) {
         try {
