@@ -25,7 +25,7 @@ def comments(source, target):
               if any(term in block.lower() for term in
                      ('permission is hereby granted', 'redistribution and use',
                       'anyone is free to copy', "this software is provided 'as-is'",
-                      'alternative a - mit license', 'permission is granted to anyone'))]
+                      'alternative a - mit license'))]
     if not blocks:
         raise RuntimeError(f'License comment not found in {source}')
     destination = out / target
@@ -64,8 +64,7 @@ for dependency, subtree in [('sdl3', 'src')]:
     for path in sorted(source.rglob('*')):
         if path.is_file() and path.name.lower().startswith(('license', 'unlicense', 'copying', 'notice')):
             copy(path, Path(dependency + '-bundled') / path.relative_to(source))
-for name in ('tinyobj_loader_c.h', 'cgltf.h', 'm3d.h', 'vox_loader.h', 'stb_image_write.h'):
-    comments(ROOT / 'third_party/raylib_models/external' / name, 'model-loaders/' + name + '.txt')
-for name in ('rmodels.upstream.c', 'raylib.h', 'raymath.h'):
-    comments(ROOT / 'third_party/raylib_models' / name, 'raylib-models/' + name + '.txt')
+for name in ('tinyobj_loader_c.h', 'm3d.h', 'vox_loader.h'):
+    comments(ROOT / 'third_party/model_loaders' / name, 'model-loaders/' + name + '.txt')
+copy(ROOT / 'third_party/ufbx/LICENSE', 'ufbx.txt')
 print(f'Refreshed notices in {out}')

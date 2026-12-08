@@ -12,8 +12,9 @@ license remains in the repository/package root `LICENSE`.
 | Monocypher | 4.0.2, used under BSD-2-Clause | Monocypher.txt |
 | SDL | release-3.4.20 (CMake default) | SDL3.txt |
 | Jolt Physics | v5.3.0 | Jolt.txt |
-| raylib rmodels / raymath / private raylib types | pinned 448c1fd20556dab41dd9f27252d56763065a6f27, zlib/libpng; altered CPU-only source | raylib-models/*.txt |
-| tinyobj_loader_c / cgltf / Model3D / vox_loader / stb_image_write | pinned raylib rmodels parser headers; see third_party/raylib_models/UPSTREAM.md | model-loaders/*.txt |
+| tinyobj_loader_c | pinned upstream; see third_party/model_loaders/UPSTREAM.md | model-loaders/tinyobj_loader_c.h.txt |
+| Model3D / vox_loader | pinned raylib headers; see third_party/model_loaders/UPSTREAM.md | model-loaders/*.txt |
+| ufbx | 0.24.0; see third_party/ufbx/UPSTREAM.md | ufbx.txt |
 | zlib | v1.3.1 standalone; portable public-header fallback in third_party/zlib-headers | zlib.txt |
 | meshoptimizer | v0.22 | meshoptimizer.txt |
 | Recast Navigation / Detour | v1.6.0 | RecastNavigation.txt |

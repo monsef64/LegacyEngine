@@ -45,7 +45,7 @@ class ProjectDialog {
     void showImport(SDL_Window* window) {
         const std::string extensions = modelImportExtensions();
         const Filter filters[]{{"3D Models", extensions.c_str()},
-                               {"glTF / GLB", "gltf;glb"},
+                               {"FBX", "fbx"},
                                {"Model3D", "m3d"},
                                {"MagicaVoxel", "vox"},
                                {"Wavefront OBJ", "obj"},

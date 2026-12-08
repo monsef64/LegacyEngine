@@ -104,9 +104,13 @@ void finishMesh(Mesh& m) {
 }
 Scene load(const std::filesystem::path& file) {
     if (!importableModel(file)) {
-        throw std::runtime_error("Supported models: OBJ, glTF/GLB, M3D, VOX");
+        throw std::runtime_error("Supported models: OBJ, FBX, M3D, VOX");
     }
-    auto result = loadRaylib(file);
+    auto ext = AssetManager::extension(file);
+    auto result = ext == ".obj"   ? loadObj(file)
+                  : ext == ".fbx" ? loadFbx(file)
+                  : ext == ".m3d" ? loadM3d(file)
+                                  : loadVox(file);
     result.dependencies.insert(std::filesystem::weakly_canonical(file));
     auto settings = std::filesystem::path(file.string() + ".import.json");
     if (std::filesystem::is_regular_file(settings)) {
@@ -119,7 +123,7 @@ Scene load(const std::filesystem::path& file) {
     if (result.meshes.empty()) {
         throw std::runtime_error("Model contains no triangle geometry");
     }
-    // File node arrays (especially glTF) need not be parent-before-child.
+    // File node arrays need not be parent-before-child.
     // Remap every reference into the ordering required by the runtime skeleton.
     DocumentArray<int> ids(result.nodes.size(), -1);
     Json ordered = Json::array();

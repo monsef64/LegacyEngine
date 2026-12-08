@@ -46,8 +46,7 @@ using ModelDocumentCache = std::map<std::string, std::shared_ptr<const Json>>;
 inline std::shared_ptr<const Json> sharedModelDocument(const AssetManager& assets,
                                                        const std::string& path) {
     if (!modelAsset(path)) {
-        throw std::runtime_error(
-            "Expected an OBJ, GLB, glTF, M3D, VOX or legacy engine model asset");
+        throw std::runtime_error("Expected an OBJ, FBX, M3D, VOX or legacy engine model asset");
     }
     const auto container = assetContainerPath(path).generic_string();
     auto root = embeddedAsset(path)

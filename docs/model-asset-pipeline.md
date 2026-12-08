@@ -1,3 +1,6 @@
+> Historical pipeline design notes: current source import formats are OBJ, FBX
+> (ufbx), M3D and VOX. glTF/GLB decoding was removed; see [models.md](models.md).
+
 # Offline model pipeline: compact, streamed, CPU-discardable assets
 
 ## Status and goals

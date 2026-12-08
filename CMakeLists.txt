@@ -200,12 +200,12 @@ if(NOT PRECOMPILED_LIBS)
 endif()
 
 add_library(legacy_models STATIC src/models/model_import.cpp
-  src/models/source_scene.cpp src/models/source_raylib.cpp
-  third_party/raylib_models/rmodels_cpu.c third_party/raylib_models/cpu_memory.c)
+  src/models/source_scene.cpp src/models/source_obj.cpp src/models/source_fbx.cpp third_party/ufbx/ufbx.c
+  src/models/source_m3d.cpp src/models/source_vox.cpp)
+set_target_properties(legacy_models PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(legacy_models PUBLIC src)
 target_sources(legacy_models PRIVATE src/models/mesh_lod.cpp src/models/texture_mips.cpp)
-target_include_directories(legacy_models PRIVATE third_party/stb third_party/raylib_models)
-set_target_properties(legacy_models PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_include_directories(legacy_models PRIVATE third_party/stb third_party/model_loaders third_party/ufbx)
 target_link_libraries(legacy_models PUBLIC legacy_json PRIVATE meshoptimizer)
 
 # Opt-in allocation poisoning and shutdown leak diagnostics for low-memory adopters.

@@ -1,2 +1,0 @@
-# Preserve the exact upstream snapshot, including its original whitespace.
-third_party/raylib_models/rmodels.upstream.c -whitespace
