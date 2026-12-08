@@ -4,6 +4,7 @@
 // renderer and the physics pick the changes up on the next frame.
 
 #pragma once
+#include <cctype>
 
 #include "animation/animation_component.hpp"
 #include "animation/animator_component.hpp"
@@ -125,7 +126,7 @@ struct ScriptReference {
 using ScriptField = std::variant<bool, int, float, std::string, Vec3, ScriptReference>;
 
 // Luau source asset. Runtime VM state is never serialized.
-struct LuauScript {
+struct ScriptAttachment {
     std::string path;
     bool enabled = true;
     using FieldNode = std::pair<const std::string, ScriptField>;
@@ -135,6 +136,95 @@ struct LuauScript {
              LowMemory::TrackedAllocator<FieldNode, LowMemory::Tag::Level>>
         fields;
 };
+
+// Storage only: each attachment is presented as its own named component.
+// The inherited first slot preserves legacy native/scene Script API access.
+struct LuauScript : ScriptAttachment {
+    std::vector<ScriptAttachment> additional;
+    LuauScript() = default;
+    LuauScript(std::string source, bool active = true) {
+        path = std::move(source);
+        enabled = active;
+    }
+};
+inline std::vector<ScriptAttachment*> scriptSlots(LuauScript& scripts) {
+    std::vector<ScriptAttachment*> result{&scripts};
+    for (auto& script : scripts.additional) {
+        result.push_back(&script);
+    }
+    return result;
+}
+inline std::vector<const ScriptAttachment*> scriptSlots(const LuauScript& scripts) {
+    std::vector<const ScriptAttachment*> result{&scripts};
+    for (const auto& script : scripts.additional) {
+        result.push_back(&script);
+    }
+    return result;
+}
+inline bool scriptSourcePath(const std::string& path) {
+    const auto dot = path.find_last_of('.');
+    if (dot == std::string::npos) {
+        return false;
+    }
+    auto ext = path.substr(dot);
+    for (auto& c : ext) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return ext == ".luau" || ext == ".lua" || ext == ".ls";
+}
+inline bool attachScript(World& world, Entity entity, const std::string& path) {
+    if (!world.alive(entity) || path.size() > 4096 || path.find('\0') != std::string::npos ||
+        path.empty() || path.front() == '/' || path.find(':') != std::string::npos ||
+        path.find('\\') != std::string::npos || path == ".." || path.rfind("../", 0) == 0 ||
+        path.find("/../") != std::string::npos || !scriptSourcePath(path)) {
+        return false;
+    }
+    auto* scripts = world.tryGet<LuauScript>(entity);
+    if (!scripts) {
+        world.add(entity, LuauScript{path});
+        return true;
+    }
+    // Named script lookups must remain unambiguous on an object.
+    auto name = [](const std::string& p) {
+        auto start = p.find_last_of("/\\");
+        start = start == std::string::npos ? 0 : start + 1;
+        return p.substr(start, p.find_last_of('.') - start);
+    };
+    for (const auto* item : scriptSlots(*scripts)) {
+        if (!item->path.empty() && name(item->path) == name(path)) {
+            return false;
+        }
+    }
+    if (scripts->path.empty()) {
+        scripts->path = path;
+        scripts->enabled = true;
+        scripts->fields.clear();
+    } else {
+        if (scripts->additional.size() >= 63) {
+            return false;
+        }
+        ScriptAttachment item;
+        item.path = path;
+        scripts->additional.push_back(std::move(item));
+    }
+    return true;
+}
+inline void removeScriptSlot(World& world, Entity entity, std::size_t index) {
+    auto* scripts = world.tryGet<LuauScript>(entity);
+    if (!scripts) {
+        return;
+    }
+    if (index == 0) {
+        if (scripts->additional.empty()) {
+            world.remove<LuauScript>(entity);
+            return;
+        }
+        static_cast<ScriptAttachment&>(*scripts) = std::move(scripts->additional.front());
+        scripts->additional.erase(scripts->additional.begin());
+    } else if (index <= scripts->additional.size()) {
+        scripts->additional.erase(scripts->additional.begin() + index - 1);
+    }
+}
 
 struct EditorComponentPayload {
     Entity entity;
@@ -227,6 +317,7 @@ struct CharacterController {
     bool isGrounded = false, isJumping = false, isMoving = false, isSprinting = false;
     Vec3 movement;
     bool sprintRequested = false, jumpRequested = false;
+    bool jumpAscending = false; // Runtime intent: distinguish a commanded jump from contact lift.
 };
 struct FPSCamera {
     bool isFreecam = true, mouseLook = true;

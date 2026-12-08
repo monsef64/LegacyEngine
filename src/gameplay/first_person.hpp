@@ -29,7 +29,22 @@ inline void updateCharacterControllers(World& world, Physics& physics) {
                            LayerSettings::collide(LayerSettings::effective(world, e),
                                                   LayerSettings::effective(world, target));
                 });
-            c.isGrounded = body.linearVelocity.y <= .1f && grounded && groundHit.normal.y > .55f;
+            if (body.linearVelocity.y <= 0) {
+                c.jumpAscending = false;
+            }
+            const bool supported = grounded && groundHit.normal.y > .55f;
+            // Capsule/edge contact can inject a small upward velocity on a riser.
+            // Remove only micro-lift while still touching walkable support, never
+            // intentional jump ascent, falling, or substantial external impulses.
+            const auto* supportBody =
+                supported ? world.tryGet<RigidBody>(groundHit.entity) : nullptr;
+            const float supportY = supportBody ? supportBody->linearVelocity.y : 0.f;
+            const float lift = body.linearVelocity.y - supportY;
+            if (supported && !c.jumpAscending && lift > 0 && lift <= .75f &&
+                groundHit.distance <= halfHeight + .02f) {
+                body.linearVelocity.y = supportY;
+            }
+            c.isGrounded = body.linearVelocity.y - supportY <= .1f && supported;
             Vec3 direction = rotateVector(t.rotation, c.movement);
             direction.y = 0;
             const float length = std::sqrt(dot(direction, direction));
@@ -44,6 +59,7 @@ inline void updateCharacterControllers(World& world, Physics& physics) {
             if (c.jumpRequested && c.canJump && c.isGrounded) {
                 body.linearVelocity.y = c.jumpSpeed;
                 c.isGrounded = false;
+                c.jumpAscending = true;
             }
             c.jumpRequested = false;
             c.isJumping = !c.isGrounded && body.linearVelocity.y > 0;

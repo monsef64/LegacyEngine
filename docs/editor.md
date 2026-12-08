@@ -1466,3 +1466,105 @@ lighting, occlusion and profiler panels are now hover-help popups rather than
 paragraphs in working panels. Essential errors, status and empty states remain
 inline. These changes are source-reviewed only: no builds, tests, screenshots or
 interactive UI validation were performed.
+
+
+## Moving and copying asset selections
+
+Select assets with Ctrl-click, Shift-click ranges, or Ctrl+A in the Assets browser.
+Ctrl+X cuts the selected standalone files/folders and Ctrl+C copies them; navigate
+to the destination and use Ctrl+V, or right-click a folder and choose Paste into
+folder. Drag a selected file/folder onto a folder to move the selection; hold Ctrl
+when dropping to copy instead. Dropping on browser blank space targets the current
+folder. Drops onto scene/inspector targets retain the existing single-asset payload.
+
+Selected descendants of an already selected folder are transferred only once.
+Virtual embedded model members are not independent files and are excluded; transfer
+the owning model instead. Existing destination names are preserved through unique
+suffixes; a move into the same parent is a no-op. Folders cannot be transferred
+inside themselves. Moves use the existing project/world reference-rebasing path,
+and all moved paths notify open animation editors. Copies retain references to
+other original assets outside their own copied tree. Batch operations are not
+transactional: if a later item fails, completed transfers remain and unprocessed
+cut items stay on the clipboard for retry. Rename and Delete remain single-asset
+actions; this change does not add batch trash or batch undo.
+
+## Resizing terrain without stretching textures
+
+In Terrain tools, edit Resize terrain and click Apply terrain size. The horizontal
+footprint changes without replacing height samples or painted layer weights.
+Foliage X/Z positions scale with the footprint, render/collision bounds are rebuilt,
+and baked terrain lightmaps are invalidated. The terrain edit participates in the
+existing Undo history; save the terrain asset to persist it.
+
+Layer texture repeat density uses a separately saved reference span, so resizing
+the terrain does not stretch albedo or normal maps. Object X/Z scale also adjusts
+texture repeat density. Legacy terrain files default the reference span to their
+saved geometry size, preserving their original appearance at unit object scale.
+Heights and foliage instance sizes do not scale when resizing the footprint.
+
+These changes were statically inspected/formatted only; no builds or runtime tests
+were run.
+
+### Hierarchy properties, pivots and light handles
+
+- Center pivot now includes terrain footprint and height bounds (including transformed
+  terrain descendants). Origin mode is unchanged.
+- Changing Static, Tag or Layer queues a blocking confirmation: selected objects only,
+  include all descendants, or cancel. Multi-selection uses the same confirmation.
+- Selected point/spot lights show a source-radius ring and draggable point. Spot
+  lights also expose length and outer-cone radius points. Directional lights show an
+  aim point: click it, then click visible world geometry; Escape cancels aiming.
+- Right-click an individual Camera Effects header, even when collapsed, to reset
+  that effect's enable flag and its parameters without resetting other effects.
+
+### Screen-space water
+
+Water/River shader style 8 adds general GLSL screen-space water in
+`data/shaders/environment.vert` and `environment.frag`. It supports None/Simple/Traced
+refraction, screen-space reflections with sky fallback, Beer-Lambert absorption,
+IOR Fresnel/total internal reflection, and depth-based shore fading/foam. Scene
+colour/depth are copied once per view only when this style is visible; ray marching
+is bounded to 64..1024 steps. Only visible opaque scene surfaces can be traced;
+off-screen/occluded information and other transparent water layers are unavailable.
+
+This is an engine adaptation, not a feature-identical port of the supplied Godot
+shader: it retains the engine's analytic world-space displacement and dual procedural
+surface detail rather than adding the supplied shader's height/normal/edge texture
+map slots. Buoyancy continues to match the engine's analytic displacement.
+
+Environment shader programs compile automatically on first use. Their GLSL files
+are checked once per second while rendering; appearing/changed source files trigger
+compilation/linking, preserving the previous program if replacement fails. Existing
+engine shader programs also compile their GLSL on initialization; there is no required
+manual offline shader compilation step. This does not add a project custom-shader
+asset importer or a general shader graph.
+
+Validation for these changes is formatting/static inspection only. No local build,
+shader compiler, test suite, or runtime was run.
+
+### Named script components
+
+GameObjects can carry multiple Luau scripts. Each appears directly in the Inspector
+as `ExampleController (Script)`, with its own exported fields and enable/remove
+context menu; the old empty **Script** component/picker is no longer offered.
+Use **Add Component > Scripts** for a case-insensitive A–Z list of source names, or
+drop a `.luau`, `.lua`, or `.ls` asset into the object's Inspector. The asset browser's
+**Attach Script to selected object** action appends rather than replaces scripts.
+The **Open script** button uses the configured script editor.
+
+Scripts on the same object must have distinct filename stems so named script
+component lookups stay unambiguous. An already-attached name is disabled in the
+menu. Each attachment has an independent VM, overrides, enable state and lifecycle;
+object collision, mouse, timer, audio, animation and navigation notifications reach
+all enabled attachments. Callback order is unspecified. Existing runtime execution
+limits still apply (128 live script entries; up to 64 attachments per object).
+
+Scene JSON version 33 writes all attachments and accepts legacy single-script
+objects when loading. Older editors cannot open version 33 scenes. Undo, object
+copying, prefab instantiation, reference remapping, asset moves and missing-script
+pruning cover all attachments. The native `LuauScript` storage and legacy generic
+script API remain for backward compatibility; their path/fields access refers to
+the first attachment, while named script lookups resolve individual scripts.
+
+Validation: formatting and static diff inspection only; no builds, tests, script
+execution, or runtime runs performed.

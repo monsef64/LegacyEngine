@@ -46,6 +46,7 @@ struct Data {
 
     int resolution = 129;
     float size = 128;
+    float textureSize = 128; // Reference span for layer repeats, independent of geometry size.
     std::string lightmap;
     mutable LowMemory::ResourceLease lightmapLease;
     PayloadVector<float> heights = PayloadVector<float>(129 * 129, 0);

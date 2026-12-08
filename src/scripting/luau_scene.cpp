@@ -2929,7 +2929,7 @@ int LuauScene::componentNewIndex(lua_State* L) {
             j[key] = bool(lua_toboolean(L, 3));
         } else if (j.at(key).is_number_integer()) {
             auto n = luaL_checkinteger(L, 3);
-            if ((!std::strcmp(key, "shaderStyle") ? (n < 0 || n > 7) : (n < 2 || n > 32))) {
+            if ((!std::strcmp(key, "shaderStyle") ? (n < 0 || n > 8) : (n < 2 || n > 32))) {
                 return luaL_error(L, "Environment integer outside supported range");
             }
             j[key] = n;

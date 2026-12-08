@@ -381,6 +381,21 @@ Vec3 TransformEditor::selectionCenter(World& world, Entity selected, const Asset
             continue;
         }
         const auto& pose = world.get<Transform>(entity);
+        if (const auto* terrain = world.tryGet<Terrain>(entity); terrain && terrain->data) {
+            const auto& data = *terrain->data;
+            if (!data.heights.empty()) {
+                const auto span = std::minmax_element(data.heights.begin(), data.heights.end());
+                for (int i = 0; i < 8; ++i) {
+                    Vec3 p{i & 1 ? data.size : 0.f,
+                           i & 2 ? *span.second : *span.first,
+                           i & 4 ? data.size : 0.f};
+                    include(pose.position + rotateVector(pose.rotation, p * pose.scale),
+                            low,
+                            high,
+                            haveMeshes);
+                }
+            }
+        }
         const auto* mesh = world.tryGet<MeshRenderer>(entity);
         if (!mesh) {
             continue;

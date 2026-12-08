@@ -100,6 +100,7 @@ inline Json document(const Data& d) {
             {"version", 2},
             {"resolution", d.resolution},
             {"size", d.size},
+            {"textureSize", d.textureSize},
             {"heights", d.heights},
             {"weights", d.weights},
             {"layers", layers},
@@ -123,6 +124,10 @@ inline std::shared_ptr<Data> parse(const Json& j) {
     if ((d->resolution != 65 && d->resolution != 129 && d->resolution != 257) ||
         !std::isfinite(d->size) || d->size < 1 || d->size > 10000) {
         throw std::runtime_error("Terrain requires 65/129/257 samples and size 1..10000m");
+    }
+    d->textureSize = j.value("textureSize", d->size); // Preserve legacy terrain appearance.
+    if (!std::isfinite(d->textureSize) || d->textureSize < 1 || d->textureSize > 10000) {
+        throw std::runtime_error("Invalid terrain texture reference size");
     }
     const auto count = std::size_t(d->resolution) * d->resolution;
     if (j.at("heights").size() != count || j.at("weights").size() != count ||

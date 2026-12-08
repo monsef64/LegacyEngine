@@ -92,33 +92,37 @@ inline std::string sceneSignature(World& world,
             scalar(p.texture.size());
             result += p.texture;
         });
-        component(e, LuauScript{}, [&](const LuauScript& script) {
-            scalar(script.enabled);
-            scalar(script.path.size());
-            result += script.path;
-            scalar(script.fields.size());
-            for (const auto& [name, field] : script.fields) {
-                scalar(name.size());
-                result += name;
-                scalar(field.index());
-                std::visit(
-                    [&](const auto& value) {
-                        using T = std::decay_t<decltype(value)>;
-                        if constexpr (std::is_same_v<T, std::string>) {
-                            scalar(value.size());
-                            result += value;
-                        } else if constexpr (std::is_same_v<T, Vec3>) {
-                            vec(value);
-                        } else if constexpr (std::is_same_v<T, ScriptReference>) {
-                            scalar(value.type.size());
-                            result += value.type;
-                            scalar(value.entity.index);
-                            scalar(value.entity.generation);
-                        } else {
-                            scalar(value);
-                        }
-                    },
-                    field);
+        component(e, LuauScript{}, [&](const LuauScript& scripts) {
+            scalar(scripts.additional.size());
+            for (const auto* item : scriptSlots(scripts)) {
+                const auto& script = *item;
+                scalar(script.enabled);
+                scalar(script.path.size());
+                result += script.path;
+                scalar(script.fields.size());
+                for (const auto& [name, field] : script.fields) {
+                    scalar(name.size());
+                    result += name;
+                    scalar(field.index());
+                    std::visit(
+                        [&](const auto& value) {
+                            using T = std::decay_t<decltype(value)>;
+                            if constexpr (std::is_same_v<T, std::string>) {
+                                scalar(value.size());
+                                result += value;
+                            } else if constexpr (std::is_same_v<T, Vec3>) {
+                                vec(value);
+                            } else if constexpr (std::is_same_v<T, ScriptReference>) {
+                                scalar(value.type.size());
+                                result += value.type;
+                                scalar(value.entity.index);
+                                scalar(value.entity.generation);
+                            } else {
+                                scalar(value);
+                            }
+                        },
+                        field);
+                }
             }
         });
         component(e, ObjectTag{}, [&](const ObjectTag& t) {

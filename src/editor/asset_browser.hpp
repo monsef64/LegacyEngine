@@ -118,7 +118,7 @@ class AssetBrowser {
         editAnimationRequest, editAnimatorRequest;
     std::string editScriptRequest;
     std::string selected, currentFolder;
-    std::pair<std::string, std::string> movedAsset;
+    std::vector<std::pair<std::string, std::string>> movedAssets;
     EditorSettings settings;
     std::filesystem::path projectFolder;
     ProjectDialog dialog;
@@ -342,7 +342,11 @@ class AssetBrowser {
             remap(a.model);
         });
 
-        world.each<LuauScript>([&](Entity, LuauScript& script) { remap(script.path); });
+        world.each<LuauScript>([&](Entity, LuauScript& script) {
+            for (auto* item : scriptSlots(script)) {
+                remap(item->path);
+            }
+        });
         world.each<Animator>([&](Entity, Animator& a) { remap(a.controller); });
         world.each<PrefabInstance>([&](Entity, PrefabInstance& link) { remap(link.asset); });
         world.each<MeshRenderer>([&](Entity, MeshRenderer& r) {
@@ -475,22 +479,119 @@ class AssetBrowser {
         });
         remap(currentFolder);
         preview.stop();
-        movedAsset = {selected, relative};
+        movedAssets.emplace_back(selected, relative);
         selected = relative;
         ++modelAssetRevision;
     }
     std::string clipboardPath_, pasteFolder_;
+    std::vector<std::string> clipboardPaths_, dragPaths_;
+    std::filesystem::path dragRoot_;
+    std::vector<std::string> selectionFiles() const {
+        std::set<std::string> paths = selectedAssets_;
+        if (paths.empty() && !selected.empty()) {
+            paths.insert(selected);
+        }
+        std::vector<std::string> result;
+        for (const auto& path : paths) {
+            if (embeddedAsset(path)) {
+                continue; // Virtual members are not filesystem assets.
+            }
+            // A model import sidecar follows its owner through rename/copy.
+            constexpr const char* suffix = ".import.json";
+            if (path.size() > 12 && path.compare(path.size() - 12, 12, suffix) == 0) {
+                const auto owner = path.substr(0, path.size() - 12);
+                if (paths.count(owner) && sourceModelAsset(owner)) {
+                    continue;
+                }
+            }
+            bool covered = false;
+            for (auto parent = std::filesystem::path(path).parent_path(); !parent.empty();
+                 parent = parent.parent_path()) {
+                if (paths.count(parent.generic_string())) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (!covered) {
+                result.push_back(path);
+            }
+        }
+        return result;
+    }
+    void acceptAssetDrop(const std::string& folder) {
+        if (const auto* payload = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
+            if (payload->IsDelivery() && dragRoot_ == assets.root && !dragPaths_.empty()) {
+                clipboardPaths_ = dragPaths_;
+                clipboardPath_ = clipboardPaths_.front();
+                clipboardRoot_ = assets.root;
+                clipboardCut_ = !ImGui::GetIO().KeyCtrl;
+                pasteFolder_ = folder;
+                pasteRequested_ = true;
+            }
+        }
+    }
     std::filesystem::path clipboardRoot_;
     bool clipboardCut_ = false, pasteRequested_ = false;
     void copySelected(bool cut) {
-        if (selected.empty()) {
-            return;
-        }
-        clipboardPath_ = assetContainerPath(selected).generic_string();
+        clipboardPaths_ = selectionFiles();
+        clipboardPath_ = clipboardPaths_.empty() ? std::string{} : clipboardPaths_.front();
         clipboardRoot_ = assets.root;
         clipboardCut_ = cut;
     }
     void pasteAssets(World& world, const std::string& folder) {
+        if (clipboardPaths_.empty() || clipboardRoot_ != assets.root) {
+            throw std::runtime_error("Copy or cut assets from this project first");
+        }
+        if (!std::filesystem::is_directory(assets.resolve(folder))) {
+            throw std::runtime_error("Choose an existing destination folder");
+        }
+        // Validate the whole selection before making filesystem changes.
+        for (const auto& path : clipboardPaths_) {
+            const auto source = assets.resolve(path);
+            if (!std::filesystem::exists(source)) {
+                throw std::runtime_error("Asset no longer exists: " + path);
+            }
+            if (std::filesystem::is_directory(source)) {
+                const auto inside = assets.resolve(folder).lexically_relative(source);
+                if (inside.empty() || *inside.begin() != "..") {
+                    throw std::runtime_error("Cannot transfer a folder inside itself");
+                }
+            }
+        }
+        const auto paths = clipboardPaths_;
+        movedAssets.reserve(movedAssets.size() + paths.size());
+        std::set<std::string> completed;
+        size_t count = 0;
+        try {
+            for (const auto& path : paths) {
+                clipboardPath_ = path;
+                if (clipboardCut_ &&
+                    std::filesystem::path(path).parent_path().generic_string() == folder) {
+                    selected = path; // Moving into the same folder is a no-op, not a rename.
+                } else {
+                    pasteOneAsset(world, folder);
+                }
+                ++count;
+                completed.insert(selected);
+            }
+        } catch (...) {
+            if (clipboardCut_) {
+                clipboardPaths_.erase(clipboardPaths_.begin(), clipboardPaths_.begin() + count);
+            }
+            clipboardPath_ = clipboardPaths_.empty() ? std::string{} : clipboardPaths_.front();
+            selectedAssets_ = std::move(completed);
+            listingUntil_ = 0;
+            throw; // Completed transfers remain valid; remaining cuts can be retried.
+        }
+        if (clipboardCut_) {
+            clipboardPaths_.clear();
+        }
+        clipboardPath_ = clipboardPaths_.empty() ? std::string{} : clipboardPaths_.front();
+        selectedAssets_ = std::move(completed);
+        selectionAnchor_ = selected;
+        listingUntil_ = 0;
+    }
+    void pasteOneAsset(World& world, const std::string& folder) {
         if (clipboardPath_.empty() || clipboardRoot_ != assets.root) {
             throw std::runtime_error("Copy an asset from this project first");
         }
@@ -599,6 +700,8 @@ class AssetBrowser {
         importErrors_.clear();
         preview.stop();
         clipboardPath_.clear();
+        clipboardPaths_.clear();
+        dragPaths_.clear();
         modelGroups_.clear();
         expandedModels_.clear();
         transientError_.clear();
@@ -981,6 +1084,10 @@ class AssetBrowser {
                                          : iconSize_ + 4));
                         const auto itemMin = ImGui::GetItemRectMin(),
                                    itemMax = ImGui::GetItemRectMax();
+                        if (editable && folderItem && ImGui::BeginDragDropTarget()) {
+                            acceptAssetDrop(file);
+                            ImGui::EndDragDropTarget();
+                        }
                         constexpr unsigned thumbnail = 0;
                         constexpr bool thumbnailFlip = false;
                         if (!grid_) {
@@ -1125,6 +1232,16 @@ class AssetBrowser {
                                 }
                             }
                             ImGui::Separator();
+                            if (editable &&
+                                ImGui::MenuItem(
+                                    "Copy", "Ctrl+C", false, !selectionFiles().empty())) {
+                                copySelected(false);
+                            }
+                            if (editable &&
+                                ImGui::MenuItem(
+                                    "Move (Cut)", "Ctrl+X", false, !selectionFiles().empty())) {
+                                copySelected(true);
+                            }
                             if (ImGui::MenuItem("Instantiate in level")) {
                                 spawnModelRequest = file;
                             }
@@ -1145,14 +1262,32 @@ class AssetBrowser {
                             if (ImGui::MenuItem("Edit Prefab", nullptr, false, editable)) {
                                 editPrefabRequest = file;
                             }
+                            if (editable &&
+                                ImGui::MenuItem(
+                                    "Copy", "Ctrl+C", false, !selectionFiles().empty())) {
+                                copySelected(false);
+                            }
+                            if (editable &&
+                                ImGui::MenuItem(
+                                    "Move (Cut)", "Ctrl+X", false, !selectionFiles().empty())) {
+                                copySelected(true);
+                            }
                             if (ImGui::MenuItem("Instantiate in level")) {
                                 spawnPrefabRequest = file;
                             }
                             ImGui::EndPopup();
                         }
-                        if (!folderItem && ImGui::BeginDragDropSource()) {
+                        if (ImGui::BeginDragDropSource()) {
+                            if (!selectedAssets_.count(file)) {
+                                focusAsset(file);
+                            }
+                            dragPaths_ = selectionFiles();
+                            dragRoot_ = assets.root;
                             ImGui::SetDragDropPayload("ASSET_PATH", file.c_str(), file.size() + 1);
                             fileIcon(file);
+                            ImGui::Text("%zu asset(s): %s",
+                                        dragPaths_.size(),
+                                        ImGui::GetIO().KeyCtrl ? "Copy" : "Move (Ctrl to copy)");
                             ImGui::TextUnformatted(file.c_str());
                             ImGui::EndDragDropSource();
                         }
@@ -1232,14 +1367,14 @@ class AssetBrowser {
                                                 nullptr,
                                                 false,
                                                 editable && world.alive(selectedObject))) {
-                                world.add(selectedObject, LuauScript{file, true});
+                                attachScript(world, selectedObject, file);
                             }
                             if (ImGui::MenuItem(
-                                    "Copy", "Ctrl+C", false, selectedAssets_.size() <= 1)) {
+                                    "Copy", "Ctrl+C", false, !selectionFiles().empty())) {
                                 copySelected(false);
                             }
                             if (ImGui::MenuItem(
-                                    "Move (Cut)", "Ctrl+X", false, selectedAssets_.size() <= 1)) {
+                                    "Move (Cut)", "Ctrl+X", false, !selectionFiles().empty())) {
                                 copySelected(true);
                             }
                             if (folderItem && ImGui::MenuItem("Paste into folder",
@@ -1316,6 +1451,7 @@ class AssetBrowser {
                 if (editable &&
                     ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect,
                                                      ImGui::GetID("PrefabDrop"))) {
+                    acceptAssetDrop(currentFolder);
                     if (const auto* payload = ImGui::AcceptDragDropPayload("LEVEL_OBJECT")) {
                         prefabCreation = *static_cast<const Entity*>(payload->Data);
                     }
@@ -1371,8 +1507,8 @@ class AssetBrowser {
                     }
                     ImGui::EndPopup();
                 }
-                if (shortcutFocus && !selected.empty() && selectedAssets_.size() <= 1) {
-                    if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+                if (shortcutFocus && !selected.empty()) {
+                    if (selectedAssets_.size() <= 1 && ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
                         renameRequested_ = true;
                     }
                     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_C, false)) {
@@ -1381,7 +1517,8 @@ class AssetBrowser {
                     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_X, false)) {
                         copySelected(true);
                     }
-                    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+                    if (selectedAssets_.size() <= 1 &&
+                        ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
                         deleteRequested_ = true;
                     }
                 }
@@ -1393,8 +1530,10 @@ class AssetBrowser {
                 if (selectedAssets_.size() > 1) {
                     renameRequested_ = deleteRequested_ = false;
                 }
-                if (!editable || embeddedAsset(selected)) {
+                if (!editable) {
                     pasteRequested_ = renameRequested_ = deleteRequested_ = false;
+                } else if (embeddedAsset(selected)) {
+                    renameRequested_ = deleteRequested_ = false;
                 }
                 if (pasteRequested_) {
                     pasteRequested_ = false;

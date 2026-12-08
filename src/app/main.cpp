@@ -1,4 +1,5 @@
 #include "editor/game_export_window.hpp"
+#include "editor/light_handles.hpp"
 #include "editor/project_launcher.hpp"
 #include "editor/recent_projects.hpp"
 #include "editor/scene_picking.hpp"
@@ -784,7 +785,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 clicking = false;
                 continue;
             }
-            if (mouseEvent && (projectDialog.pending() || browser.dialog.pending() ||
+            if (mouseEvent && (HierarchyProperty::pending.owner == &world ||
+                               projectDialog.pending() || browser.dialog.pending() ||
                                (ImGui::GetIO().WantCaptureMouse && !sceneHovered &&
                                 !cameraLooking && !orbitPivot) ||
                                (editor.capturesMouse() && !cameraLooking && !orbitPivot &&
@@ -1047,7 +1049,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         bool openProject = false, saveProject = false, saveAsProject = false;
         const bool projectEnabled = !gameExport.busy() && !browser.importing() && !prefabLevel &&
                                     !levels.busy() && !playMode.active() && !editor.dragging() &&
-                                    !projectDialog.pending() && !browser.dialog.pending();
+                                    !projectDialog.pending() && !browser.dialog.pending() &&
+                                    HierarchyProperty::pending.owner != &world;
         profiler.checkpoint(ProfilePart::Events);
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
@@ -1318,7 +1321,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         bool duplicateRequested = false, copyRequested = false, pasteRequested = false,
              parentRequested = false;
         const bool editAllowed = !input.mouseLocked && !editor.dragging() &&
-                                 !projectDialog.pending() && !browser.dialog.pending();
+                                 !projectDialog.pending() && !browser.dialog.pending() &&
+                                 HierarchyProperty::pending.owner != &world;
         const bool objectSelected = world.alive(selectedEntity);
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Edit")) {
@@ -1953,7 +1957,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
         }
         const bool playbackKeys = !ImGui::GetIO().WantTextInput && !editor.dragging() &&
-                                  !projectDialog.pending() && !browser.dialog.pending();
+                                  !projectDialog.pending() && !browser.dialog.pending() &&
+                                  HierarchyProperty::pending.owner != &world;
         const bool playKey =
             playbackKeys && ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal);
         const bool pauseKey =
@@ -2210,8 +2215,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                     ? browser.assets.root
                                     : std::filesystem::absolute(currentProject).parent_path();
         browser.draw(window, world, selectedEntity, editAllowed && !playMode.active(), &history);
-        if (!browser.movedAsset.first.empty()) {
-            const auto moved = std::exchange(browser.movedAsset, {});
+        for (const auto& moved : std::exchange(browser.movedAssets, {})) {
             animationWindow.remapAssetPaths(moved.first, moved.second);
             animatorWindow.remapAssetPaths(moved.first, moved.second);
             modelPreviewWindow.visible = false;
@@ -2563,6 +2567,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             ImGui::End();
         }
+        if (!inspectorScriptEditRequest.empty()) {
+            browser.editScriptRequest = std::exchange(inspectorScriptEditRequest, {});
+        }
         if (!browser.editScriptRequest.empty()) {
             try {
                 const auto file = browser.assets.resolve(browser.editScriptRequest);
@@ -2757,9 +2764,22 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (curveInteracting) {
                     clicking = false;
                 }
+                const bool lightInteracting =
+                    drawLightHandles(world,
+                                     selectedEntity,
+                                     browser.assets,
+                                     camera,
+                                     sceneRect,
+                                     history,
+                                     editAllowed && !cameraLooking && !orientationInteracting &&
+                                         !curveInteracting && !editor.dragging());
+                if (lightInteracting) {
+                    clicking = false;
+                }
                 editor.draw(world,
                             selectedEntity,
                             !projectDialog.pending() && !browser.dialog.pending() &&
+                                HierarchyProperty::pending.owner != &world && !lightInteracting &&
                                 !orientationInteracting && !playbackHovered && !cameraLooking &&
                                 !terrainEditor.active(world, selectedEntity) && !curveEditing &&
                                 (!world.has<BoneAttachment>(selectedEntity) ||
@@ -2881,7 +2901,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 clicking = false;
                 const auto& scale = transform->scale;
                 float radius =
-                    std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z), 1.0f});
+                    std::max({std::abs(scale.x), std::abs(scale.y), std::abs(scale.z), .1f}) * .5f;
                 Vec3 centre = transform->position;
                 if (const auto* collider = world.tryGet<Collider>(selectedEntity)) {
                     const auto resolved = effectiveCollider(world, selectedEntity, *collider);

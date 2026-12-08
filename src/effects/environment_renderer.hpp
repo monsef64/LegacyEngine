@@ -3,13 +3,14 @@
 #include "core/frustum.hpp"
 #include "core/hierarchy.hpp"
 #include "effects/water_mesh.hpp"
+#include "rendering/shader_data.hpp"
 #include "scene/scene_camera.hpp"
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 #include <map>
 #include <tuple>
 
-// One inexpensive transparent pass; no reflection cameras, depth copies or extra targets.
+// Transparent environment pass; screen-space water snapshots the current scene once per view.
 class EnvironmentRenderer {
     struct Vertex {
         Vec3 p;
@@ -23,9 +24,48 @@ class EnvironmentRenderer {
     };
     std::map<std::tuple<unsigned, unsigned, int>, Mesh> meshes_;
     GLuint program_ = 0;
+    GLuint sceneFbo_ = 0, sceneColor_ = 0, sceneDepth_ = 0;
+    int sceneWidth_ = 0, sceneHeight_ = 0;
     std::map<std::string, GLint, std::less<>> locations_;
     std::string signatureScratch_;
     bool attempted_ = false;
+    Uint64 nextShaderCheck_ = 0;
+    std::filesystem::file_time_type vertexStamp_{}, fragmentStamp_{};
+    void ensureProgram() {
+        const auto now = SDL_GetTicks();
+        if (attempted_ && now < nextShaderCheck_) {
+            return;
+        }
+        nextShaderCheck_ = now + 1000;
+        std::error_code ec;
+        const auto vertex =
+            std::filesystem::last_write_time(shaderDataPath("environment.vert"), ec);
+        ec.clear();
+        const auto fragment =
+            std::filesystem::last_write_time(shaderDataPath("environment.frag"), ec);
+        if (!attempted_) {
+            vertexStamp_ = vertex;
+            fragmentStamp_ = fragment;
+            init();
+            return;
+        }
+        if (vertex == vertexStamp_ && fragment == fragmentStamp_) {
+            return;
+        }
+        vertexStamp_ = vertex;
+        fragmentStamp_ = fragment;
+        const auto old = program_;
+        program_ = 0;
+        init();
+        if (program_) {
+            if (old) {
+                glDeleteProgram(old);
+            }
+            locations_.clear();
+        } else {
+            program_ = old; // Keep the last working program on invalid source edits.
+        }
+    }
     std::string error;
     static GLuint compile(GLenum type, const char* source) {
         GLuint s = glCreateShader(type);
@@ -45,116 +85,8 @@ class EnvironmentRenderer {
         attempted_ = true;
         GLuint v = 0, f = 0;
         try {
-            v = compile(GL_VERTEX_SHADER, R"(#version 330 core
-layout(location=0)in vec3 position;layout(location=1)in vec2 texcoord;layout(location=2)in vec3 normal;
-uniform mat4 vp,model;uniform int mode;uniform float time,speed,waveHeight,waveLength,waveSpeed;
-out vec3 localPoint;out vec3 worldPoint;out vec3 surfaceNormal;out vec2 uv;
-void main(){surfaceNormal=transpose(inverse(mat3(model)))*normal;localPoint=position;worldPoint=(model*vec4(position,1)).xyz;
-if(mode==0){float k=6.2831853/waveLength,t=time*speed*waveSpeed;
-worldPoint.y+=waveHeight*(.6*sin(k*dot(worldPoint.xz,vec2(.8,.6))-t*1.4)+.28*sin(k*1.73*dot(worldPoint.xz,vec2(-.6,.8))-t*1.9)+.12*sin(k*2.61*dot(worldPoint.xz,vec2(.3,.95))-t*2.6));}
-uv=texcoord;gl_Position=vp*vec4(worldPoint,1);}
-)");
-            f = compile(GL_FRAGMENT_SHADER, R"(#version 330 core
-in vec3 localPoint;in vec3 worldPoint;in vec3 surfaceNormal;in vec2 uv;out vec4 fragColor;
-uniform mat4 vp,model,inverseModel;uniform vec3 eye,tint;uniform int mode,steps;
-uniform int transparentWater,contactCount,waterStyle,meshWater;
-uniform float waveHeight,waveLength,waveSpeed;
-uniform vec4 contacts[16];
-uniform float contactStrength;
-uniform float handedness,time,opacity,speed,noiseScale,coverage,density,waveScale,waveStrength,foam;
-float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
-float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
-// Value noise with no sine/hash textures; used only for subtle water surface detail.
-float waterNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(vec3(i,0)),hash(vec3(i+vec2(1,0),0)),f.x),mix(hash(vec3(i+vec2(0,1),0)),hash(vec3(i+vec2(1),0)),f.x),f.y);}
-float cloud(vec3 p){return .65*noise(p)+.35*noise(p*2.07+11.);}
-void main(){
- gl_FragDepth=gl_FragCoord.z;
- if(mode==0){
-  // Interpolated base normals plus analytic wave slopes avoid triangle-flat
-  // specular highlights on the displaced surface.
-  vec2 p=(meshWater!=0?worldPoint.xz:vec2(uv.x*2.,uv.y))*waveScale;
-  float styleDetail=waterStyle==4?2.4:waterStyle==3?.4:waterStyle==7?.65:1.;
-  p*=styleDetail;
-  vec2 drift=vec2(time*speed*.027,-time*speed*.11);
-  float detail=waterNoise(p+drift)*.65+waterNoise(p*2.13-drift*.7+17.)*.35;
-  float contactFoam=0.;
-  // Bounded world-space surface contacts: expanding rings and a foamy collar.
-  for(int i=0;i<16;++i){if(i>=contactCount)break;
-   float radius=contacts[i].w;
-   float d=length(worldPoint-contacts[i].xyz);
-   float band=max(0.,d-radius);
-   float envelope=exp(-band*2.)*smoothstep(radius*.6,radius,d);
-   detail+=sin(band*14.-time*5.)*envelope*contactStrength*.18;
-   contactFoam+=envelope*(.55+.45*sin(band*14.-time*5.))*contactStrength;
-  }
-  vec3 dx=dFdx(worldPoint),dy=dFdy(worldPoint),viewDir=normalize(eye-worldPoint);
-  vec3 n=normalize(surfaceNormal);
-  float k=6.2831853/waveLength,t=time*speed*waveSpeed;
-  vec2 slope=waveHeight*k*(.6*vec2(.8,.6)*cos(k*dot(worldPoint.xz,vec2(.8,.6))-t*1.4)
-   +.28*1.73*vec2(-.6,.8)*cos(k*1.73*dot(worldPoint.xz,vec2(-.6,.8))-t*1.9)
-   +.12*2.61*vec2(.3,.95)*cos(k*2.61*dot(worldPoint.xz,vec2(.3,.95))-t*2.6));
-  n=normalize(vec3(n.x-slope.x*n.y,n.y,n.z-slope.y*n.y));
-  if(dot(n,viewDir)<0.)n=-n;
-  vec3 rx=cross(dy,n),ry=cross(n,dx);float det=dot(dx,rx);
-  float detailAttenuation=1./(1.+dot(fwidth(p),fwidth(p))*4.);
-  vec3 gradient=(rx*dFdx(detail)+ry*dFdy(detail))*(sign(det)/max(abs(det),.000001));
-  n=normalize(n-gradient*waveStrength*.12*detailAttenuation);
-  float nv=clamp(dot(n,viewDir),0.,1.);float f=1.-nv;float fresnel=.02+.98*f*f*f*f*f;
-  vec3 reflected=reflect(-viewDir,n);
-  vec3 sky=mix(vec3(.48,.63,.72),vec3(.12,.27,.42),clamp(reflected.y,0.,1.));
-  float bank=smoothstep(.55,1.,abs(uv.x*2.-1.));
-  vec3 waterTint=tint;
-  if(waterStyle==2)waterTint=mix(tint,vec3(.015,.10,.19),.8);
-  if(waterStyle==3)waterTint=mix(tint,vec3(.07,.18,.13),.65);
-  if(waterStyle==4)waterTint=mix(tint,vec3(.13,.31,.34),.5);
-  if(waterStyle==5)waterTint=mix(tint,vec3(.02,.55,.48),.8);
-  if(waterStyle==6)waterTint=mix(tint,vec3(.12,.15,.045),.85);
-  if(waterStyle==7)waterTint=mix(tint,vec3(.15,.14,.085),.9);
-  if(waterStyle==7)sky=mix(vec3(.37,.35,.23),vec3(.65,.64,.48),clamp(reflected.y,0.,1.));
-  vec3 body=waterTint*mix(.55,.9,bank);
-  vec3 light=normalize(vec3(.4,.85,.25)),halfway=normalize(viewDir+light);
-  float nh=max(dot(n,halfway),0.),nl=max(dot(n,light),0.);
-  float baseRoughness=waterStyle==7?.1:waterStyle==3?.12:waterStyle==4?.32:.18;
-  float roughness=clamp(baseRoughness+length(fwidth(n))*.4,baseRoughness,.5),a2=roughness*roughness;
-  float denom=nh*nh*(a2-1.)+1.;float specular=min(a2/(3.14159*denom*denom)*.018*nl,1.);
-  float edgeMask=meshWater!=0?0.:smoothstep(.82,.99,abs(uv.x*2.-1.));
-  float edgeFoam=foam*edgeMask*smoothstep(.48,.78,detail);
-  if(waterStyle==4)edgeFoam+=foam*smoothstep(.58,.85,detail);
-  if(waterStyle==6)edgeFoam+=.12*smoothstep(.65,.8,detail);
-  float shoreFade=meshWater!=0?1.:(1.-smoothstep(.94,1.,abs(uv.x*2.-1.)));
-  vec3 c=mix(body,sky,fresnel)+vec3(1.,.96,.85)*specular+vec3(.65,.72,.7)*edgeFoam;
-  float alpha=clamp(opacity+fresnel*(1.-opacity),0.,1.)*shoreFade;
-  if(transparentWater!=0||waterStyle==1||waterStyle==5){
-   // Physically motivated grazing reflection, low face-on opacity and tint.
-   // Standard alpha transmission shows underlying scene geometry; no screen copy.
-   c=mix(waterTint*.7,sky,fresnel)+vec3(1.,.96,.85)*specular;
-   alpha=clamp(opacity*.42+fresnel*(1.-opacity*.42),0.,1.)*
-     shoreFade;
-  }
-  c=mix(c,vec3(.78,.88,.9),clamp(contactFoam,0.,.8));
-  alpha=max(alpha,clamp(contactFoam,0.,.75)*shoreFade);
-  fragColor=vec4(c,alpha);return;
- }
- vec3 wind=vec3(time*speed,0,time*speed*.3);
- if(mode==1){float n=cloud(worldPoint*noiseScale+wind);float a=smoothstep(1.-coverage-.1,1.-coverage+.1,n)*density*opacity;
-  float edge=((1.-smoothstep(.25,.5,abs(localPoint.x)))*(1.-smoothstep(.25,.5,abs(localPoint.z))));fragColor=vec4(tint*(.75+.25*n),clamp(a*edge,0.,1.));return;}
- // Render back faces only, including when the eye is inside the box.
- if(gl_FrontFacing==(handedness>0.))discard;
- vec3 ro=(inverseModel*vec4(eye,1)).xyz,rd=normalize(localPoint-ro);
- vec3 inv=1./mix(rd,vec3(.00001),lessThan(abs(rd),vec3(.00001)));
- vec3 a=(-.5-ro)*inv,b=(.5-ro)*inv;
- vec3 lo=min(a,b),hi=max(a,b);float nearT=max(max(lo.x,lo.y),lo.z),farT=min(min(hi.x,hi.y),hi.z);nearT=max(nearT,0.);
- if(farT<=nearT)discard;
- float dt=(farT-nearT)/float(steps),alpha=0.,light=0.;
- for(int i=0;i<24;++i){if(i>=steps||alpha>.97)break;vec3 q=ro+rd*(nearT+(float(i)+.5)*dt);vec3 wp=(model*vec4(q,1)).xyz;
-  float n=cloud(wp*noiseScale+wind);float edge=(1.-smoothstep(.2,.5,abs(q.x)))*(1.-smoothstep(.2,.5,abs(q.z)))*(1.-smoothstep(.2,.5,abs(q.y)));
-  float d=max(0.,n-(1.-coverage))*density*edge;
-  float hit=1.-exp(-d*dt*12.);light+=(1.-alpha)*hit*(.65+.35*(q.y+.5));alpha+=(1.-alpha)*hit;
- }
- vec4 clip=vp*model*vec4(ro+rd*nearT,1);gl_FragDepth=clamp(clip.z/clip.w*.5+.5,0.,1.);
- fragColor=vec4(tint*(alpha>.0001?light/alpha:1.),alpha*opacity);
-}
-)");
+            v = compile(GL_VERTEX_SHADER, loadShaderData("environment.vert").c_str());
+            f = compile(GL_FRAGMENT_SHADER, loadShaderData("environment.frag").c_str());
             program_ = glCreateProgram();
             glAttachShader(program_, v);
             glAttachShader(program_, f);
@@ -425,6 +357,17 @@ void main(){
 
   public:
     void shutdown() {
+        if (sceneFbo_) {
+            glDeleteFramebuffers(1, &sceneFbo_);
+        }
+        if (sceneColor_) {
+            glDeleteTextures(1, &sceneColor_);
+        }
+        if (sceneDepth_) {
+            glDeleteTextures(1, &sceneDepth_);
+        }
+        sceneFbo_ = sceneColor_ = sceneDepth_ = 0;
+        sceneWidth_ = sceneHeight_ = 0;
         for (auto& kv : meshes_) {
             release(kv.second);
         }
@@ -437,6 +380,7 @@ void main(){
         }
         program_ = 0;
         attempted_ = false;
+        nextShaderCheck_ = 0;
     }
     void draw(World& world, const AssetManager& assets, const Mat4& vp, Vec3 eye) {
         struct Item {
@@ -502,9 +446,12 @@ void main(){
         if (items.empty()) {
             return;
         }
-        if (!attempted_) {
-            init();
+        try {
+            ensureProgram();
+        } catch (const std::exception& ex) {
+            error = ex.what();
         }
+
         if (!program_) {
             return;
         }
@@ -524,6 +471,86 @@ void main(){
              cull = glIsEnabled(GL_CULL_FACE);
         GLboolean write;
         glGetBooleanv(GL_DEPTH_WRITEMASK, &write);
+        GLint viewport[4], oldActive, oldTextures[2];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &oldActive);
+        for (int i = 0; i < 2; ++i) {
+            glActiveTexture(GL_TEXTURE0 + i);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTextures[i]);
+        }
+        bool screenWater = false;
+        for (const auto& item : items) {
+            if (item.kind != 1) {
+                const River& river = item.kind == 2
+                                         ? static_cast<const River&>(world.get<Water>(item.e))
+                                         : world.get<River>(item.e);
+                screenWater |= river.shaderStyle == 8;
+            }
+        }
+        if (screenWater && viewport[2] > 0 && viewport[3] > 0) {
+            GLint readFbo, drawFbo;
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+            if (!sceneFbo_) {
+                glGenFramebuffers(1, &sceneFbo_);
+            }
+            if (!sceneColor_) {
+                glGenTextures(1, &sceneColor_);
+            }
+            if (!sceneDepth_) {
+                glGenTextures(1, &sceneDepth_);
+            }
+            if (sceneWidth_ != viewport[2] || sceneHeight_ != viewport[3]) {
+                sceneWidth_ = viewport[2];
+                sceneHeight_ = viewport[3];
+                for (int i = 0; i < 2; ++i) {
+                    glActiveTexture(GL_TEXTURE0 + i);
+                    glBindTexture(GL_TEXTURE_2D, i ? sceneDepth_ : sceneColor_);
+                    glTexImage2D(GL_TEXTURE_2D,
+                                 0,
+                                 i ? GL_DEPTH24_STENCIL8 : GL_RGBA16F,
+                                 sceneWidth_,
+                                 sceneHeight_,
+                                 0,
+                                 i ? GL_DEPTH_STENCIL : GL_RGBA,
+                                 i ? GL_UNSIGNED_INT_24_8 : GL_FLOAT,
+                                 nullptr);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                }
+            }
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sceneFbo_);
+            glFramebufferTexture2D(
+                GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneColor_, 0);
+            glFramebufferTexture2D(
+                GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sceneDepth_, 0);
+            glDrawBuffer(GL_COLOR_ATTACHMENT0);
+            if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+                // Read the view currently being drawn, not a caller's unrelated read target.
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, drawFbo);
+                const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+                glDisable(GL_SCISSOR_TEST);
+                glBlitFramebuffer(viewport[0],
+                                  viewport[1],
+                                  viewport[0] + sceneWidth_,
+                                  viewport[1] + sceneHeight_,
+                                  0,
+                                  0,
+                                  sceneWidth_,
+                                  sceneHeight_,
+                                  GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT,
+                                  GL_NEAREST);
+                if (scissor) {
+                    glEnable(GL_SCISSOR_TEST);
+                }
+            } else {
+                screenWater = false;
+            }
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
+        }
         glUseProgram(program_);
         glFrontFace(GL_CCW);
         glEnable(GL_BLEND);
@@ -541,6 +568,19 @@ void main(){
             return location;
         };
         auto scalar = [&](const char* n, float v) { glUniform1f(loc(n), v); };
+        const auto invVP = inverseCameraMatrix(vp);
+        glUniformMatrix4fv(loc("inverseVP"), 1, GL_FALSE, invVP.m);
+        glUniform4f(loc("viewport"),
+                    float(viewport[0]),
+                    float(viewport[1]),
+                    float(viewport[2]),
+                    float(viewport[3]));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sceneColor_);
+        glUniform1i(loc("sceneColor"), 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, sceneDepth_);
+        glUniform1i(loc("sceneDepth"), 1);
         glUniformMatrix4fv(loc("vp"), 1, GL_FALSE, vp.m);
         glUniform3f(loc("eye"), eye.x, eye.y, eye.z);
         scalar("time", float(std::fmod(double(SDL_GetTicksNS()) * 1e-9, 10000.)));
@@ -593,7 +633,15 @@ void main(){
                 scalar("waveHeight", river->waveHeight);
                 scalar("waveLength", river->waveLength);
                 scalar("waveSpeed", river->waveSpeed);
-                glUniform1i(loc("waterStyle"), river->shaderStyle);
+                glUniform1i(loc("waterStyle"),
+                            river->shaderStyle == 8 && !screenWater ? 0 : river->shaderStyle);
+                glUniform1i(loc("refractionMode"), river->refractionMode);
+                glUniform1i(loc("reflectionMode"), river->reflectionMode);
+                glUniform1i(loc("traceSteps"), river->traceSteps);
+                scalar("waterIOR", river->waterIOR);
+                scalar("absorption", river->absorption);
+                scalar("traceDistance", river->traceDistance);
+                scalar("edgeFade", river->edgeFade);
                 glUniform1i(loc("meshWater"), item.kind == 2 ? 1 : 0);
                 scalar("speed", river->flowing ? river->speed * river->flowAmount : 0);
                 glUniform1i(loc("transparentWater"), river->transparent ? 1 : 0);
@@ -672,6 +720,11 @@ void main(){
             glBindVertexArray(mesh.vao);
             glDrawArrays(GL_TRIANGLES, 0, mesh.count);
         }
+        for (int i = 0; i < 2; ++i) {
+            glActiveTexture(GL_TEXTURE0 + i);
+            glBindTexture(GL_TEXTURE_2D, oldTextures[i]);
+        }
+        glActiveTexture(oldActive);
         glDepthMask(write);
         glFrontFace(frontFace);
         if (!blend) {
