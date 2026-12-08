@@ -187,9 +187,6 @@ class GpuSkinning {
         }
         return bytes;
     }
-    bool streaming() const {
-        return !preparedSources_.empty();
-    }
     std::size_t pendingGpuBytes() const {
         std::size_t bytes = 0;
         for (const auto& entry : preparedSources_) {
@@ -399,20 +396,6 @@ class GpuSkinning {
                 throw;
             }
         }
-    }
-    // Upload skin input streams even before an animation is visible/playing.
-    // One source attempt per call; prepareUpload retains bounded partial copies.
-    bool preloadSources() {
-        if (preparedSources_.empty()) {
-            return true;
-        }
-        const auto key = preparedSources_.begin()->first;
-        try {
-            prepareUpload(key);
-        } catch (const ResourceBudget::Deferred&) {
-            return false;
-        }
-        return preparedSources_.empty();
     }
     void skin(const std::string& key,
               const RuntimeModel& part,

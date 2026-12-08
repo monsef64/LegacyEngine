@@ -1,6 +1,6 @@
-> Historical pipeline design notes: current source import uses Assimp restricted
-> to OBJ, FBX and glTF/GLB. Active scene meshes are GPU-resident independently of
-> visibility; see [models.md](models.md) for the current residency policy.
+> Historical design notes: current source loaders are OBJ, FBX (ufbx), M3D and
+> VOX. Assimp is removed, and GPU geometry uploads are demand-driven again.
+> See [models.md](models.md) for current behavior.
 
 # Offline model pipeline: compact, streamed, CPU-discardable assets
 
