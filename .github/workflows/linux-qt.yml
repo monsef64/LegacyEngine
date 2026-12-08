@@ -78,14 +78,14 @@ jobs:
 
       - name: Configure Qt editor with prebuilt engine dependencies
         run: |
-          cmake -S . -B build-qt -G Ninja \
+          python3 tools/ci/report_failure.py cmake -S . -B build-qt -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DPRECOMPILED_LIBS=ON \
             -DLEGACY_BUILD_QT_EDITOR=ON \
             -DBUILD_TESTING=OFF
 
       - name: Build Qt editor and companion tools
-        run: cmake --build build-qt --target LegacyEngineQt LegacyPlayer LegacyScriptCheck --parallel 2
+        run: python3 tools/ci/report_failure.py cmake --build build-qt --target LegacyEngineQt LegacyPlayer LegacyScriptCheck --parallel 2
 
       - name: Package Qt editor for testing
         shell: bash
