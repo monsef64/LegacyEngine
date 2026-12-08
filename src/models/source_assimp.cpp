@@ -1,4 +1,5 @@
 #include "models/source_scene.hpp"
+#include <algorithm>
 #include <assimp/IOStream.hpp>
 #include <assimp/IOSystem.hpp>
 #include <assimp/Importer.hpp>
@@ -12,6 +13,39 @@
 #include <memory>
 namespace SourceModels {
 namespace {
+// Assimp 5.4's glTF buffer reader passes URI paths to IOSystem unchanged.
+// Decode before sandbox validation, so encoded separators/escapes cannot bypass it.
+std::string companionName(const std::filesystem::path& source, std::string name) {
+    std::replace(name.begin(), name.end(), '\\', '/');
+    const auto ext = AssetManager::extension(source);
+    if (ext != ".gltf" && ext != ".glb") {
+        return name;
+    }
+    auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        if (c >= 'A' && c <= 'F') {
+            return c - 'A' + 10;
+        }
+        return -1;
+    };
+    std::string decoded;
+    decoded.reserve(name.size());
+    for (size_t i = 0; i < name.size(); ++i) {
+        if (name[i] == '%' && i + 2 < name.size() && hex(name[i + 1]) >= 0 &&
+            hex(name[i + 2]) >= 0) {
+            decoded.push_back(char(hex(name[i + 1]) * 16 + hex(name[i + 2])));
+            i += 2;
+        } else {
+            decoded.push_back(name[i]);
+        }
+    }
+    return decoded;
+}
 class Stream final : public Assimp::IOStream {
     DocumentBytes bytes;
     size_t cursor = 0;
@@ -67,16 +101,17 @@ class Files final : public Assimp::IOSystem {
     std::filesystem::path source;
     Scene& scene;
     std::filesystem::path resolve(const char* name) const {
-        auto path = std::filesystem::u8path(name);
+        std::string normalized = name;
+        std::replace(normalized.begin(), normalized.end(), '\\', '/');
+        auto path = std::filesystem::u8path(normalized);
         if (path == source) {
             return source;
         }
-        // Assimp joins companions to its input directory before opening them.
+        // Decode only the companion portion, not the source directory itself.
         if (path.is_absolute()) {
-            auto relative = path.lexically_relative(source.parent_path());
-            return companion(source, relative.generic_string());
+            path = path.lexically_relative(source.parent_path());
         }
-        return companion(source, path.generic_string());
+        return companion(source, companionName(source, path.generic_string()));
     }
 
   public:
@@ -227,7 +262,9 @@ Scene loadAssimp(const std::filesystem::path& input) {
             return output;
         }
         if (uv != 0 || mapping != aiTextureMapping_UV) {
-            throw std::runtime_error("Only UV channel zero textures are supported");
+            result.warnings +=
+                std::string("Skipped texture with unsupported UV mapping: ") + name.C_Str() + "\n";
+            return output;
         }
         if (const auto* embedded = scene->GetEmbeddedTexture(name.C_Str())) {
             if (!embedded->pcData) {
@@ -269,7 +306,28 @@ Scene loadAssimp(const std::filesystem::path& input) {
                 }
             }
         } else {
-            auto path = companion(source, name.C_Str());
+            std::filesystem::path path;
+            try {
+                path = companion(source, companionName(source, name.C_Str()));
+            } catch (const std::filesystem::filesystem_error&) {
+                throw; // IO/permission failures are not missing-texture errors.
+            } catch (const std::runtime_error& error) {
+                // Unsafe authoring-machine paths are optional, never opened.
+                result.warnings += std::string("Skipped texture reference: ") + name.C_Str() +
+                                   ": " + error.what() + "\n";
+                return output;
+            }
+            std::error_code ec;
+            const auto status = std::filesystem::status(path, ec);
+            if (status.type() == std::filesystem::file_type::not_found &&
+                (!ec || ec == std::errc::no_such_file_or_directory)) {
+                result.warnings += std::string("Missing optional texture; using material color: ") +
+                                   name.C_Str() + "\n";
+                return output;
+            }
+            if (ec) {
+                throw std::filesystem::filesystem_error("Cannot inspect model texture", path, ec);
+            }
             auto bytes = readFile(path, 32 * 1024 * 1024);
             result.dependencies.insert(path);
             output.name = path.string();
@@ -372,7 +430,7 @@ Scene loadAssimp(const std::filesystem::path& input) {
             result.meshes.push_back(std::move(out));
         }
     }
-    result.warnings =
+    result.warnings +=
         "Assimp materials use the engine diffuse/alpha/normal approximation, not full PBR shading.\n";
     return result;
 }
