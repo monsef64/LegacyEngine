@@ -119,6 +119,7 @@ copyLevelObject(World& sourceWorld, Entity source, World& world, bool preservePa
     component(ObjectTag{});
     component(LuauScript{});
     component(Timer{});
+    component(Wind{});
 
     component(Camera{});
     component(CharacterController{});

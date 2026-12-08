@@ -627,3 +627,31 @@ unsigned MaterialTextureCache::get(const AssetManager& assets,
         return keepCoarse ? found->second.texture : 0;
     }
 }
+
+void MaterialTextureCache::invalidate(const std::vector<std::string>& paths) {
+    for (auto it = pending_.begin(); it != pending_.end();) {
+        if (AssetChanges::matches(it->first, paths)) {
+            cancelPendingGpu(it->second);
+            it = pending_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = entries_.begin(); it != entries_.end();) {
+        if (AssetChanges::matches(it->first, paths)) {
+            bytes_ -= it->second.bytes;
+            releaseGpu(it->second);
+            it = entries_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = failures_.begin(); it != failures_.end();) {
+        if (AssetChanges::matches(it->first, paths)) {
+            it = failures_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    budget_.report({0, bytes_});
+}

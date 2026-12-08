@@ -69,6 +69,7 @@ inline constexpr LuaDefinition
          "GameObject.tag:string - Project tag name; default Untagged. Define names in Project > Tags. Assign a registered name using the property or setTag(name)."},
         {"getTag",
          "object:getTag():string; object:setTag(name); object:compareTag(name):boolean - Read, assign or compare a project tag."},
+        {"Wind", "Wind: enabled, directionX/Z, strength, speed, frequency, turbulence, grassStrength, treeStrength. First enabled active component controls foliage."},
         {"Timer",
          "Timer - native countdown component. self:addComponent(Timer); duration (0.001..1000000 seconds), enabled, loop, autoStart; read-only elapsed, remaining, running, paused. start(), stop(), pause(), resume(), reset(). Owner callback onTimerTimeout()."},
         {"onTimerTimeout",

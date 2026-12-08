@@ -79,7 +79,8 @@ const char* types[]{"Transform",
                     "Decal",
                     "Recoil",
                     "Animator",
-                    "Timer"};
+                    "Timer",
+                    "Wind"};
 int componentType(lua_State* L, int index) {
     if (auto* type = static_cast<int*>(luaL_testudata(L, index, "ComponentType"))) {
         return *type;
@@ -104,6 +105,8 @@ Handle& handle(lua_State* L, int index) {
 }
 bool has(const Handle& h, int type) {
     switch (type) {
+    case 35:
+        return h.world->has<Wind>(h.entity);
     case 34:
         return h.world->has<Timer>(h.entity);
     case 0:
@@ -764,6 +767,9 @@ int LuauScene::api(lua_State* L) {
         // Include objects without Transform as well.
         auto collect = [&](Entity e) { self.query_.push_back(e); };
         switch (type) {
+        case 35:
+            self.world_.each<Wind>([&](Entity e, Wind&) { collect(e); });
+            break;
         case 34:
             self.world_.each<Timer>([&](Entity e, Timer&) { collect(e); });
             break;
@@ -1036,6 +1042,9 @@ int LuauScene::api(lua_State* L) {
         case 25:
             self.world_.remove<Water>(h.entity);
             break;
+        case 35:
+            self.world_.remove<Wind>(h.entity);
+            break;
         case 34:
             self.world_.remove<Timer>(h.entity);
             break;
@@ -1159,6 +1168,9 @@ int LuauScene::api(lua_State* L) {
                 self.world_.add(h.entity, Transform{});
             }
             self.world_.add(h.entity, Water{});
+            break;
+        case 35:
+            self.world_.add(h.entity, Wind{});
             break;
         case 34:
             self.world_.add(h.entity, Timer{});
@@ -1506,6 +1518,25 @@ int LuauScene::componentIndex(lua_State* L) {
     const char* key = luaL_checkstring(L, 2);
     if (!c.object.world->alive(c.object.entity) || !has(c.object, c.type)) {
         return luaL_error(L, "Component no longer exists");
+    }
+    if (c.type == 35) {
+        const auto& wind = c.object.world->get<Wind>(c.object.entity);
+        if (!std::strcmp(key, "enabled")) {
+            lua_pushboolean(L, wind.enabled);
+        } else {
+            bool found = false;
+            for (const auto& field : Wind::fields) {
+                if (!std::strcmp(key, field.name)) {
+                    lua_pushnumber(L, wind.*field.member);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return luaL_error(L, "Unknown Wind property");
+            }
+        }
+        return 1;
     }
     if (c.type == 34) {
         const auto& t = c.object.world->get<Timer>(c.object.entity);
@@ -2580,6 +2611,29 @@ int LuauScene::componentIndex(lua_State* L) {
 }
 int LuauScene::componentNewIndex(lua_State* L) {
     const auto c = *static_cast<Component*>(luaL_checkudata(L, 1, "Component"));
+    if (c.type == 35) {
+        if (!c.object.world->alive(c.object.entity) || !has(c.object, 35)) {
+            return luaL_error(L, "Wind no longer exists");
+        }
+        auto& wind = c.object.world->get<Wind>(c.object.entity);
+        const char* key = luaL_checkstring(L, 2);
+        if (!std::strcmp(key, "enabled")) {
+            luaL_checktype(L, 3, LUA_TBOOLEAN);
+            wind.enabled = lua_toboolean(L, 3);
+            return 0;
+        }
+        for (const auto& field : Wind::fields) {
+            if (!std::strcmp(key, field.name)) {
+                const double v = luaL_checknumber(L, 3);
+                if (!std::isfinite(v) || v < field.low || v > field.high) {
+                    return luaL_error(L, "Wind value outside supported range");
+                }
+                wind.*field.member = float(v);
+                return 0;
+            }
+        }
+        return luaL_error(L, "Unknown Wind property");
+    }
     if (c.type == 34) {
         if (!c.object.world->alive(c.object.entity) || !has(c.object, 34)) {
             return luaL_error(L, "Timer no longer exists");

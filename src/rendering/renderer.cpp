@@ -4,6 +4,7 @@
 #include "core/round_robin.hpp"
 #include "core/streaming_budget.hpp"
 #include "core/worker_pool.hpp"
+#include "effects/wind_render.hpp"
 #include "lighting/cascades.hpp"
 #include "lighting/lighting.hpp"
 #include "models/mesh_simplify.hpp"
@@ -498,6 +499,7 @@ void Renderer::cancelModelUploads() noexcept {
     }
 }
 void Renderer::clearModelCache() {
+    treeLods_.clear();
     cancelModelUploads();
     pendingModels_.clear();
     modelAttemptCursor_.clear();
@@ -529,6 +531,7 @@ void Renderer::clearModelCache() {
     modelBudget_.report(modelBudgetUsage());
 }
 void Renderer::shutdown() {
+    treeLods_.clear();
     glDeleteBuffers(1, &instanceBuffer_);
     instanceBuffer_ = 0;
     particles_.shutdown();
@@ -655,21 +658,89 @@ MeshHandle Renderer::createPreparedMesh(const MeshData& data,
 
 // Decode/decompress/pose the bind mesh with a private document cache on a CPU
 // worker. Only this render-thread completion path publishes cache entries/GL IDs.
-void Renderer::beginFrame() {
-    if (assetCleanupRevision_ != modelAssetRevision) {
-        // Deletion/import/undo invalidates cached owners even when this frame
-        // draws no Scene/Game view. Abandoned worker results cannot republish.
-        if (modelRevision_ != modelAssetRevision) {
-            clearModelCache();
-            modelRevision_ = modelAssetRevision;
-        }
+void Renderer::syncAssetChanges() {
+    if (assetCleanupRevision_ == modelAssetRevision && modelRevision_ == modelAssetRevision) {
+        return;
+    }
+    std::vector<std::string> paths;
+    if (!AssetChanges::since(modelRevision_, materialAssets_.root, paths)) {
+        clearModelCache();
         materialCache_.clear();
         materialTextures_.clear();
         skyboxRenderer_.clear();
         skyboxFadeRenderer_.clear();
-        invalidateModelContainer();
-        assetCleanupRevision_ = modelAssetRevision;
+    } else {
+        // Include containers/animated owners whose decoded dependency set contains
+        // a changed member, but retain every unrelated GPU mesh and material.
+        std::vector<std::string> affected = paths;
+        for (const auto& owner : modelAssets_) {
+            for (const auto& record : owner.second->records) {
+                if (AssetChanges::matches(record.first, paths)) {
+                    affected.push_back(owner.first);
+                    break;
+                }
+            }
+        }
+        bool modelDependenciesChanged = false;
+        for (const auto& path : paths) {
+            modelDependenciesChanged |=
+                modelAsset(path) || std::filesystem::path(path).extension().empty();
+        }
+        if (modelDependenciesChanged) {
+            // An unfinished container has not published its dependency set yet.
+            // Discard those jobs, not unrelated resident scene geometry.
+            cancelModelUploads();
+            pendingModels_.clear();
+            modelAttemptCursor_.clear();
+        }
+        for (auto it = pendingModels_.begin(); it != pendingModels_.end();) {
+            if (AssetChanges::matches(it->first, affected)) {
+                cancelModelUpload(it->first);
+                it = pendingModels_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = modelMeshes_.begin(); it != modelMeshes_.end();) {
+            if (!AssetChanges::matches(it->first, affected)) {
+                ++it;
+                continue;
+            }
+            if (validMesh(it->second)) {
+                auto& mesh = meshes_[it->second.index()];
+                gpuSkinning_.evict(it->first, mesh.vertexBuffer);
+                destroyMesh(mesh);
+            }
+            it = modelMeshes_.erase(it);
+        }
+        auto eraseMatching = [&](auto& map) {
+            for (auto it = map.begin(); it != map.end();) {
+                if (AssetChanges::matches(it->first, affected)) {
+                    it = map.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        };
+        eraseMatching(modelAssets_);
+        eraseMatching(modelRecords_);
+        eraseMatching(modelStreamBounds_);
+        eraseMatching(failedModels_);
+        materialCache_.invalidate(paths);
+        materialTextures_.invalidate(paths);
+        skyboxRenderer_.invalidate(paths);
+        skyboxFadeRenderer_.invalidate(paths);
+        if (!paths.empty()) {
+            occlusion.clear();
+            colliderTriangles_.clear();
+        }
+        modelBudget_.report(modelBudgetUsage());
     }
+    invalidateModelContainer();
+    modelRevision_ = assetCleanupRevision_ = modelAssetRevision;
+}
+void Renderer::beginFrame() {
+    syncAssetChanges();
     ResourceBudget::shared().beginFrame();
     ResourceBudget::shared().recoverPressure(LowMemory::coreBudget());
     modelUploads_ = 0;
@@ -786,10 +857,7 @@ bool Renderer::selectStreamedLod(const std::string& path,
     return true;
 }
 bool Renderer::preloadAssets(const std::set<std::string>& paths) {
-    if (modelRevision_ != modelAssetRevision) {
-        clearModelCache();
-        modelRevision_ = modelAssetRevision;
-    }
+    syncAssetChanges();
     protectedModels_.clear();
     for (const auto& path : paths) {
         if (modelAsset(path)) {
@@ -1157,10 +1225,7 @@ void Renderer::draw(World& world,
             return;
         }
     }
-    if (modelRevision_ != modelAssetRevision) {
-        clearModelCache();
-        modelRevision_ = modelAssetRevision;
-    }
+    syncAssetChanges();
     world.eachReadOnly<SpotLight>([&](Entity, const SpotLight& light) {
         materialTextures_.retainTexture(light.cookieLease, light.cookie, true);
     });
@@ -1486,6 +1551,10 @@ void Renderer::draw(World& world,
                    ? renderer.ambient() * sky->color * (.35f * sky->environmentIntensity)
                    : Vec3{.12f, .12f, .12f};
     };
+    glUseProgram(litProgram_);
+    Winds::upload(litProgram_, Winds::active(world));
+    glUniformMatrix4fv(
+        glGetUniformLocation(litProgram_, "uWindViewProjection"), 1, GL_FALSE, viewProjection.m);
     Vec3 skyAmbient = ambientFor(activeSky, skyboxRenderer_);
     if (skyFade) {
         skyAmbient = ambientFor(&skyFade->from, skyboxRenderer_) * (1 - skyFade->weight()) +
@@ -1635,9 +1704,12 @@ void Renderer::draw(World& world,
     glEnable(GL_STENCIL_TEST);
     glStencilMask(0xff);
     glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glUniform1i(glGetUniformLocation(litProgram_, "uWindTree"), false);
     terrainRenderer_.draw(
         world, materialAssets_, viewProjection, cameraPosition, litProgram_, lights_, &occlusion);
     glUseProgram(litProgram_);
+    const auto frameWind = Winds::active(world);
+    const float windBounds = 1 + frameWind.strength * frameWind.treeStrength * 4;
     const ViewFrustum frustum(viewProjection);
     auto visibleMesh = [&](const Transform& transform, const MeshRenderer& renderer) {
         if (!validMesh(renderer.mesh)) {
@@ -1647,7 +1719,7 @@ void Renderer::draw(World& world,
         const float bound = mesh.radius * std::max({std::abs(transform.scale.x),
                                                     std::abs(transform.scale.y),
                                                     std::abs(transform.scale.z)});
-        return frustum.visible(transform.position, bound);
+        return frustum.visible(transform.position, bound * windBounds);
     };
     visibilityItems_.clear();
     visibilityCandidates_.clear();
@@ -1667,7 +1739,7 @@ void Renderer::draw(World& world,
                 visibilityCandidates_.insert(key);
                 return; // Never reject uncertain bounds.
             }
-            visibilityItems_.push_back({key, p, radius});
+            visibilityItems_.push_back({key, p, radius * windBounds});
         });
     meshVisibility_.update(visibilityItems_);
     visibilityStats = meshVisibility_.query(
@@ -1713,6 +1785,13 @@ void Renderer::draw(World& world,
         batch.renderer = nullptr;
     }
     instancedDrawCalls = instancedObjects = 0;
+    treeLods_.begin(materialAssets_);
+    std::set<const MeshRenderer*> treeMeshes;
+    world.eachReadOnly<MeshRenderer>([&](Entity e, const MeshRenderer& mesh) {
+        if (!world.has<Animation>(e) && world.has<TerrainTreeMember>(e)) {
+            treeMeshes.insert(&mesh);
+        }
+    });
     auto drawMesh = [&](const Transform& transform,
                         const MeshRenderer& renderer,
                         const MaterialProperties& material,
@@ -1760,6 +1839,23 @@ void Renderer::draw(World& world,
         if (!validMesh(selectedMesh)) {
             return;
         }
+        const bool windTree = material.shader == 5 || treeMeshes.count(&renderer);
+        if (forcedMesh.id == UINT32_MAX && !instances && !renderer.model.empty() &&
+            renderer.lightmap.empty() && treeMeshes.count(&renderer)) {
+            const auto delta = transform.position - cameraPosition;
+            const float radius =
+                meshes_[selectedMesh.index()].radius * std::max({std::abs(transform.scale.x),
+                                                                 std::abs(transform.scale.y),
+                                                                 std::abs(transform.scale.z),
+                                                                 .001f});
+            selectedMesh = treeLods_.select(
+                materialAssets_,
+                renderer.model,
+                selectedMesh,
+                std::sqrt(dot(delta, delta)) / std::max(radius, .1f),
+                [&](const MeshData& data) { return createMesh(data); },
+                [&](MeshHandle handle) { return retainMesh(handle); });
+        }
         const GpuMesh& mesh = meshes_[selectedMesh.index()];
         if (collect && gpuInstancing && instanceBuffer_ && !mesh.lines &&
             renderer.lightmap.empty() && material.shader != 2 && validMaterial(material) &&
@@ -1770,11 +1866,11 @@ void Renderer::draw(World& world,
                 instanceKey(selectedMesh, layer, renderer.checkerboard, mirrored, material);
             InstanceBatch* target = nullptr;
             for (auto& batch : batches) {
-                if (instanceKey(batch.mesh,
-                                batch.layer,
-                                batch.checkerboard,
-                                batch.mirrored,
-                                batch.material) == key) {
+                if (batch.wind == windTree && instanceKey(batch.mesh,
+                                                          batch.layer,
+                                                          batch.checkerboard,
+                                                          batch.mirrored,
+                                                          batch.material) == key) {
                     target = &batch;
                     break;
                 }
@@ -1797,6 +1893,7 @@ void Renderer::draw(World& world,
                     target->layer = layer;
                     target->checkerboard = renderer.checkerboard;
                     target->mirrored = mirrored;
+                    target->wind = windTree;
                 }
             }
             if (target && target->instances.size() < 256) {
@@ -1816,6 +1913,7 @@ void Renderer::draw(World& world,
 
         if (mesh.lines) {
             glUseProgram(unlitProgram_);
+            glUniform1i(glGetUniformLocation(unlitProgram_, "uWindTree"), false);
             glUniformMatrix4fv(unlitModelViewProjection_, 1, GL_FALSE, modelViewProjection.m);
             glUniform3f(unlitColor_, renderer.color.x, renderer.color.y, renderer.color.z);
         } else {
@@ -1888,6 +1986,7 @@ void Renderer::draw(World& world,
             glUniform1i(litReflective_, material.shader == 3);
             glUniform1i(litTransparent_, material.shader == 2);
             glUniform1i(litTree_, material.shader == 5);
+            glUniform1i(glGetUniformLocation(litProgram_, "uWindTree"), windTree);
             glUniform1f(litAlpha_, material.alpha);
             glUniform1i(litTexture_, 2);
             glUniform1i(litNormalTexture_, 3);
@@ -2291,6 +2390,7 @@ void Renderer::drawWire(const MeshData& wire,
                               transformMatrix(transform.position, transform.rotation, {1, 1, 1}));
     if (thickness <= 1 || !editorLines_.bind(mvp, color, thickness)) {
         glUseProgram(unlitProgram_);
+        glUniform1i(glGetUniformLocation(unlitProgram_, "uWindTree"), false);
         glUniformMatrix4fv(unlitModelViewProjection_, 1, GL_FALSE, mvp.m);
         glUniform3f(unlitColor_, color.x, color.y, color.z);
     }
@@ -2417,52 +2517,56 @@ void Renderer::prepareLighting(World& world,
     auto& casters = shadowCasters_;
     casters.clear();
     if (needsShadows) {
-        world.eachReadOnly<Transform, MeshRenderer>(
-            [&](Entity e, const Transform& t, const MeshRenderer& r) {
-                if (!r.castShadow || !isActive(world, e) || world.has<Water>(e) ||
-                    world.has<Camera>(e) || !validMesh(r.mesh)) {
-                    return;
-                }
-                const auto& mesh = meshes_[r.mesh.index()];
-                if (mesh.lines) {
-                    return;
-                }
-                MaterialProperties material;
-                if (!r.material.empty()) {
-                    try {
-                        const auto ready = materialCache_.request(materialAssets_, r.material);
-                        if (!ready) {
-                            return; // no opaque shadow for an unknown material
-                        }
-                        material = *ready;
-                    } catch (const std::exception& e) {
-                        materialError = e.what();
+        world.eachReadOnly<Transform, MeshRenderer>([&](Entity e,
+                                                        const Transform& t,
+                                                        const MeshRenderer& r) {
+            if (!r.castShadow || !isActive(world, e) || world.has<Water>(e) ||
+                world.has<Camera>(e) || !validMesh(r.mesh)) {
+                return;
+            }
+            const auto& mesh = meshes_[r.mesh.index()];
+            if (mesh.lines) {
+                return;
+            }
+            MaterialProperties material;
+            if (!r.material.empty()) {
+                try {
+                    const auto ready = materialCache_.request(materialAssets_, r.material);
+                    if (!ready) {
+                        return; // no opaque shadow for an unknown material
                     }
+                    material = *ready;
+                } catch (const std::exception& e) {
+                    materialError = e.what();
                 }
-                material = applyMaterialOverrides(material, r.materialValues, r.materialOverrides);
-                if (material.shader == 2) {
-                    return; // alpha-blended surfaces do not cast opaque shadow silhouettes
-                }
+            }
+            material = applyMaterialOverrides(material, r.materialValues, r.materialOverrides);
+            if (material.shader == 2) {
+                return; // alpha-blended surfaces do not cast opaque shadow silhouettes
+            }
 
-                casters.push_back(
-                    {&mesh,
-                     transformMatrix(t.position, t.rotation, t.scale),
-                     t.position,
-                     mesh.radius *
-                         std::max({std::abs(t.scale.x), std::abs(t.scale.y), std::abs(t.scale.z)}),
-                     t.scale.x * t.scale.y * t.scale.z < 0,
-                     !t.isStatic || world.has<Animation>(e) ||
-                         (world.has<RigidBody>(e) && world.get<RigidBody>(e).mass > 0) ||
-                         world.has<CharacterController>(e),
-                     material.shader == 5,
-                     material.shader == 5
-                         ? materialTextures_.get(
-                               materialAssets_, material.texture, materialError, false, false)
-                         : 0,
-                     material.alpha,
-                     material.tilingX,
-                     material.tilingY});
-            });
+            casters.push_back(
+                {&mesh,
+                 transformMatrix(t.position, t.rotation, t.scale),
+                 t.position,
+                 mesh.radius *
+                     std::max({std::abs(t.scale.x), std::abs(t.scale.y), std::abs(t.scale.z)}) *
+                     (1 + Winds::active(world).strength * Winds::active(world).treeStrength * 4),
+                 t.scale.x * t.scale.y * t.scale.z < 0,
+                 material.shader == 5 || world.has<TerrainTreeMember>(e) || !t.isStatic ||
+                     world.has<Animation>(e) ||
+                     (world.has<RigidBody>(e) && world.get<RigidBody>(e).mass > 0) ||
+                     world.has<CharacterController>(e),
+                 material.shader == 5,
+                 material.shader == 5
+                     ? materialTextures_.get(
+                           materialAssets_, material.texture, materialError, false, false)
+                     : 0,
+                 material.alpha,
+                 material.tilingX,
+                 material.tilingY,
+                 material.shader == 5 || world.has<TerrainTreeMember>(e)});
+        });
     }
     // Use spare layers for dynamic-only occluders over soft direct bakes.
     // Reapplying the full (hard-centre) static shadow would destroy the penumbra.
@@ -2495,6 +2599,8 @@ void Renderer::prepareLighting(World& world,
             }
         }
         glUseProgram(unlitProgram_);
+        glUniform1i(glGetUniformLocation(unlitProgram_, "uWindTree"), false);
+        Winds::upload(unlitProgram_, Winds::active(world));
         glViewport(0, 0, shadowAtlasResolution_, shadowAtlasResolution_);
         glPolygonOffset(2, 4);
         for (std::size_t lightIndex = 0; lightIndex < lights.size(); ++lightIndex) {
@@ -2518,6 +2624,7 @@ void Renderer::prepareLighting(World& world,
                         GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture_, 0, layer);
                     glClear(GL_DEPTH_BUFFER_BIT);
                     glUniform1i(shadowCutout_, false);
+                    glUniform1i(glGetUniformLocation(unlitProgram_, "uWindTree"), false);
                     terrainRenderer_.drawDepth(world, vp, unlitModelViewProjection_, pass == 1);
                     const ViewFrustum shadowFrustum(vp);
                     for (const auto& caster : casters) {
@@ -2530,6 +2637,18 @@ void Renderer::prepareLighting(World& world,
                         const Mat4 mvp = multiply(vp, caster.model);
                         glUniformMatrix4fv(unlitModelViewProjection_, 1, GL_FALSE, mvp.m);
                         glUniform1i(shadowCutout_, caster.tree);
+                        glUniform1i(glGetUniformLocation(unlitProgram_, "uWindTree"), caster.wind);
+                        if (caster.wind) {
+                            glUniformMatrix4fv(glGetUniformLocation(unlitProgram_, "uWindModel"),
+                                               1,
+                                               GL_FALSE,
+                                               caster.model.m);
+                            glUniformMatrix4fv(
+                                glGetUniformLocation(unlitProgram_, "uWindViewProjection"),
+                                1,
+                                GL_FALSE,
+                                vp.m);
+                        }
                         if (caster.tree) {
                             glUniform1i(shadowAlphaTexture_, 2);
                             glUniform1i(shadowTextured_, caster.alphaTexture != 0);
@@ -2559,6 +2678,7 @@ void Renderer::prepareLighting(World& world,
             }
         }
         glUniform1i(shadowCutout_, false);
+        glUniform1i(glGetUniformLocation(unlitProgram_, "uWindTree"), false);
         glPolygonOffset(1, 1);
         glFrontFace(frontFace);
         glBindVertexArray(0);
@@ -2661,6 +2781,7 @@ void Renderer::drawEditorGrid(const GridSettings& settings, const Mat4& vp) {
     }
     const auto mvp = multiply(vp, transformMatrix(settings.position, rotation, {1, 1, 1}));
     glUseProgram(unlitProgram_);
+    glUniform1i(glGetUniformLocation(unlitProgram_, "uWindTree"), false);
     glUniformMatrix4fv(unlitModelViewProjection_, 1, GL_FALSE, mvp.m);
     glUniform3f(unlitColor_, settings.color.x, settings.color.y, settings.color.z);
     glDepthMask(GL_FALSE);

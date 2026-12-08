@@ -132,6 +132,7 @@ class AssetBrowser {
     std::filesystem::path projectFolder;
     ProjectDialog dialog;
     ImGuiTextFilter search;
+    TexturePreviewCache lowResolutionPreviews_;
     AudioPreview preview;
     struct ImportResult {
         std::filesystem::path root;
@@ -163,7 +164,9 @@ class AssetBrowser {
             importJob_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
                 auto result = importJob_.get();
-                ++modelAssetRevision;
+                if (!result.selected.empty()) {
+                    AssetChanges::publish(result.root, result.selected);
+                }
                 if (!result.error.empty()) {
                     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                                  "Import '%s': %s",
@@ -319,6 +322,12 @@ class AssetBrowser {
                     path = layer.material;
                     copy |= remap(path);
                 }
+                for (const auto* types : {&t.data->grassTypes, &t.data->treeTypes}) {
+                    for (const auto& type : *types) {
+                        auto path = type.asset;
+                        copy |= remap(path);
+                    }
+                }
                 auto atlas = t.data->lightmap;
                 copy |= remap(atlas);
                 if (copy) {
@@ -329,6 +338,15 @@ class AssetBrowser {
                         remap(layer.texture);
                         remap(layer.normalMap);
                         remap(layer.material);
+                    }
+                    for (auto* types : {&t.data->grassTypes, &t.data->treeTypes}) {
+                        for (auto& type : *types) {
+                            if (remap(type.asset)) {
+                                type.geometryLease.reset();
+                                type.geometryKey.clear();
+                                type.textureLease = {};
+                            }
+                        }
                     }
                     remap(t.data->lightmap);
                     t.data->revision = Terrains::nextRevision();
@@ -395,6 +413,7 @@ class AssetBrowser {
                     update(update, doc, "");
                     if (changed) {
                         writeJsonFile(assets.resolve(file), doc);
+                        AssetChanges::publish(assets.root, file);
                     }
                 } catch (const std::exception& e) {
                     assets.error = e.what();
@@ -455,6 +474,7 @@ class AssetBrowser {
                     }
                     if (changed) {
                         writeJsonFile(assets.resolve(file), document);
+                        AssetChanges::publish(assets.root, file);
                     }
                 } catch (const std::exception& error) {
                     assets.error = error.what();
@@ -468,6 +488,7 @@ class AssetBrowser {
                     changed |= remap(p.normalMap);
                     if (changed) {
                         saveMaterial(assets, file, p);
+                        AssetChanges::publish(assets.root, file);
                     }
                 } catch (...) {
                 }
@@ -490,7 +511,8 @@ class AssetBrowser {
         preview.stop();
         movedAssets.emplace_back(selected, relative);
         selected = relative;
-        ++modelAssetRevision;
+        AssetChanges::publish(assets.root, movedAssets.back().first);
+        AssetChanges::publish(assets.root, relative);
     }
     std::string clipboardPath_, pasteFolder_;
     std::vector<std::string> clipboardPaths_, dragPaths_;
@@ -698,9 +720,74 @@ class AssetBrowser {
                 throw;
             }
             selected = copied;
-            ++modelAssetRevision;
+            AssetChanges::publish(assets.root, copied);
         }
         assets.error.clear();
+    }
+
+  public:
+    // Uses the same reference-remapping and Trash/history machinery as the browser.
+    void resolveExportConflict(World& world,
+                               EditorHistory& history,
+                               Entity selection,
+                               const std::string& path,
+                               const std::string& newName,
+                               bool remove) {
+        if (path.empty() || embeddedAsset(path) ||
+            std::filesystem::is_symlink(assets.root / path) ||
+            !std::filesystem::is_regular_file(assets.resolve(path))) {
+            throw std::runtime_error("Conflicting asset changed or is not a standalone file: " +
+                                     path);
+        }
+        if (remove) {
+            auto receipt = std::make_shared<TrashFile>(assets.resolve(path));
+            const auto assetRoot = assets.root;
+            if (!history.performAsset(world, selection, [receipt, assetRoot, path](bool redo) {
+                    if (redo) {
+                        receipt->remove();
+                    } else {
+                        receipt->restore();
+                    }
+                    AssetChanges::publish(assetRoot, path);
+                })) {
+                throw std::runtime_error(history.error);
+            }
+            if (selected == path) {
+                clearAssetSelection();
+            }
+            preview.stop();
+        } else {
+            const std::filesystem::path leaf(newName);
+            if (leaf.empty() || leaf.has_parent_path() || leaf == "." || leaf == ".." ||
+                newName.find('\\') != std::string::npos) {
+                throw std::runtime_error("Use a new filename without directories");
+            }
+            auto destination = std::filesystem::path(path).parent_path() / leaf;
+            if (destination.extension() != std::filesystem::path(path).extension()) {
+                destination += std::filesystem::path(path).extension().string();
+            }
+            auto folded = [](std::string value) {
+                for (auto& c : value) {
+                    c = char(std::tolower(static_cast<unsigned char>(c)));
+                }
+                return value;
+            };
+            const auto target = folded(destination.generic_string());
+            for (const auto& file : assets.files()) {
+                if (folded(file) == target) {
+                    throw std::runtime_error("Rename would conflict with existing file: " + file);
+                }
+            }
+            const auto old = selected;
+            selected = path;
+            try {
+                renameSelected(world, newName);
+            } catch (...) {
+                selected = old;
+                throw;
+            }
+        }
+        listingUntil_ = 0;
     }
     void setRoot(const std::filesystem::path& root) {
         // An in-flight worker owns its old manager and may finish there. Never
@@ -785,6 +872,7 @@ class AssetBrowser {
 
         pollImports();
         preview.update();
+        lowResolutionPreviews_.beginFrame(assets);
         if (ImGui::GetTime() >= selectionCheckAt_) {
             selectionCheckAt_ = ImGui::GetTime() + 1.0;
             for (auto it = selectedAssets_.begin(); it != selectedAssets_.end();) {
@@ -1097,7 +1185,11 @@ class AssetBrowser {
                             acceptAssetDrop(file);
                             ImGui::EndDragDropTarget();
                         }
-                        constexpr unsigned thumbnail = 0;
+                        const unsigned thumbnail =
+                            !folderItem && ImGui::IsItemVisible() &&
+                                    (textureAsset(file) || materialAsset(file))
+                                ? lowResolutionPreviews_.texture(assets, file)
+                                : 0;
                         constexpr bool thumbnailFlip = false;
                         if (!grid_) {
                             fileBadge(file,
@@ -1633,39 +1725,50 @@ class AssetBrowser {
                                                                  deleted. */
                             }
                         }
-                        if (history->performAsset(world, selectedObject, [receipts](bool redo) {
-                                if (redo) {
-                                    std::size_t done = 0;
-                                    try {
-                                        for (auto& receipt : *receipts) {
-                                            receipt.remove();
-                                            ++done;
+                        if (history->performAsset(
+                                world,
+                                selectedObject,
+                                [receipts, assetRoot = assets.root](bool redo) {
+                                    if (redo) {
+                                        std::size_t done = 0;
+                                        try {
+                                            for (auto& receipt : *receipts) {
+                                                receipt.remove();
+                                                ++done;
+                                            }
+                                        } catch (...) {
+                                            while (done) {
+                                                (*receipts)[--done].restore();
+                                            }
+                                            throw;
                                         }
-                                    } catch (...) {
-                                        while (done) {
-                                            (*receipts)[--done].restore();
+                                    } else {
+                                        std::size_t done = 0;
+                                        try {
+                                            for (auto it = receipts->rbegin();
+                                                 it != receipts->rend();
+                                                 ++it) {
+                                                it->restore();
+                                                ++done;
+                                            }
+                                        } catch (...) {
+                                            for (std::size_t i = receipts->size() - done;
+                                                 i < receipts->size();
+                                                 ++i) {
+                                                (*receipts)[i].remove();
+                                            }
+                                            throw;
                                         }
-                                        throw;
                                     }
-                                } else {
-                                    std::size_t done = 0;
-                                    try {
-                                        for (auto it = receipts->rbegin(); it != receipts->rend();
-                                             ++it) {
-                                            it->restore();
-                                            ++done;
-                                        }
-                                    } catch (...) {
-                                        for (std::size_t i = receipts->size() - done;
-                                             i < receipts->size();
-                                             ++i) {
-                                            (*receipts)[i].remove();
-                                        }
-                                        throw;
+                                    for (const auto& receipt : *receipts) {
+                                        AssetChanges::publish(
+                                            assetRoot,
+                                            receipt.original
+                                                .lexically_relative(
+                                                    std::filesystem::absolute(assetRoot))
+                                                .generic_string());
                                     }
-                                }
-                                ++modelAssetRevision;
-                            })) {
+                                })) {
 
                             clearAssetSelection();
                             preview.stop();
@@ -1716,7 +1819,7 @@ class AssetBrowser {
                                 clearAssetSelection();
                             }
                             preview.stop();
-                            ++modelAssetRevision;
+                            AssetChanges::publish(assets.root, permanentDelete_);
                             assets.error.clear();
                             permanentDelete_.clear();
                             ImGui::CloseCurrentPopup();
