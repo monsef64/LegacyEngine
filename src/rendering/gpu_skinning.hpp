@@ -397,6 +397,20 @@ class GpuSkinning {
             }
         }
     }
+    // Upload skin input streams even before an animation is visible/playing.
+    // One source attempt per call; prepareUpload retains bounded partial copies.
+    bool preloadSources() {
+        if (preparedSources_.empty()) {
+            return true;
+        }
+        const auto key = preparedSources_.begin()->first;
+        try {
+            prepareUpload(key);
+        } catch (const ResourceBudget::Deferred&) {
+            return false;
+        }
+        return preparedSources_.empty();
+    }
     void skin(const std::string& key,
               const RuntimeModel& part,
               const RuntimeModel& root,

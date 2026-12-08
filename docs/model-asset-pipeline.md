@@ -1,5 +1,6 @@
-> Historical pipeline design notes: current source import formats are OBJ, FBX
-> (ufbx), M3D and VOX. glTF/GLB decoding was removed; see [models.md](models.md).
+> Historical pipeline design notes: current source import uses Assimp restricted
+> to OBJ, FBX and glTF/GLB. Active scene meshes are GPU-resident independently of
+> visibility; see [models.md](models.md) for the current residency policy.
 
 # Offline model pipeline: compact, streamed, CPU-discardable assets
 

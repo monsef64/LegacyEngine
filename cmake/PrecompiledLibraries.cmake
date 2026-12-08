@@ -17,8 +17,8 @@ if(NOT PRECOMPILED_LIBS_ROOT)
     else()
       message(FATAL_ERROR "No automatic SDK for this toolchain; use Linux GCC or MSYS2 UCRT64/MINGW64")
     endif()
-    set(_tag dependencies-v4)
-    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-v4.json" _packages)
+    set(_tag dependencies-v5)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-v5.json" _packages)
     string(JSON _hash ERROR_VARIABLE _error GET "${_packages}" "${_platform}" sha256)
     if(_error)
       # The immutable release publishes all three packages and checksums together.
@@ -74,6 +74,9 @@ include("${_sdk_root}/LegacyDependenciesVersion.cmake")
 if(NOT DEFINED LEGACY_SDK_JOLT_MEMORY_REVISION OR NOT LEGACY_SDK_JOLT_MEMORY_REVISION EQUAL 2)
   message(FATAL_ERROR "SDK lacks Jolt memory fork revision 2; rebuild the dependency SDK from this source tree (or use PRECOMPILED_LIBS=OFF)")
 endif()
+if(NOT DEFINED LEGACY_SDK_ASSIMP_FORMATS_REVISION OR NOT LEGACY_SDK_ASSIMP_FORMATS_REVISION EQUAL 1)
+  message(FATAL_ERROR "SDK lacks restricted Assimp importers (OBJ/FBX/glTF/GLB); rebuild dependencies from this checkout or use PRECOMPILED_LIBS=OFF")
+endif()
 string(REGEX MATCH "^[0-9]+" _sdk_compiler_major "${CMAKE_CXX_COMPILER_VERSION}")
 foreach(_pair IN ITEMS
     "FORMAT;1"
@@ -107,10 +110,10 @@ find_package(Threads REQUIRED)
 include("${_sdk_root}/LegacyDependenciesConfig.cmake")
 # Required targets must be genuinely imported binary/interface targets. No silent
 # source fallback: missing dependencies stop configuration immediately.
-foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt
+foreach(_target IN ITEMS assimp::assimp meshoptimizer Recast Detour SDL3::SDL3 Jolt
     zlibstatic libzstd_static legacy_imgui_core imguizmo)
   if(NOT TARGET ${_target})
-    message(FATAL_ERROR "Precompiled dependency SDK is missing target ${_target}")
+    message(FATAL_ERROR "Precompiled dependency SDK is missing target ${_target}; rebuild the SDK from this checkout or use PRECOMPILED_LIBS=OFF")
   endif()
   get_target_property(_imported ${_target} IMPORTED)
   if(NOT _imported)

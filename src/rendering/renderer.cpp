@@ -783,34 +783,52 @@ bool Renderer::preloadAssets(const std::set<std::string>& paths) {
         clearModelCache();
         modelRevision_ = modelAssetRevision;
     }
-    protectedModels_.clear();
-    for (const auto& path : paths) {
-        if (modelAsset(path)) {
-            Vec3 low{}, high{};
-            if (!streamedModelBounds(path, low, high)) {
-                protectModel(path);
+    // Preload every referenced mesh and LOD, not just camera-visible chunks.
+    // Work remains asynchronous and render-thread uploads stay bounded per frame.
+    std::set<std::string> residentPaths = paths;
+    std::vector<std::string> pending(paths.begin(), paths.end());
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const auto path = pending[i];
+        if (!modelAsset(path)) {
+            continue;
+        }
+        const auto doc = modelMetadata(materialAssets_, path);
+        auto add = [&](const std::string& value) {
+            if (residentPaths.insert(value).second) {
+                if (pending.size() >= 65536) {
+                    throw std::runtime_error("Too many model preload dependencies");
+                }
+                pending.push_back(value);
+            }
+        };
+        if (doc->contains("parts")) {
+            for (const auto& part : doc->at("parts")) {
+                add(part.at("mesh").get<std::string>());
+            }
+        }
+        if (doc->contains("lods")) {
+            for (const auto& lod : doc->at("lods")) {
+                add(lod.at("mesh").get<std::string>());
             }
         }
     }
+    protectedModels_.clear();
+    for (const auto& path : residentPaths) {
+        if (modelAsset(path)) {
+            protectModel(path);
+        }
+    }
     pumpModels();
-    materialTextures_.discardUnrequested(paths);
-    // Mark all resident dependencies before uploads can evict anything. An
-    // oversized required set must report a cache-budget error, not thrash until
-    // the loading screen times out.
-    for (const auto& path : paths) {
+    materialTextures_.discardUnrequested(residentPaths);
+    // Retain all referenced textures while geometry uploads complete.
+    for (const auto& path : residentPaths) {
         if (materialTexturePath(path)) {
             materialTextures_.retainForFrame(path);
         }
     }
     bool ready = true;
-    for (const auto& path : paths) {
+    for (const auto& path : residentPaths) {
         if (modelAsset(path)) {
-            Vec3 low{}, high{};
-            // Static streamed geometry is requested by camera/shadow demand,
-            // not made wholly resident merely to enter Play.
-            if (streamedModelBounds(path, low, high)) {
-                continue;
-            }
             if (failedModels_.count(path)) {
                 throw std::runtime_error("Cannot preload model: " + path + ": " + modelError);
             }
@@ -831,7 +849,7 @@ bool Renderer::preloadAssets(const std::set<std::string>& paths) {
     // Only requested dependencies gate Play. The cache may also contain editor
     // preview/revalidation jobs whose results are consumed only by get(path).
     // Waiting for those unrelated jobs here can never complete.
-    return ready;
+    return gpuSkinning_.preloadSources() && ready;
 }
 
 void Renderer::pumpModels(bool blocking) {
@@ -1157,39 +1175,7 @@ void Renderer::draw(World& world,
     world.eachReadOnly<SpotLight>([&](Entity, const SpotLight& light) {
         materialTextures_.retainTexture(light.cookieLease, light.cookie, true);
     });
-    const ViewFrustum streamingCamera(viewProjection);
-    std::array<Mat4, Lighting::maxShadowLayers> streamingShadows{};
-    std::size_t streamingShadowCount = 0;
-    bool uncertainShadowDemand = false;
     Lighting::gather(world, viewProjection, cameraPosition, lights_, shadowSettings_.mode == 0);
-    for (const auto& light : lights_) {
-        if (light.shadowLayer < 0) {
-            continue;
-        }
-        try {
-            if (light.type == 0 && light.shadowCount == 4) {
-                const auto cascades = Lighting::buildCascades(
-                    viewProjection,
-                    cameraPosition,
-                    light.direction,
-                    light.settings.shadowDistance * 2,
-                    shadowSettings_.lightResolution(light.settings.shadowQuality));
-                for (const auto& matrix : cascades.matrices) {
-                    streamingShadows[streamingShadowCount++] = matrix;
-                }
-            } else {
-                for (int face = 0; face < light.shadowCount; ++face) {
-                    streamingShadows[streamingShadowCount++] = Lighting::shadowMatrix(
-                        light,
-                        cameraPosition,
-                        face,
-                        shadowSettings_.lightResolution(light.settings.shadowQuality));
-                }
-            }
-        } catch (const std::exception&) {
-            uncertainShadowDemand = true; // Never cull an uncertain caster.
-        }
-    }
     std::set<std::uint64_t> demandedModels;
     protectedModels_.clear();
     world.eachMutable<MeshRenderer>([&](Entity entity, MeshRenderer& mesh) {
@@ -1199,39 +1185,12 @@ void Renderer::draw(World& world,
         }
         bool demand = isActive(world, entity);
         const auto* transform = world.tryGet<Transform>(entity);
-        Vec3 low{}, high{};
-        if (demand && transform) {
-            try {
-                if (streamedModelBounds(mesh.model, low, high)) {
-                    const auto center = modelPoint(
-                        transformMatrix(transform->position, transform->rotation, transform->scale),
-                        (low + high) * .5f);
-                    const auto extent = (high - low) * .5f;
-                    const Vec3 scaled{extent.x * transform->scale.x,
-                                      extent.y * transform->scale.y,
-                                      extent.z * transform->scale.z};
-                    const auto radius = std::sqrt(dot(scaled, scaled));
-                    if (std::isfinite(center.x) && std::isfinite(center.y) &&
-                        std::isfinite(center.z) && std::isfinite(radius)) {
-                        demand = streamingCamera.visible(center, radius) ||
-                                 (mesh.castShadow && uncertainShadowDemand);
-                        if (!demand && mesh.castShadow) {
-                            for (std::size_t i = 0; i < streamingShadowCount; ++i) {
-                                if (Lighting::visibleSphere(streamingShadows[i], center, radius)) {
-                                    demand = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (const std::exception&) {
-                // Let the normal request path report malformed/missing assets.
-                demand = true;
-            }
-        }
         if (demand) {
             demandedModels.insert(RenderVisibility::key(entity));
+            // Residency is independent of visibility and LOD selection. Rendering
+            // still culls draws, but the source mesh stays GPU-ready while active.
+            protectModel(mesh.model);
+            requestModel(mesh.model, false);
             bool lodHandled = false;
             if (transform && mesh.lightmap.empty() && !(occlusion.valid && transform->isStatic) &&
                 !world.has<Water>(entity)) {
@@ -1258,6 +1217,11 @@ void Renderer::draw(World& world,
         }
     });
     pumpModels();
+    try {
+        gpuSkinning_.preloadSources();
+    } catch (const std::exception& error) {
+        modelError = std::string("GPU skin upload: ") + error.what();
+    }
     gpuSkinning_.beginDraw();
     std::set<std::pair<unsigned, unsigned>> attachmentSources;
     if (PoseThrottling::enabled) {

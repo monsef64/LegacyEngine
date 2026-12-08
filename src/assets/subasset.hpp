@@ -28,7 +28,7 @@ inline bool sourceModelAsset(const std::string& path) {
     for (auto& c : ext) {
         c = char(std::tolower(static_cast<unsigned char>(c)));
     }
-    return ext == ".obj" || ext == ".fbx" || ext == ".m3d" || ext == ".vox";
+    return ext == ".obj" || ext == ".fbx" || ext == ".gltf" || ext == ".glb";
 }
 // Reserved reference notation: relative/model.mesh#Mesh_0.mesh (or .leanim).
 // Only the container is a filesystem object; members are JSON subdocuments.
