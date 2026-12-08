@@ -32,6 +32,9 @@ inline void resetHierarchyExpansion() {
 inline std::vector<LevelObject> levelObjects(World& world) {
     std::vector<LevelObject> objects;
     world.each<Transform>([&](Entity e, Transform&) {
+        if (world.has<TerrainTreeMember>(e)) {
+            return;
+        }
         const auto* name = world.tryGet<ObjectName>(e);
         objects.push_back(
             {e, name ? name->value : "Object " + std::to_string(e.index), world.has<Collider>(e)});
@@ -179,7 +182,8 @@ copyLevelHierarchy(World& sourceWorld, Entity source, World& world, bool preserv
     const auto entities = sourceWorld.entities();
     for (std::size_t i = 0; i < originals.size(); ++i) {
         for (auto e : entities) {
-            if (getParent(sourceWorld, e) == originals[i] &&
+            if (!sourceWorld.has<TerrainTreeMember>(e) &&
+                getParent(sourceWorld, e) == originals[i] &&
                 std::find(originals.begin(), originals.end(), e) == originals.end()) {
                 originals.push_back(e);
             }

@@ -26,6 +26,22 @@ struct Water : River {
     std::string mesh; // Empty: use this object's MeshRenderer geometry.
 };
 namespace Environment {
+// Insertion slots include both endpoints: 0 prepends, size() appends.
+inline Vec3 riverInsertionPoint(const River& river, std::size_t slot) {
+    const auto& points = river.points;
+    if (points.size() < 2) {
+        return {};
+    }
+    Vec3 point = slot == 0 ? points.front() + (points.front() - points[1])
+                 : slot >= points.size()
+                     ? points.back() + (points.back() - points[points.size() - 2])
+                     : (points[slot - 1] + points[slot]) * .5f;
+    point.x = std::clamp(point.x, -100000.f, 100000.f);
+    point.y = std::clamp(point.y, -100000.f, 100000.f);
+    point.z = std::clamp(point.z, -100000.f, 100000.f);
+    return point;
+}
+
 inline double waterTime = 0; // Fixed-step phase shared by rendering and buoyancy.
 inline bool finite(Vec3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);

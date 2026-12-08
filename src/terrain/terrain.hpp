@@ -14,6 +14,7 @@ template <class T>
 using PayloadVector = std::vector<T, LowMemory::TrackedAllocator<T, LowMemory::Tag::Level>>;
 template <class... Args> inline std::shared_ptr<struct Data> makeData(Args&&... args);
 inline constexpr int chunkCells = 16;
+inline std::string treePrefabError;
 inline unsigned nextRevision() {
     static std::atomic<unsigned> value{1};
     return value.fetch_add(1);
@@ -113,6 +114,17 @@ inline bool contains(const Data& d, float x, float z) {
 }
 inline Vec3 point(const Data& d, int x, int z) {
     return {coordinate(d, x, false), d.heights[z * d.resolution + x], coordinate(d, z, true)};
+}
+inline float height(const Data& d, float x, float z) {
+    const float fx = sampleIndex(d, x, false), fz = sampleIndex(d, z, true);
+    const int ix = std::clamp(int(fx), 0, d.resolution - 2),
+              iz = std::clamp(int(fz), 0, d.resolution - 2);
+    const float u = fx - ix, v = fz - iz;
+    const float a = d.heights[iz * d.resolution + ix], b = d.heights[iz * d.resolution + ix + 1],
+                c = d.heights[(iz + 1) * d.resolution + ix],
+                e = d.heights[(iz + 1) * d.resolution + ix + 1];
+    return u + v <= 1 ? a * (1 - u - v) + b * u + c * v
+                      : b * (1 - v) + c * (1 - u) + e * (u + v - 1);
 }
 inline Vec3 normal(const Data& d, int x, int z) {
     int a = std::max(0, x - 1), b = std::min(d.resolution - 1, x + 1), c = std::max(0, z - 1),

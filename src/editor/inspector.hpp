@@ -1866,14 +1866,21 @@ inline void drawInspector(World& world,
                         EditorValues::SliderFloat("Edge foam", &r->foam, 0, 1);
                         EditorValues::SliderInt("Curve subdivisions", &r->subdivisions, 2, 32);
                         if (ImGui::TreeNode("Curve points")) {
-                            if (r->points.size() < 64 && ImGui::Button("Add curve point")) {
-                                auto n = r->points.size();
-                                r->points.push_back(r->points.back() +
-                                                    (r->points[n - 1] - r->points[n - 2]));
+                            ImGui::BeginDisabled(r->points.size() >= 64);
+                            if (ImGui::Button("Add at start")) {
+                                r->points.insert(r->points.begin(),
+                                                 Environment::riverInsertionPoint(*r, 0));
                             }
+                            ImGui::SameLine();
+                            if (ImGui::Button("Add at end")) {
+                                r->points.push_back(
+                                    Environment::riverInsertionPoint(*r, r->points.size()));
+                            }
+                            ImGui::EndDisabled();
                             if (r->points.size() > 2 && ImGui::Button("Remove last point")) {
                                 r->points.pop_back();
                             }
+                            int insertPoint = -1;
                             for (int i = 0; i < int(r->points.size()); ++i) {
                                 ImGui::PushID(i);
                                 editVector(("Point " + std::to_string(i + 1)).c_str(),
@@ -1881,12 +1888,26 @@ inline void drawInspector(World& world,
                                            .1f,
                                            -100000,
                                            100000);
+                                ImGui::BeginDisabled(r->points.size() >= 64);
+                                if (ImGui::SmallButton("Insert before")) {
+                                    insertPoint = i;
+                                }
+                                ImGui::SameLine();
+                                if (ImGui::SmallButton("Insert after")) {
+                                    insertPoint = i + 1;
+                                }
+                                ImGui::EndDisabled();
                                 ImGui::PopID();
+                            }
+                            if (insertPoint >= 0) {
+                                r->points.insert(
+                                    r->points.begin() + insertPoint,
+                                    Environment::riverInsertionPoint(*r, std::size_t(insertPoint)));
                             }
                             ImGui::TreePop();
                         }
                         editorHelp(
-                            "Scene: enable curve editing there or here. Drag points on XZ; Ctrl-drag changes height. Shift-click places a point. Points are local to Transform. No automatic terrain carving, collision or physical fluid simulation.");
+                            "Scene: enable curve editing there or here. Drag points on XZ; Ctrl-drag changes height. Add at start/end or insert before/after any point. Shift-click extends the nearest endpoint. Points are local to Transform. No automatic terrain carving, collision or physical fluid simulation.");
                         if (Environment::valid(edited)) {
                             *component = edited;
                         }
