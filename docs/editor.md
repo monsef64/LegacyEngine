@@ -1798,3 +1798,9 @@ Saving a prefab updates its template and linked instances in the open level only
 It no longer decodes and rewrites every other saved level. Those other levels
 retain their explicitly saved instance snapshots and overrides; saving a prefab
 is not an implicit cross-level migration.
+
+Engine license notices are aggregated verbatim into the exported readable
+`<GameName>_Data/LICENSES.txt` rather than also being packaged as individual runtime assets.
+Case-only duplicate notice filenames from older engine installations therefore
+do not block export, and both notice contents are retained. Actual runtime asset
+path conflicts still require resolution in the conflict list.

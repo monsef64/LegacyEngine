@@ -21,6 +21,7 @@ class TreePrefabs {
         std::string error;
     };
     std::map<std::string, Prototype> prototypes_;
+    bool pending_ = false;
     std::filesystem::path assetRoot_;
     std::string lastError_;
     static std::uint64_t id(Entity e) {
@@ -129,7 +130,11 @@ class TreePrefabs {
     }
 
   public:
+    bool streaming() const {
+        return pending_;
+    }
     void update(World& world, AssetManager& assets, const ProjectIO::Meshes& meshes) {
+        pending_ = false;
         if (assetRoot_ != assets.root) {
             prototypes_.clear();
             assetRoot_ = assets.root;
@@ -189,7 +194,11 @@ class TreePrefabs {
                     existing.erase(found);
                 } else {
                     // Bound creation work; large forests stream in across frames.
-                    if (created >= 16 || failedPrototypes.count(type.asset)) {
+                    if (failedPrototypes.count(type.asset)) {
+                        continue;
+                    }
+                    if (created >= 16) {
+                        pending_ = true;
                         continue;
                     }
                     ++created;

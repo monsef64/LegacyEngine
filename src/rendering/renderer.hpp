@@ -4,6 +4,7 @@
 #include "core/upload_progress.hpp"
 #include "memory/pending_resource.hpp"
 #include "rendering/indexed_geometry.hpp"
+#include <glad/gl.h>
 
 #include "animation/pose_throttle.hpp"
 #include "core/components.hpp"
@@ -162,6 +163,7 @@ class Renderer {
     // Call once, after the window's OpenGL context has been created. Returns
     // false, with the reason logged, if OpenGL cannot be set up.
     bool init();
+    bool init(GLADloadfunc loader); // Current context/proc loader owned by the host.
 
     // Frees what init() and createMesh() created. Call it if init() succeeded,
     // before the OpenGL context is destroyed.

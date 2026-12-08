@@ -393,6 +393,9 @@ foreach(runtime_target LegacyEngine LegacyPlayer)
   endif()
 endforeach()
 
+# Optional Qt migration experiment; does not replace the shipping editor.
+include(cmake/QtEditor.cmake)
+
 # Opt-in CPU benchmark; not part of runtime packaging.
 option(LEGACY_BUILD_BENCHMARKS "Build CPU render-setup benchmarks" OFF)
 if(LEGACY_BUILD_BENCHMARKS)
