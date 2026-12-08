@@ -146,9 +146,15 @@ class Renderer {
             return true;
         }
         if (!requestModel(path, !asynchronous)) {
-            return false;
+            if (failedModels_.count(path)) {
+                throw std::runtime_error(modelError);
+            }
+            return false; // Asynchronous decode/upload is pending, not empty geometry.
         }
-        return meshBounds(modelMeshes_.at(path), low, high);
+        if (!meshBounds(modelMeshes_.at(path), low, high)) {
+            throw std::runtime_error("Loaded model GPU mesh has no geometry: " + path);
+        }
+        return true;
     }
 
     // Call once, after the window's OpenGL context has been created. Returns
