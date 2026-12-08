@@ -1,4 +1,5 @@
 #pragma once
+#include "../../third_party/stb/stb_image.h"
 #include "core/hierarchy.hpp"
 #include "editor/editor_layout.hpp"
 #include "rendering/shader_data.hpp"
@@ -12,7 +13,6 @@
 #include <map>
 #include <memory>
 #include <set>
-#include <stb_image.h>
 #include <vector>
 
 // Fixed editor artwork, not asset thumbnails. No project source is decoded here.

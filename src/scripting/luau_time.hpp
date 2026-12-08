@@ -228,8 +228,17 @@ inline int call(lua_State* L) {
                 throw std::runtime_error("Offset must be integer minutes in -1439..1439");
             }
             const int v = std::abs(int(n));
-            char s[8];
-            std::snprintf(s, sizeof(s), "%c%02d:%02d", n < 0 ? '-' : '+', v / 60, v % 60);
+            // Validation above limits the offset to HH:MM (at most 23:59).
+            // Write the fixed-width digits directly: GCC cannot always infer
+            // the integer bound from the preceding floating-point checks.
+            const int hours = v / 60, minutes = v % 60;
+            const char s[]{n < 0 ? '-' : '+',
+                           char('0' + hours / 10),
+                           char('0' + hours % 10),
+                           ':',
+                           char('0' + minutes / 10),
+                           char('0' + minutes % 10),
+                           '\0'};
             lua_pushstring(L, s);
         } else if (op == 8) {
             lua_pushnumber(
