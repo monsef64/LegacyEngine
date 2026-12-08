@@ -1,6 +1,6 @@
 # Importing static and animated 3D models
 
-Use **Assets > Import > Files / Models** for **OBJ, FBX, M3D and VOX**.
+Use **Assets > Import > Files / Models** for **OBJ, FBX, glTF and GLB**.
 Original model files remain in their source formats, byte-for-byte. No `.mesh`,
 `.model`, `.lemesh` or hidden converted cache is generated on disk. Format-specific loaders decode
 geometry, materials, skeletons and supported animation data in memory as needed.
@@ -17,8 +17,8 @@ Symbolic links and recursive imports into the source are rejected. Limits are
 new destination. Source files/directories are never modified.
 
 Directory imports copy the tree unchanged and preserve dependency layouts. Single
-model import copies the original plus companions discovered by the format loaders (OBJ MTL, FBX
-buffers/images, M3D external textures). Keep dependencies under the source model's directory;
+model import copies the original plus companions discovered by the Assimp IO adapter (OBJ MTL and FBX/glTF
+buffers/images). Keep dependencies under the source model's directory;
 paths escaping it or colliding with existing destination files are rejected. Use
 **Import Directory** for complete multi-model packs. Existing files are never
 silently overwritten. Source edits can change virtual subasset names/references.
@@ -136,7 +136,7 @@ Decompressed-size limits remain enforced by each asset reader.
 
 Exported game chunks use the same high-effort Zstd settings, covering all packaged
 file types. PNG retains its required DEFLATE encoding; WAV/OGG/MP3/FLAC, image files,
-OBJ/FBX and scripts are not replaced with incompatible Zstd-wrapped source files.
+OBJ/FBX/glTF/GLB and scripts are not replaced with incompatible Zstd-wrapped source files.
 Their bytes are covered by Zstd when packaged for game export. Config/project JSON
 remains editable, rather than being indiscriminately converted to binary.
 
@@ -151,7 +151,7 @@ GPU-driver allocations and scene complexity; no fixed RSS reduction is promised.
 
 Original sources and their external companions are packaged unchanged in exports
 (with outer Zstd chunk compression). Export dependency discovery uses the format loaders for
-buffer/material/texture files, including binary FBX/M3D inputs; the standalone
+buffer/material/texture files, including binary FBX/GLB inputs; the standalone
 player uses the same loader. Update the player template when rebuilding.
 
 Source loading avoids disk conversion, not in-memory decoding. It can take longer
@@ -200,64 +200,49 @@ is JSON-free or that load-time peak memory has been eliminated. Original-format
 files and the scale-only settings sidecar remain unchanged.
 
 
-## Format-specific loaders (Assimp replacement)
+## Assimp source import and GPU residency
 
-| Extension | Decoder | Engine integration |
-| --- | --- | --- |
-| `.obj` / `.mtl` | tinyobj_loader_c | Triangulation, groups/materials, normals/UVs and diffuse/bump maps; missing normals generated |
-| `.fbx` | ufbx | Binary/ASCII FBX, scene transforms, polygon triangulation, material groups, skins and baked transform clips |
-| `.m3d` | m3d.h | Binary/ASCII Model3D, triangle materials/textures, skinning and action keyframes |
-| `.vox` | vox_loader | One MagicaVoxel volume, visible surface mesh, palette colors/alpha converted into material groups |
+Assimp 5.4.3 is fetched/linked statically. Only OBJ, FBX and glTF importers are
+built (glTF handles both `.gltf` and `.glb`); all other importers, all exporters,
+tools, samples and tests are disabled. Cached importer options are reset before
+applying the allowlist. The engine extension allowlist matches these four source
+extensions. M3D/VOX and the standalone tinyobj/cgltf/ufbx/m3d/vox decoders are removed.
+Previously cooked engine-native model containers remain readable.
 
-Assimp is no longer fetched or linked. zlib remains a standalone dependency for
-engine documents, not a model importer. glTF/GLB and IQM are not supported by this
-checkout. Existing glTF-backed projects must export their source to FBX or OBJ
-and reassign references; changing a filename extension is not conversion. Previously
-cooked engine-native model containers remain readable.
+The Assimp bridge preserves node transforms, mesh instances, triangle material
+groups, normals, UVs, bone offsets/weights and TRS animation clips. Missing normals
+are generated and polygons triangulated. Keep companions below the source model
+directory; filesystem links and directory escapes are rejected by the engine IO
+adapter. Embedded compressed images and raw images encoded to TGA pass through
+the existing texture cooker. Source files remain unchanged.
 
-### Boundaries and material conversion
+Materials approximate diffuse/base color, opacity and normal maps with engine
+shaders, not full PBR. Only UV channel zero is supported. Morph targets and
+mesh/morph animation are rejected. Runtime interpolation remains vector linear
+and quaternion nlerp; this does not promise exact source interpolation for every
+Assimp animation curve. Existing scene/geometry/key/file/overflow validation and
+allocation-failure handling remain; no CPU/GPU memory budget ceiling is added.
 
-- OBJ texture paths resolve relative to the source model directory. Keep companions
-  below that directory; filesystem links, absolute paths, network URIs and escapes
-  outside it are rejected. Reading OBJ/MTL does not change the process directory.
-  Tinyobj's triangulator is not a general-purpose robust tessellator for arbitrary
-  self-intersecting/nonplanar polygons; export triangulated meshes for predictable results.
-- FBX uses ufbx for binary/ASCII scenes, mesh instances, geometric-transform and
-  scale-inheritance helper nodes, linear/rigid skins, and baked TRS animation clips.
-  Coordinates are converted to right-handed Y-up metres. Polygon faces are
-  triangulated; export pre-triangulated meshes for predictable results.
-  Dual-quaternion skinning, multiple skin deformers per mesh, morph targets,
-  geometry caches and polygon holes are rejected explicitly.
-- FBX material conversion approximates diffuse/base color, opacity and normal maps.
-  Full FBX/PBR shading, vertex colors, lights/cameras and animated material
-  properties are not reproduced. Embedded images or secure relative texture
-  companions are supported. Absolute paths and directory escapes are rejected.
-  Named UV sets and texture transforms are baked into one UV channel; diffuse and
-  normal maps must share their mapping. Layered/procedural texture combinations
-  without a single underlying file are rejected.
-- FBX curves are baked through ufbx at 60 Hz where needed and played with the
-  engine's vector/normalized-quaternion interpolation. This approximates source
-  interpolation between samples. The existing combined animation-key limit applies.
-- M3D uses its declared metre scale for positions/bone translations, material
-  colors, embedded PNG or external textures (packed as TGA), and authored action
-  timestamps. Procedural shapes and per-vertex color gradients are not reproduced
-  by the triangle/material bridge. Decoder warnings/errors reject incomplete models.
-- VOX supports one SIZE/XYZI model, versions 150/200, dimensions up to 256 per axis,
-  and custom/default palettes. Multi-volume PACK files are rejected. A single
-  model in a file with nTRN/nGRP/nSHP chunks imports in local space with a warning:
-  graph transforms, instances, animation and advanced voxel materials are not
-  applied. The loader uses Y-up geometry and its 0.25-metre voxel scale; engine
-  Import scale remains available. Generated indices are widened to 32 bits to avoid
-  wrapping at 65,535 vertices; existing generated geometry/part caps still apply.
+Active scene model geometry is requested and retained on the GPU even off-camera.
+Play preload waits for referenced meshes/parts/LODs to finish their GPU uploads
+instead of skipping static streamed geometry. Transfers still run in bounded
+render-thread work; workers perform CPU decoding only. Draw culling and LOD
+selection remain enabled. CPU upload arrays are released after publication;
+required collision, skeleton and typed metadata remain CPU-side. Animated meshes
+continue using the existing GPU transform-feedback skinning path; skin input
+streams also upload proactively instead of waiting for visible playback. This policy
+uses more VRAM in exchange for avoiding visibility-triggered mesh loads; it is
+not a measured performance claim or a promise that all assets in a project are
+loaded into VRAM. Deletion/unload/shutdown still release GPU resources.
 
-Sources are preserved byte-for-byte, and the shared compact cooker still supplies
-mesh chunks, LOD generation, mip generation, virtual subassets, reference rebasing
-and exports. Format-specific parsers still allocate staging data; this change is
-not a claim of bounded-memory streaming or measured performance/size savings.
+Binary dependency SDKs must now include restricted Assimp and metadata
+`LEGACY_SDK_ASSIMP_FORMATS_REVISION=1`. The producer publishes a new immutable
+`dependencies-v5` release; no SDK was built or published for this change.
+Until available, use `PRECOMPILED_LIBS=OFF` or a newly produced matching SDK.
+Do not reuse the old v4 package or bypass its compatibility checks.
 
-**Verification:** no builds, compilation, tests or runtime checks were performed
-for this loader migration, per instruction. Formatting and static source/diff
-inspection do not establish that every format works end-to-end.
+**Verification:** formatting and static inspection only. No builds, compilation,
+tests or runtime checks were performed, per instruction.
 
 
 ### Import error details

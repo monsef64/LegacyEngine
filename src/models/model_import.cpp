@@ -9,17 +9,18 @@
 #include <sstream>
 
 std::string modelImportExtensions() {
-    return "obj;fbx;m3d;vox";
+    return "obj;fbx;gltf;glb";
 }
 
 bool importableModel(const std::filesystem::path& path) {
     const auto extension = AssetManager::extension(path);
-    return extension == ".obj" || extension == ".fbx" || extension == ".m3d" || extension == ".vox";
+    return extension == ".obj" || extension == ".fbx" || extension == ".gltf" ||
+           extension == ".glb";
 }
 Json decodeSourceModel(const std::filesystem::path& source, bool cookForStreaming) {
     LowMemory::ModelAllocationScope modelMemory;
     if (!importableModel(source.string())) {
-        throw std::runtime_error("Supported model formats: OBJ, FBX, M3D and VOX only");
+        throw std::runtime_error("Supported model formats: OBJ, FBX, glTF and GLB only");
     }
     if (!std::filesystem::is_regular_file(source) ||
         std::filesystem::file_size(source) > 256 * 1024 * 1024) {
@@ -480,7 +481,7 @@ std::string importModel(AssetManager& assets,
                         bool publishRevision) {
     LowMemory::ModelAllocationScope modelMemory;
     if (!importableModel(source)) {
-        throw std::runtime_error("Expected OBJ, FBX, M3D or VOX");
+        throw std::runtime_error("Expected OBJ, FBX, glTF or GLB");
     }
     if (std::filesystem::is_symlink(source)) {
         throw std::runtime_error("Cannot import symbolic links");
@@ -555,7 +556,7 @@ void convertModelAsset(const std::filesystem::path& source,
         throw std::runtime_error("Converted model destination already exists");
     }
     if (!importableModel(source)) {
-        throw std::runtime_error("Offline conversion expects OBJ, FBX, M3D or VOX");
+        throw std::runtime_error("Offline conversion expects OBJ, FBX, glTF or GLB");
     }
     if (std::filesystem::is_symlink(source)) {
         throw std::runtime_error("Cannot convert a symbolic-link source model");

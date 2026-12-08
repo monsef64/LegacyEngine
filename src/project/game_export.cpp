@@ -763,7 +763,7 @@ class RuntimePackage final : public RuntimeFiles {
         // before handing off a raw source model. Engine-native models/textures/
         // audio/scripts remain independently demand loaded.
         const auto ext = AssetManager::extension(asset);
-        if (ext == ".fbx" || ext == ".obj" || ext == ".m3d" || ext == ".vox") {
+        if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb") {
             const std::string prefix = "Assets/";
             for (auto it = entries.lower_bound(prefix);
                  it != entries.end() && it->first.compare(0, prefix.size(), prefix) == 0;

@@ -42,8 +42,5 @@ Json identity();
 Json node(const std::string& name, int parent = -1);
 void finishMesh(Mesh&);
 Scene load(const std::filesystem::path&);
-Scene loadObj(const std::filesystem::path&);
-Scene loadFbx(const std::filesystem::path&);
-Scene loadM3d(const std::filesystem::path&);
-Scene loadVox(const std::filesystem::path&);
+Scene loadAssimp(const std::filesystem::path&);
 } // namespace SourceModels
