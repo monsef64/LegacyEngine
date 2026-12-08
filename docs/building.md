@@ -314,11 +314,13 @@ manager-specific spellings; filenames retain the original release version.
 
 ## Model loader dependencies
 
-OBJ, glTF/GLB, M3D and MagicaVoxel VOX loaders are vendored headers in
-`third_party/model_loaders`; Assimp is not fetched or linked. Source builds fetch
-standalone zlib 1.3.1 for document compression. Previously published dependency
-SDKs can supply their existing zlib ABI without linking their unused importer
-archive. Reconfigure an old build directory after changing importer dependencies;
-old build outputs/caches are not automatically deleted. FBX is no longer supported.
-See [model formats and boundaries](models.md#format-specific-loaders-assimp-replacement).
+Source builds fetch static Assimp 5.4.3 with only OBJ, FBX and glTF/GLB importers;
+other importers, exporters, tools, samples and tests are disabled. Standalone
+model decoders and M3D/VOX import support have been removed. Engine document
+compression uses Assimp's bundled static zlib. Prebuilt mode requires the matching
+`dependencies-assimp-v1` SDK with restricted-Assimp metadata and Jolt memory fork
+revision 2; older SDKs are not compatible. Reconfigure after changing importer
+dependencies and clear any old SDK path/URL/hash overrides. Existing build
+outputs/caches are not automatically deleted.
+See [model formats and boundaries](models.md#assimp-source-import-and-gpu-residency).
 No builds or tests were run for this migration.

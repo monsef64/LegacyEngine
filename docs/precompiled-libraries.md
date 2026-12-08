@@ -1,8 +1,8 @@
 > **Current dependency contract:** Assimp 5.4.3 is restored with only OBJ, FBX
 > and glTF/GLB importers. SDKs require `LEGACY_SDK_ASSIMP_FORMATS_REVISION=1`
 > as well as Jolt memory fork revision 2. Old v4 SDKs are not compatible.
-> The v5 producer configuration is updated, but no SDK build/publication was run.
-> Until v5 is published, use `PRECOMPILED_LIBS=OFF` or a matching custom SDK.
+> The Assimp v1 producer configuration is updated, but no SDK build/publication was run.
+> Until the Assimp SDK is published, use `PRECOMPILED_LIBS=OFF` or a matching custom SDK.
 
 # Precompiled dependency libraries
 
@@ -16,7 +16,7 @@ cmake --build build --parallel 2
 ```
 
 No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
-or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-v5` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
+or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-assimp-v1` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
 SHA256 is checked before extraction. Checked-in digests take precedence; for the
 initial publication, checksums are retrieved from the same publisher's immutable
 HTTPS release asset. Missing/incomplete publications fail clearly; they never
@@ -57,7 +57,7 @@ LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automa
 tests or test targets are used.
 
 After all platforms succeed, the workflow publishes archives and SHA256SUMS.txt
-to the new immutable `dependencies-v5` GitHub release. It never overwrites a published
+to the new immutable `dependencies-assimp-v1` GitHub release. It never overwrites a published
 version; dependency/ABI changes require bumping the release tag and rebuilding.
 
 ## SDK provider contract, format 1
