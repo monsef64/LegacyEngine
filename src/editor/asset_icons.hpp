@@ -31,7 +31,7 @@ inline const char* assetIcon(const std::string& path, bool folder = false) {
         return "\xef\x87\x85"; // file-image
     }
     if (ext == ".mesh" || ext == ".model" || ext == ".lemesh" || ext == ".m3d" || ext == ".vox" ||
-        ext == ".obj" || ext == ".gltf" || ext == ".glb") {
+        ext == ".obj" || ext == ".fbx") {
         return "\xef\x86\xb2"; // cube
     }
     if (ext == ".wav" || ext == ".mp3" || ext == ".ogg") {

@@ -287,7 +287,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
         const bool json = ext == ".json" || ext == ".mat" || ext == ".model" || ext == ".mesh" ||
                           ext == ".lemesh" || ext == ".terrain" || ext == ".prefab" ||
                           ext == ".level" || ext == ".legacy" || ext == ".leanim" ||
-                          ext == ".cubemap" || ext == ".controller" || ext == ".gltf";
+                          ext == ".cubemap" || ext == ".controller";
         const bool text =
             ext == ".luau" || ext == ".lua" || ext == ".ls" || ext == ".obj" || ext == ".mtl";
         if (json) {

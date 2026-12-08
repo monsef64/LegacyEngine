@@ -1,4 +1,3 @@
-// ALTERED SOURCE: 32-bit CPU mesh indices and geometry-growth validation hook.
 /*
    The MIT License (MIT)
 

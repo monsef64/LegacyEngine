@@ -1,5 +1,5 @@
 > **Model-loader migration:** current engine code uses vendored tinyobj_loader_c,
-> cgltf, m3d.h and vox_loader. It no longer requires or links an Assimp target.
+> ufbx, m3d.h and vox_loader. It no longer requires or links an Assimp target.
 > New SDK producer builds fetch standalone zlib 1.3.1. Previously published SDKs
 > listed below may still contain unused Assimp archives; the consumer only uses
 > their zlib/native dependencies. They are historical artifacts, not evidence
