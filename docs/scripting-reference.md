@@ -1052,7 +1052,7 @@ mesh:setMaterialNormalMap(Texture) - instance normal map override; nil clears
 
 ### 247. `setMaterialShader`
 
-mesh:setMaterialShader('Diffuse'|'Diffuse Bumped'|'Diffuse Transparent'|'Diffuse Reflection'|'Stochastic Texture Sampling')
+mesh:setMaterialShader('Diffuse'|'Diffuse Bumped'|'Diffuse Transparent'|'Diffuse Reflection'|'Stochastic Texture Sampling'|'Trees')
 
 ### 248. `setMaterialNormalStrength`
 

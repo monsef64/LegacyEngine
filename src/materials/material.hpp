@@ -7,7 +7,7 @@
 #include <string_view>
 struct MaterialProperties {
     int shader = 0; // 0 Diffuse, 1 Diffuse Bumped, 2 Diffuse Transparent (texture alpha), 3 Diffuse
-                    // Reflection, 4 Stochastic Texture Sampling
+                    // Reflection, 4 Stochastic Texture Sampling, 5 Trees (two-sided alpha cutout)
     Vec3 color{1, 1, 1};
     std::string texture, normalMap;
     float alpha = 1; // Opacity multiplier for Diffuse Transparent; old materials default opaque.
@@ -73,7 +73,7 @@ inline bool materialTexturePath(const std::string& path) {
 inline bool validMaterial(const MaterialProperties& p) {
     auto color = [](float x) { return std::isfinite(x) && x >= 0 && x <= 100; };
     return std::isfinite(p.alpha) && p.alpha >= 0 && p.alpha <= 1 &&
-           (p.shader >= 0 && p.shader <= 4) && color(p.color.x) && color(p.color.y) &&
+           (p.shader >= 0 && p.shader <= 5) && color(p.color.x) && color(p.color.y) &&
            color(p.color.z) && materialTexturePath(p.texture) && materialTexturePath(p.normalMap) &&
            std::isfinite(p.normalStrength) && p.normalStrength >= 0 && p.normalStrength <= 4 &&
            std::isfinite(p.tilingX) && std::isfinite(p.tilingY) && std::abs(p.tilingX) >= .001f &&

@@ -28,21 +28,50 @@ inline void resize(Terrain& terrain, float size) {
         instance.x *= ratio;
         instance.z *= ratio;
     }
+    for (auto& edge : data.edges) {
+        edge = std::clamp(edge * ratio, -size / (data.resolution - 1) + .001f, 10000.f - size);
+    }
     data.size = size;
     data.lightmap.clear();
     data.lightmapLease = {};
     invalidate(data); // Rebuild render bounds, chunks and the terrain collision shape.
 }
+// Move one perimeter row only. Do not scale the terrain, interior heights,
+// splat weights or foliage. The adjacent row is a hard inward limit (no folding).
+inline void moveEdge(Terrain& terrain, int side, float outward) {
+    if (side < 0 || side > 3 || !std::isfinite(outward)) {
+        return;
+    }
+    writable(terrain);
+    auto& d = *terrain.data;
+    const float cell = d.size / (d.resolution - 1);
+    const float next = std::clamp(outward, -cell + .001f, 10000.f - d.size);
+    if (next == d.edges[side]) {
+        return;
+    }
+    d.edges[side] = next;
+    for (auto* instances : {&d.grass, &d.trees}) {
+        instances->erase(std::remove_if(instances->begin(),
+                                        instances->end(),
+                                        [&](const auto& f) { return !contains(d, f.x, f.z); }),
+                         instances->end());
+    }
+    d.lightmap.clear();
+    d.lightmapLease = {};
+    invalidate(d);
+}
 inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
     float entry = 0, exit = 1e6f;
     for (int axis : {0, 2}) {
         float o = axis == 0 ? origin.x : origin.z, v = axis == 0 ? direction.x : direction.z;
+        const float lo = coordinate(d, 0, axis == 2),
+                    hi = coordinate(d, d.resolution - 1, axis == 2);
         if (std::abs(v) < 1e-9f) {
-            if (o < 0 || o > d.size) {
+            if (o < lo || o > hi) {
                 return false;
             }
         } else {
-            float a = -o / v, b = (d.size - o) / v;
+            float a = (lo - o) / v, b = (hi - o) / v;
             if (a > b) {
                 std::swap(a, b);
             }
@@ -53,17 +82,16 @@ inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
     if (entry > exit) {
         return false;
     }
-    const float cell = d.size / (d.resolution - 1);
     Vec3 start = origin + direction * (entry + 1e-5f);
-    int x = std::clamp(int(std::floor(start.x / cell)), 0, d.resolution - 2),
-        z = std::clamp(int(std::floor(start.z / cell)), 0, d.resolution - 2);
+    int x = std::clamp(int(std::floor(sampleIndex(d, start.x, false))), 0, d.resolution - 2),
+        z = std::clamp(int(std::floor(sampleIndex(d, start.z, true))), 0, d.resolution - 2);
     int sx = direction.x >= 0 ? 1 : -1, sz = direction.z >= 0 ? 1 : -1;
-    auto next = [&](int index, float o, float v, int step) {
-        return std::abs(v) < 1e-9f ? 1e30f : ((index + (step > 0 ? 1 : 0)) * cell - o) / v;
+    auto next = [&](int index, float o, float v, int step, bool zAxis) {
+        return std::abs(v) < 1e-9f ? 1e30f
+                                   : (coordinate(d, index + (step > 0 ? 1 : 0), zAxis) - o) / v;
     };
-    float tx = next(x, origin.x, direction.x, sx), tz = next(z, origin.z, direction.z, sz),
-          dx = std::abs(direction.x) < 1e-9f ? 1e30f : std::abs(cell / direction.x),
-          dz = std::abs(direction.z) < 1e-9f ? 1e30f : std::abs(cell / direction.z);
+    float tx = next(x, origin.x, direction.x, sx, false),
+          tz = next(z, origin.z, direction.z, sz, true);
     auto triangle = [&](Vec3 a, Vec3 b, Vec3 c, float& t) {
         Vec3 e1 = b - a, e2 = c - a, p = cross(direction, e2);
         float determinant = dot(e1, p);
@@ -106,11 +134,11 @@ inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
         const bool advanceX = tx <= tz, advanceZ = tz <= tx;
         if (advanceX) {
             x += sx;
-            tx += dx;
+            tx = next(x, origin.x, direction.x, sx, false);
         }
         if (advanceZ) {
             z += sz;
-            tz += dz;
+            tz = next(z, origin.z, direction.z, sz, true);
         }
     }
     return false;
@@ -128,11 +156,10 @@ inline void brush(Terrain& terrain,
     writable(terrain);
     auto& d = *terrain.data;
     const int n = d.resolution;
-    float cell = d.size / (n - 1);
-    int x0 = std::max(0, int(std::floor((center.x - radius) / cell))),
-        x1 = std::min(n - 1, int(std::ceil((center.x + radius) / cell))),
-        z0 = std::max(0, int(std::floor((center.z - radius) / cell))),
-        z1 = std::min(n - 1, int(std::ceil((center.z + radius) / cell)));
+    int x0 = std::max(0, int(std::floor(sampleIndex(d, center.x - radius, false)))),
+        x1 = std::min(n - 1, int(std::ceil(sampleIndex(d, center.x + radius, false)))),
+        z0 = std::max(0, int(std::floor(sampleIndex(d, center.z - radius, true)))),
+        z1 = std::min(n - 1, int(std::ceil(sampleIndex(d, center.z + radius, true))));
     if (x0 > x1 || z0 > z1) {
         return;
     }
@@ -143,7 +170,7 @@ inline void brush(Terrain& terrain,
     bool changed = false;
     for (int z = z0; z <= z1; ++z) {
         for (int x = x0; x <= x1; ++x) {
-            float dx = x * cell - center.x, dz = z * cell - center.z,
+            float dx = coordinate(d, x, false) - center.x, dz = coordinate(d, z, true) - center.z,
                   r2 = (dx * dx + dz * dz) / (radius * radius);
             if (r2 > 1) {
                 continue;

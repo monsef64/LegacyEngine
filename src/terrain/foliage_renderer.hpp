@@ -54,6 +54,7 @@ class FoliageRenderer {
     bool attempted_ = false;
     GLint vp_ = -1, model_ = -1, normal_ = -1, dimensions_ = -1, time_ = -1, grass_ = -1,
           tint_ = -1, textured_ = -1;
+    GLint bumped_ = -1, strength_ = -1, alpha_ = -1, tiling_ = -1;
     static GLuint shader(GLenum type, const char* source) {
         GLuint s = glCreateShader(type);
         glShaderSource(s, 1, &source, nullptr);
@@ -200,6 +201,10 @@ class FoliageRenderer {
             grass_ = glGetUniformLocation(program_, "grass");
             tint_ = glGetUniformLocation(program_, "tint");
             textured_ = glGetUniformLocation(program_, "textured");
+            bumped_ = glGetUniformLocation(program_, "bumped");
+            strength_ = glGetUniformLocation(program_, "normalStrength");
+            alpha_ = glGetUniformLocation(program_, "materialAlpha");
+            tiling_ = glGetUniformLocation(program_, "tiling");
         } catch (const std::exception& e) {
             if (v) {
                 glDeleteShader(v);
@@ -216,7 +221,7 @@ class FoliageRenderer {
         }
     }
     static float height(const Terrains::Data& d, float x, float z) {
-        float fx = x / d.size * (d.resolution - 1), fz = z / d.size * (d.resolution - 1);
+        float fx = Terrains::sampleIndex(d, x, false), fz = Terrains::sampleIndex(d, z, true);
         int ix = std::clamp(int(fx), 0, d.resolution - 2),
             iz = std::clamp(int(fz), 0, d.resolution - 2);
         float u = fx - ix, v = fz - iz;
@@ -277,13 +282,16 @@ class FoliageRenderer {
         if (!any) {
             return;
         }
-        GLint oldProgram, oldVao, oldBuffer, oldTexture, oldActive;
+        GLint oldProgram, oldVao, oldBuffer, oldTexture, oldNormalTexture, oldActive;
         glGetIntegerv(GL_CURRENT_PROGRAM, &oldProgram);
         glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVao);
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &oldBuffer);
         glGetIntegerv(GL_ACTIVE_TEXTURE, &oldActive);
         glActiveTexture(GL_TEXTURE0);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
+        glActiveTexture(GL_TEXTURE1);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldNormalTexture);
+        glActiveTexture(GL_TEXTURE0);
         bool cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND),
              depth = glIsEnabled(GL_DEPTH_TEST);
         GLboolean write;
@@ -300,6 +308,7 @@ class FoliageRenderer {
             glUniformMatrix4fv(vp_, 1, GL_FALSE, vp.m);
             glUniform1f(time_, float(std::fmod(double(SDL_GetTicksNS()) * 1e-9, 1000.)));
             glUniform1i(glGetUniformLocation(program_, "albedo"), 0);
+            glUniform1i(glGetUniformLocation(program_, "normalMap"), 1);
             glEnable(GL_DEPTH_TEST);
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
@@ -450,8 +459,22 @@ class FoliageRenderer {
                         for (const auto& part : *found->second) {
                             auto path = trees ? part.material.texture : proto.asset;
                             GLuint texture = path.empty() ? 0 : textures_.get(assets, path, error);
+                            const auto normal = trees && !part.material.normalMap.empty()
+                                                    ? textures_.get(assets,
+                                                                    part.material.normalMap,
+                                                                    error,
+                                                                    false,
+                                                                    false,
+                                                                    false)
+                                                    : 0;
+                            static const std::string noTexture;
                             if (trees) {
-                                textures_.retainTexture(part.textureLease, path);
+                                textures_.retainMaterial(part.textureLease,
+                                                         path,
+                                                         normal ? part.material.normalMap
+                                                                : noTexture,
+                                                         noTexture,
+                                                         noTexture);
                             } else {
                                 textures_.retainTexture(proto.textureLease, path);
                             }
@@ -461,6 +484,13 @@ class FoliageRenderer {
                             Vec3 color = proto.color * part.material.color;
                             glUniform3f(tint_, color.x, color.y, color.z);
                             glUniform1i(textured_, texture ? 1 : 0);
+                            glUniform1i(bumped_, normal != 0);
+                            glUniform1f(strength_, part.material.normalStrength);
+                            glUniform1f(alpha_, trees ? part.material.alpha : 1.f);
+                            glUniform2f(tiling_, part.material.tilingX, part.material.tilingY);
+                            glActiveTexture(GL_TEXTURE1);
+                            glBindTexture(GL_TEXTURE_2D, normal);
+                            glActiveTexture(GL_TEXTURE0);
                             glBindTexture(GL_TEXTURE_2D, texture);
                             glBindVertexArray(part.vao);
                             glStencilFunc(GL_ALWAYS, LayerSettings::effective(world, e), 0xff);
@@ -485,6 +515,9 @@ class FoliageRenderer {
         if (!depth) {
             glDisable(GL_DEPTH_TEST);
         }
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, oldNormalTexture);
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, oldTexture);
         glActiveTexture(oldActive);
         glUseProgram(oldProgram);

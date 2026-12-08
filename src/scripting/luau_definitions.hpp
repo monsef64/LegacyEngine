@@ -401,7 +401,7 @@ inline constexpr LuaDefinition
         {"setMaterialNormalMap",
          "mesh:setMaterialNormalMap(Texture) - instance normal map override; nil clears"},
         {"setMaterialShader",
-         "mesh:setMaterialShader('Diffuse'|'Diffuse Bumped'|'Diffuse Transparent'|'Diffuse Reflection'|'Stochastic Texture Sampling')"},
+         "mesh:setMaterialShader('Diffuse'|'Diffuse Bumped'|'Diffuse Transparent'|'Diffuse Reflection'|'Stochastic Texture Sampling'|'Trees')"},
         {"setMaterialNormalStrength", "mesh:setMaterialNormalStrength(value) - 0..4"},
         {"setMaterialTiling", "mesh:setMaterialTiling(x,y) - nonzero UV repeat scale"},
         {"centerOfMassX",

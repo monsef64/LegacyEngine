@@ -77,10 +77,9 @@ inline void parseFoliage(const Json& j, Data& d, bool trees) {
                           p[2].get<float>(),
                           p[3].get<float>(),
                           p[4].get<int>()};
-        if (!std::isfinite(f.x) || !std::isfinite(f.z) || f.x < 0 || f.z < 0 || f.x > d.size ||
-            f.z > d.size || !std::isfinite(f.scale) || f.scale < .01f || f.scale > 100 ||
-            !std::isfinite(f.yaw) || std::abs(f.yaw) > 7 || f.prototype < 0 ||
-            f.prototype >= int(types.size())) {
+        if (!std::isfinite(f.x) || !std::isfinite(f.z) || !contains(d, f.x, f.z) ||
+            !std::isfinite(f.scale) || f.scale < .01f || f.scale > 100 || !std::isfinite(f.yaw) ||
+            std::abs(f.yaw) > 7 || f.prototype < 0 || f.prototype >= int(types.size())) {
             throw std::runtime_error("Invalid foliage instance value");
         }
         instances.push_back(f);
@@ -100,6 +99,7 @@ inline Json document(const Data& d) {
             {"version", 2},
             {"resolution", d.resolution},
             {"size", d.size},
+            {"edges", d.edges},
             {"textureSize", d.textureSize},
             {"heights", d.heights},
             {"weights", d.weights},
@@ -124,6 +124,20 @@ inline std::shared_ptr<Data> parse(const Json& j) {
     if ((d->resolution != 65 && d->resolution != 129 && d->resolution != 257) ||
         !std::isfinite(d->size) || d->size < 1 || d->size > 10000) {
         throw std::runtime_error("Terrain requires 65/129/257 samples and size 1..10000m");
+    }
+    if (j.contains("edges")) {
+        const auto& edges = j.at("edges");
+        if (!edges.is_array() || edges.size() != 4) {
+            throw std::runtime_error("Invalid terrain edges");
+        }
+        const float cell = d->size / (d->resolution - 1);
+        for (int i = 0; i < 4; ++i) {
+            const float v = edges.at(i).get<float>();
+            if (!std::isfinite(v) || v < -cell + .0005f || v > 10000.f - d->size) {
+                throw std::runtime_error("Invalid terrain edge extent");
+            }
+            d->edges[i] = v;
+        }
     }
     d->textureSize = j.value("textureSize", d->size); // Preserve legacy terrain appearance.
     if (!std::isfinite(d->textureSize) || d->textureSize < 1 || d->textureSize > 10000) {

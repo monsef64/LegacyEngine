@@ -3,33 +3,9 @@
 #include "rendering/mesh.hpp"
 #include <cmath>
 
-// Scene-only speaker glyph. No solid surfaces or gameplay geometry.
-inline MeshData audioSourceGlyph() {
-    MeshData mesh;
-    mesh.topology = MeshData::Topology::Lines;
-    auto line = [&](Vec3 a, Vec3 b) {
-        mesh.vertices.push_back({a, {}});
-        mesh.vertices.push_back({b, {}});
-    };
-    const Vec3 points[]{{-.45f, -.2f, 0},
-                        {-.15f, -.2f, 0},
-                        {.2f, -.5f, 0},
-                        {.2f, .5f, 0},
-                        {-.15f, .2f, 0},
-                        {-.45f, .2f, 0}};
-    for (int i = 0; i < 6; ++i) {
-        line(points[i], points[(i + 1) % 6]);
-    }
-    for (float radius : {.45f, .7f}) {
-        for (int i = 0; i < 16; ++i) {
-            const float a = -kPi / 3 + 2 * kPi / 3 * i / 16,
-                        b = -kPi / 3 + 2 * kPi / 3 * (i + 1) / 16;
-            line({.2f + radius * std::cos(a), radius * std::sin(a), 0},
-                 {.2f + radius * std::cos(b), radius * std::sin(b), 0});
-        }
-    }
-    return mesh;
-}
+// Selected hearing-range colour matches the Windows 7/Aero speaker artwork.
+inline constexpr Vec3 audioSourceGizmoColor{1.f, .65f, .04f};
+
 // Distance is a world-space hearing range, not scaled by the owner's Transform.
 inline MeshData audioSourceRange(const AudioSource& source) {
     MeshData mesh;

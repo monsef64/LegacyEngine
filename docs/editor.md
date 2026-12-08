@@ -1554,9 +1554,13 @@ execution, or runtime runs performed.
 All terrain sculpt/paint, grass/tree, asset save/load, heightmap import and resize
 controls now live directly in the Terrain component. There is no Terrain tools
 window or dock tab. Collapsing the component stops its brush. With the brush off,
-four blue footprint-edge dots resize the square terrain (1..10000 metres), retaining
-height samples, texture density and foliage placement proportions. Positive edges
-keep the origin corner fixed; negative edges keep the opposite far corner fixed.
+four blue surface-edge handles move only the selected perimeter row. Interior
+geometry, heights, other sides, and foliage positions are not scaled. Inward
+movement stops just before the adjacent row to prevent inverted cells. Edge
+extents persist with the terrain, participate in Undo/Redo, update collision and
+picking, and invalidate stale lightmaps. Nonuniform edge geometry uses the
+chunked terrain renderer rather than the uniform-grid CDLOD path. The numeric
+**Apply terrain size** control remains a separate whole-terrain scaling operation.
 
 River curve points are under a collapsed **Curve points** dropdown. Expand it to
 show/edit all points and add/remove points.
@@ -1630,3 +1634,48 @@ manifest retain the older receiver-specific path until rebaked. Baked snapshots
 stay static when their source is moved; rebake to update their illumination.
 
 Validation was formatting/static inspection only. No build or runtime test was run.
+
+
+### Component gizmo icons
+
+Level displays fixed-size, transparent Aero-style component artwork. In **Settings →
+Component Gizmo Icons**, independently toggle **Show icons in Level** (default on)
+and **Show icons in Game** (default off), set **Icon opacity** (0–1), and set
+**Icon size** (8–128 screen pixels; default 36). These preferences persist across
+sessions without changing project files. Game visibility covers both docked and
+detached editor Game views; these editor overlays do not enter exported players,
+render targets, or camera preview images. The selected-camera occlusion preview
+suppresses the icons so they do not obscure its visibility inspection.
+
+Supported components: ParticleSystem, AudioSource/AudioListener, Terrain, Timer,
+Animator, Animation, Camera, RigidBody, NavMeshAgent, NavMeshObstacle, Laser,
+PointLight, SpotLight, DirectionalLight, Vehicle, and Raycast. An entity uses its
+first supported component in Inspector order. If it has none, it uses the first
+supported descendant in depth-first hierarchy order. The icon stays at that
+**descendant's world position**, never the parent's pivot; inherited copies of
+the same source component are drawn only once. Icons are screen-space editor
+markers (visible through geometry), clipped to the view, hidden behind the
+camera/outside its near/far planes, and dimmed for inactive objects. Range,
+frustum, collider and transform handles remain independent.
+
+The selected artwork lives in `data/editor/gizmos/` as compact 256×256 RGBA PNGs,
+loaded directly and lazily, without asset-thumbnail generation. Particles uses a
+temporary vector sparkle because neither proposed particle design was selected.
+Missing icon artwork falls back to a simple marker rather than breaking the view.
+
+
+### Tolerant OBJ material loading
+
+OBJ geometry no longer fails because an optional MTL or texture is missing, uses
+an absolute exporter path, or names an unknown material. The loader accepts
+existing companion paths inside the source directory (including parser-prefixed
+absolute MTL paths), normalizes backslashes, and tries the basename beside the
+model for stale author-machine paths. Nested MTL-relative textures are also
+considered. Unavailable materials fall back to the default; missing texture maps
+fall back to material colour. Out-of-range optional normal/UV indices regenerate
+normals or use empty UVs rather than discarding valid triangles.
+
+This does not grant arbitrary filesystem access: external absolute references,
+traversal and symlinks are never followed. Core geometry corruption, invalid
+position indices, source-file read failures and count/size/allocation safety
+limits still fail explicitly.

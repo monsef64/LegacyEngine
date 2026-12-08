@@ -5,8 +5,7 @@
 #include "terrain/terrain_tools.hpp"
 #include <imgui.h>
 
-// Terrain storage is square: edge handles resize both horizontal axes, preserving
-// texture density and the opposite corner. No height samples are discarded.
+// Each handle moves only its perimeter row; all interior geometry stays fixed.
 inline bool drawTerrainEdges(World& world,
                              Entity selected,
                              const OrbitCamera& camera,
@@ -16,8 +15,8 @@ inline bool drawTerrainEdges(World& world,
     static Entity owner{};
     static int active = -1;
     static Vec3 origin{}, axis{};
-    static Transform initial{};
-    static float initialSize = 0, axisScale = 1;
+    static float initialEdge = 0, axisScale = 1;
+    static std::shared_ptr<Terrains::Data> initialData;
     auto* terrain = world.tryGet<Terrain>(selected);
     auto* pose = world.tryGet<Transform>(selected);
     if (owner != selected || !enabled || !terrain || !terrain->data || !pose) {
@@ -25,6 +24,7 @@ inline bool drawTerrainEdges(World& world,
             history.commit(world, owner);
         }
         active = -1;
+        initialData.reset();
         owner = selected;
     }
     if (!enabled || !terrain || !terrain->data || !pose || rect.width <= 0 || rect.height <= 0) {
@@ -46,19 +46,24 @@ inline bool drawTerrainEdges(World& world,
                             rect.height * .5f};
         return true;
     };
-    auto point = [&](float x, float z) {
-        return pose->position + rotateVector(pose->rotation, Vec3{x, 0, z} * pose->scale);
+    const auto& data = *terrain->data;
+    auto edgePoint = [&](int side, int index) {
+        const int last = data.resolution - 1;
+        const int x = side == 1 ? last : side == 3 ? 0 : side == 0 ? index : last - index;
+        const int z = side == 0 ? 0 : side == 2 ? last : side == 1 ? index : last - index;
+        return pose->position +
+               rotateVector(pose->rotation, Terrains::point(data, x, z) * pose->scale);
     };
-    const float size = terrain->data->size;
     auto* draw = ImGui::GetWindowDrawList();
-    const Vec3 corners[]{point(0, 0), point(size, 0), point(size, size), point(0, size)};
     bool hovered = false;
     for (int i = 0; i < 4; ++i) {
         ImVec2 a, b;
-        if (screen(corners[i], a) && screen(corners[(i + 1) % 4], b)) {
-            draw->AddLine(a, b, IM_COL32(70, 215, 255, 200), 2);
+        for (int index = 0; index < data.resolution - 1; ++index) {
+            if (screen(edgePoint(i, index), a) && screen(edgePoint(i, index + 1), b)) {
+                draw->AddLine(a, b, IM_COL32(70, 215, 255, 200), 2);
+            }
         }
-        const auto midpoint = (corners[i] + corners[(i + 1) % 4]) * .5f;
+        const auto midpoint = edgePoint(i, (data.resolution - 1) / 2);
         if (!screen(midpoint, a)) {
             continue;
         }
@@ -67,7 +72,7 @@ inline bool drawTerrainEdges(World& world,
         hovered |= over;
         draw->AddCircleFilled(a, over || active == i ? 6 : 4, IM_COL32(70, 215, 255, 255));
         if (over) {
-            ImGui::SetTooltip("Drag to resize square terrain (opposite corner stays fixed)");
+            ImGui::SetTooltip("Drag this edge only (interior geometry stays fixed)");
         }
         if (over && ImGui::IsMouseClicked(0) && active < 0) {
             const Vec3 localAxis = i == 0   ? Vec3{0, 0, -1}
@@ -81,8 +86,8 @@ inline bool drawTerrainEdges(World& world,
             }
             history.commit(world, selected);
             active = i;
-            initial = *pose;
-            initialSize = size;
+            initialEdge = data.edges[i];
+            initialData = terrain->data;
             axis = direction * (1 / axisScale);
             origin = midpoint;
         }
@@ -93,16 +98,14 @@ inline bool drawTerrainEdges(World& world,
         if (denom > 1e-5f) {
             const float movement =
                 (parallel * dot(delta, ray.direction) - dot(delta, axis)) / denom / axisScale;
-            const float next = std::clamp(initialSize + movement, 1.f, 10000.f);
-            if (std::abs(next - terrain->data->size) > .001f) {
-                Terrains::resize(*terrain, next);
-                pose->position = initial.position;
-                if (active == 0 || active == 3) {
-                    const float offset = initialSize - next;
-                    pose->position =
-                        initial.position +
-                        rotateVector(initial.rotation, Vec3{offset, 0, offset} * initial.scale);
-                }
+            const float next = std::clamp(initialEdge + movement,
+                                          -data.size / (data.resolution - 1) + .001f,
+                                          10000.f - data.size);
+            if (std::abs(next - terrain->data->edges[active]) > .001f) {
+                // Re-evaluate from the drag snapshot so shrinking then expanding
+                // does not permanently delete foliage during the same gesture.
+                terrain->data = initialData;
+                Terrains::moveEdge(*terrain, active, next);
             }
         }
     }
@@ -110,6 +113,7 @@ inline bool drawTerrainEdges(World& world,
     if (active >= 0 && !ImGui::IsMouseDown(0)) {
         history.commit(world, selected);
         active = -1;
+        initialData.reset();
     }
     return captured;
 }

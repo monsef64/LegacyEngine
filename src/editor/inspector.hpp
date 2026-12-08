@@ -637,9 +637,9 @@ inline void drawMaterialAssetInspector(const AssetManager& assets, const std::st
         changed |= EditorValues::Combo(
             "Shader",
             &edited.shader,
-            "Diffuse\0Diffuse Bumped\0Diffuse Transparent\0Diffuse Reflection\0Stochastic Texture Sampling\0");
+            "Diffuse\0Diffuse Bumped\0Diffuse Transparent\0Diffuse Reflection\0Stochastic Texture Sampling\0Trees\0");
         changed |= EditorValues::ColorEdit3("Color", &edited.color.x);
-        if (edited.shader == 2) {
+        if (edited.shader == 2 || edited.shader == 5) {
             changed |= EditorValues::SliderFloat("Alpha", &edited.alpha, 0, 1);
         }
         auto texture = [&](const char* label, std::string& value) {
@@ -659,7 +659,7 @@ inline void drawMaterialAssetInspector(const AssetManager& assets, const std::st
             return result;
         };
         changed |= texture("Texture", edited.texture);
-        if (edited.shader == 1 || edited.shader == 4) {
+        if (edited.shader == 1 || edited.shader == 4 || edited.shader == 5) {
             changed |= texture("Normal map", edited.normalMap);
             changed |= EditorValues::SliderFloat("Normal strength", &edited.normalStrength, 0, 4);
         }
@@ -1514,10 +1514,10 @@ inline void drawInspector(World& world,
                                     changed |= EditorValues::Combo(
                                         "Shader",
                                         &edited.shader,
-                                        "Diffuse\0Diffuse Bumped\0Diffuse Transparent\0Diffuse Reflection\0Stochastic Texture Sampling\0");
+                                        "Diffuse\0Diffuse Bumped\0Diffuse Transparent\0Diffuse Reflection\0Stochastic Texture Sampling\0Trees\0");
                                     changed |=
                                         EditorValues::ColorEdit3("Material color", &edited.color.x);
-                                    if (edited.shader == 2) {
+                                    if (edited.shader == 2 || edited.shader == 5) {
                                         changed |=
                                             EditorValues::SliderFloat("Alpha", &edited.alpha, 0, 1);
                                     }
@@ -1544,7 +1544,8 @@ inline void drawInspector(World& world,
                                         return editedTexture;
                                     };
                                     changed |= textureField("Texture", edited.texture);
-                                    if (edited.shader == 1 || edited.shader == 4) {
+                                    if (edited.shader == 1 || edited.shader == 4 ||
+                                        edited.shader == 5) {
                                         changed |= textureField("Normal map", edited.normalMap);
                                         changed |= EditorValues::SliderFloat(
                                             "Normal strength", &edited.normalStrength, 0, 4);

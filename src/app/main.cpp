@@ -1,4 +1,5 @@
 #include "editor/game_export_window.hpp"
+#include "editor/gizmo_icons.hpp"
 #include "editor/light_handles.hpp"
 #include "editor/project_launcher.hpp"
 #include "editor/recent_projects.hpp"
@@ -293,6 +294,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     NavigationWindow navigationWindow;
     ModelPreviewWindow modelPreviewWindow;
     SceneSurface sceneSurface, gameSurface, cameraPreviewSurface;
+    GizmoIcons gizmoIcons;
     auto lastSceneRender = std::chrono::steady_clock::time_point{};
     int lastSceneWidth = 0, lastSceneHeight = 0;
     AssetPreviewRenderer assetPreviews(
@@ -2702,6 +2704,19 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                              ImVec2(sceneRect.width, sceneRect.height),
                              ImVec2(0, 1),
                              ImVec2(1, 0));
+                const bool hideIconsForCulling =
+                    occlusionWindow.visible && occlusionWindow.visualizeSelectedCamera &&
+                    world.has<Camera>(selectedEntity) && world.has<Transform>(selectedEntity) &&
+                    validCamera(world.get<Camera>(selectedEntity));
+                if (browser.settings.gizmosInLevel && !hideIconsForCulling) {
+                    gizmoIcons.draw(world,
+                                    camera.viewProjection(float(sceneSurface.width) /
+                                                          std::max(1, sceneSurface.height)),
+                                    sceneRect,
+                                    sceneDrawList,
+                                    browser.settings.gizmoOpacity,
+                                    browser.settings.gizmoSize);
+                }
                 if (world.has<Camera>(selectedEntity) && world.has<Transform>(selectedEntity)) {
                     const auto& selectedCamera = world.get<Camera>(selectedEntity);
                     const float aspect = std::clamp(selectedCamera.aspect, .25f, 4.f);
@@ -2891,6 +2906,21 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                  ImVec2(0, 1),
                                  ImVec2(1, 0));
                     gameVisible = true;
+                    if (browser.settings.gizmosInGame) {
+                        const auto& c = world.get<Camera>(active);
+                        const auto pose =
+                            recoilCameraPose(world, active, world.get<Transform>(active));
+                        const EditorRect iconRect{gameImageOrigin.x + c.viewportX * size.x,
+                                                  gameImageOrigin.y + c.viewportY * size.y,
+                                                  size.x * c.viewportWidth,
+                                                  size.y * c.viewportHeight};
+                        gizmoIcons.draw(world,
+                                        cameraMatrix(pose, c),
+                                        iconRect,
+                                        ImGui::GetWindowDrawList(),
+                                        browser.settings.gizmoOpacity,
+                                        browser.settings.gizmoSize);
+                    }
                     if (showFPS) {
                         const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
                         char label[64];
@@ -3343,18 +3373,41 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                       h,
                                       GL_COLOR_BUFFER_BIT,
                                       GL_LINEAR);
-                    if (showFPS) {
+                    if (showFPS || browser.settings.gizmosInGame) {
                         glBindFramebuffer(GL_FRAMEBUFFER, 0);
                         ImDrawList overlay(ImGui::GetDrawListSharedData());
                         overlay._ResetForNewFrame();
                         overlay.PushClipRect(ImVec2(0, 0), ImVec2(float(w), float(h)));
                         overlay.PushTexture(ImGui::GetIO().Fonts->TexRef);
-                        char label[64];
-                        std::snprintf(label, sizeof(label), "FPS: %.0f", ImGui::GetIO().Framerate);
-                        const auto text = ImGui::CalcTextSize(label);
-                        overlay.AddRectFilled(
-                            ImVec2(4, 4), ImVec2(text.x + 16, text.y + 16), IM_COL32(0, 0, 0, 180));
-                        overlay.AddText(ImVec2(8, 8), IM_COL32_WHITE, label);
+                        if (browser.settings.gizmosInGame) {
+                            const auto e = activeCamera(world);
+                            if (world.has<Camera>(e) && world.has<Transform>(e)) {
+                                const auto& c = world.get<Camera>(e);
+                                const auto pose =
+                                    recoilCameraPose(world, e, world.get<Transform>(e));
+                                const EditorRect iconRect{c.viewportX * w,
+                                                          c.viewportY * h,
+                                                          c.viewportWidth * w,
+                                                          c.viewportHeight * h};
+                                const auto scale = ImGui::GetMainViewport()->DpiScale;
+                                gizmoIcons.draw(world,
+                                                cameraMatrix(pose, c),
+                                                iconRect,
+                                                &overlay,
+                                                browser.settings.gizmoOpacity,
+                                                browser.settings.gizmoSize * scale);
+                            }
+                        }
+                        if (showFPS) {
+                            char label[64];
+                            std::snprintf(
+                                label, sizeof(label), "FPS: %.0f", ImGui::GetIO().Framerate);
+                            const auto text = ImGui::CalcTextSize(label);
+                            overlay.AddRectFilled(ImVec2(4, 4),
+                                                  ImVec2(text.x + 16, text.y + 16),
+                                                  IM_COL32(0, 0, 0, 180));
+                            overlay.AddText(ImVec2(8, 8), IM_COL32_WHITE, label);
+                        }
                         overlay.PopTexture();
                         overlay.PopClipRect();
                         ImDrawData data;

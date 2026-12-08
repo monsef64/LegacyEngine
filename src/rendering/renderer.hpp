@@ -91,7 +91,8 @@ class Renderer {
         }
         try {
             const auto material = materialCache_.request(materialAssets_, r.material);
-            return material && material->shader != 2; // pending materials cannot occlude
+            return material && material->shader != 2 &&
+                   material->shader != 5; // blended/cutout cards cannot be solid occluders
 
         } catch (const std::exception&) {
             return false;
@@ -269,7 +270,7 @@ class Renderer {
     CameraFx::Renderer cameraEffects_;
     bool composingEffects_ = false;
     EditorLines editorLines_;
-    int litTransparent_ = -1, litAlpha_ = -1;
+    int litTree_ = -1, litTransparent_ = -1, litAlpha_ = -1;
     int litTexture_ = -1, litNormalTexture_ = -1, litHasTexture_ = -1, litBumped_ = -1,
         litStochastic_ = -1, litStrength_ = -1, litTiling_ = -1;
     void drawWire(const MeshData& wire,
@@ -292,7 +293,6 @@ class Renderer {
                          const Mat4& viewProjection,
                          Vec3 cameraPosition,
                          bool prefabPreview);
-    MeshHandle audioModel_;
     unsigned int colliderVertexArray_ = 0;
     unsigned int colliderVertexBuffer_ = 0;
     struct GpuMesh : MeshSlotIdentity {
@@ -338,6 +338,9 @@ class Renderer {
         float radius;
         bool mirrored;
         bool dynamic;
+        bool tree = false;
+        GLuint alphaTexture = 0;
+        float alpha = 1, tilingX = 1, tilingY = 1;
     };
     // Reused across Scene/Game views. Entries are valid only during draw();
     // clear keeps capacity, so steady-state frames do not rebuild these arrays.
@@ -427,6 +430,8 @@ class Renderer {
     unsigned int unlitProgram_ = 0;
     int unlitModelViewProjection_ = -1;
     int unlitColor_ = -1;
+    int shadowCutout_ = -1, shadowAlphaTexture_ = -1, shadowAlpha_ = -1, shadowTiling_ = -1,
+        shadowTextured_ = -1;
 
     // Bounded dynamic directional/point/spot lighting and shadows for surfaces.
     unsigned int checkerTexture_ = 0;

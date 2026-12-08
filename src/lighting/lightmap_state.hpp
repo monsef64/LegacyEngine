@@ -102,6 +102,9 @@ inline std::string staticState(World& world, const AssetManager& assets) {
                 Hash geometry;
                 geometry.scalar(terrain->data->resolution);
                 geometry.number(terrain->data->size);
+                for (float edge : terrain->data->edges) {
+                    geometry.number(edge);
+                }
                 for (float height : terrain->data->heights) {
                     geometry.number(height);
                 }
