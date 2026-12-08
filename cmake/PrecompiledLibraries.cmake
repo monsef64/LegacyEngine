@@ -166,4 +166,6 @@ if(NOT _sdk_zlib_includes)
 endif()
 set_property(TARGET zlibstatic APPEND PROPERTY INTERFACE_INCLUDE_DIRECTORIES
   ${_sdk_zlib_includes})
+# Packaging tools must read notices from the SDK, not a source-build layout.
+file(WRITE "${CMAKE_BINARY_DIR}/dependency-sdk-root.txt" "${_sdk_root}\n")
 message(STATUS "LegacyEngine: precompiled dependency SDK ${_sdk_root} (no fetched dependency compilation)")
