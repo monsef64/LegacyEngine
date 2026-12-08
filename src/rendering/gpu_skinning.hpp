@@ -187,6 +187,9 @@ class GpuSkinning {
         }
         return bytes;
     }
+    bool streaming() const {
+        return !preparedSources_.empty();
+    }
     std::size_t pendingGpuBytes() const {
         std::size_t bytes = 0;
         for (const auto& entry : preparedSources_) {

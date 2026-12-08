@@ -213,7 +213,16 @@ The Assimp bridge preserves node transforms, mesh instances, triangle material
 groups, normals, UVs, bone offsets/weights and TRS animation clips. Missing normals
 are generated and polygons triangulated. Keep companions below the source model
 directory; filesystem links and directory escapes are rejected by the engine IO
-adapter. Embedded compressed images and raw images encoded to TGA pass through
+adapter. glTF URI escapes (for example `%20` in buffer/image filenames) are
+resolved before path validation; Windows-style companion separators are normalized.
+Missing external diffuse/normal textures do not block import or geometry loading:
+the material retains its color and uses the non-bumped shader when the normal map
+is absent. Missing textures are recorded as warnings and are not copied as source
+dependencies. Unsafe optional texture references and unsupported texture UV mappings
+are skipped with warnings, without opening unsafe paths. Required geometry buffers,
+corruption, permission/IO failures and allocation failures are not treated as
+missing textures. Reimport/reload after restoring missing texture files.
+Embedded compressed images and raw images encoded to TGA pass through
 the existing texture cooker. Source files remain unchanged.
 
 Materials approximate diffuse/base color, opacity and normal maps with engine
@@ -230,7 +239,8 @@ render-thread work; workers perform CPU decoding only. Draw culling and LOD
 selection remain enabled. CPU upload arrays are released after publication;
 required collision, skeleton and typed metadata remain CPU-side. Animated meshes
 continue using the existing GPU transform-feedback skinning path; skin input
-streams also upload proactively instead of waiting for visible playback. This policy
+streams also upload proactively instead of waiting for visible playback. Pending
+skin uploads keep viewer rendering active until their bounded transfers complete. This policy
 uses more VRAM in exchange for avoiding visibility-triggered mesh loads; it is
 not a measured performance claim or a promise that all assets in a project are
 loaded into VRAM. Deletion/unload/shutdown still release GPU resources.
