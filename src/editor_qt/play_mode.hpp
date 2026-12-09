@@ -77,6 +77,15 @@ class QtPlayMode {
             return mouseLock_ ? mouseLock_(locked) : false;
         });
     }
+    // The project can change after construction; keep the runtime roots in sync
+    // so scripts, levels and physics resolve against the open project.
+    void setAssetRoot(const std::filesystem::path& root) {
+        assets_.root = root;
+        if (levels_) {
+            levels_->setRoot(root);
+        }
+        physics_.setAssetRoot(root);
+    }
     bool start(World& world) {
         if (mode_.active() || !mode_.play(world)) {
             return false;

@@ -628,6 +628,7 @@ class QtEditor final : public QMainWindow {
         inspector_->setEnabled(transform != nullptr);
         if (terrainPanel_) {
             terrainPanel_->setAssetRoot(assetRoot_);
+            play_.setAssetRoot(assetRoot_);
             terrainPanel_->refresh();
         }
         if (transform) {
