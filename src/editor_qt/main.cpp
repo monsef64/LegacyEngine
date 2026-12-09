@@ -20,6 +20,7 @@
 #include "editor_qt/registry_settings_dialog.hpp"
 #include "editor_qt/render_settings_dialog.hpp"
 #include "editor_qt/scene_view.hpp"
+#include "editor_qt/terrain_panel.hpp"
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
 #include "prefabs/prefab.hpp"
