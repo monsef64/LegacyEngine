@@ -221,7 +221,8 @@ class QtAnimationPreview final : public QWidget {
             renderer.model = mesh;
             renderer.material = material;
             world.add(entity, std::move(renderer));
-            if (!setParent(world, entity, owner_)) {
+            // Qualified: QWidget::setParent would otherwise hide the engine's helper.
+            if (!::setParent(world, entity, owner_)) {
                 throw std::runtime_error("Cannot attach model part to preview root");
             }
         };
