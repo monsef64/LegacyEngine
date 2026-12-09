@@ -1250,3 +1250,20 @@ back, and clears the bake and its file. Bakes are shared with the legacy editor
 through the same file format and hash.
 
 Navmesh baking, the profiler and the river editor are still ImGui-only.
+
+### Part 11, third batch: native navmesh baking
+
+**View → Navigation…** bakes a Recast navmesh into the editor-owned navigation
+system. It exposes the agent settings (cell size/height, radius, height, max
+climb, max slope), gathers the same eligible static geometry as the legacy
+window (terrain surfaces, static meshes with their model dependencies, and
+box colliders), bakes synchronously, stores the static-geometry signature and
+saves the result to `Settings/Navigation_<hash>.json`. The bake is reused by
+gameplay: while Play runs, the navigation system advances with the frame so
+agents can path against the baked mesh. Reopening the dialog reloads the saved
+bake and reports whether it is stale for the current static geometry; **Clear
+navmesh** removes the file and the in-memory mesh.
+
+Remaining ImGui-only surfaces after this batch: the profiler/memory windows
+(memory coverage stays paused), the river curve editor and the animation
+timeline/curve editor.
