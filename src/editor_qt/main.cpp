@@ -7,6 +7,7 @@
 #include "editor/fix_project.hpp"
 #include "editor/object_forest.hpp"
 #include "editor_qt/animation_asset_dialog.hpp"
+#include "editor_qt/animation_editor_dialog.hpp"
 #include "editor_qt/animator_dialog.hpp"
 #include "editor_qt/asset_creation.hpp"
 #include "editor_qt/asset_dependencies.hpp"
@@ -1302,7 +1303,8 @@ class QtEditor final : public QMainWindow {
                     QtMaterialDialog dialog(this, assetRoot_, path, false);
                     dialog.exec();
                 } else if (animationAsset(path)) {
-                    inspectQtAnimationClip(this, assets, path);
+                    QtAnimationEditorDialog editor(this, assets, path);
+                    editor.exec();
                 } else if (cubemapAsset(path)) {
                     QtCubemapDialog dialog(this, assets, path);
                     if (dialog.exec() == QDialog::Accepted) {
