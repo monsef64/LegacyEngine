@@ -1300,6 +1300,14 @@ that draws every collider over the game view while Play runs (the legacy
 Debug menu's option). A malformed collider is reported in the Console without
 discarding the frame.
 
+**Scene orientation widget.** The top-right corner of the viewport has the
+legacy scene gizmo: six axis endpoints sorted back to front (positive axes
+coloured and labelled X/Y/Z, negative ones grey) around a centre cube, with
+the projection named below. Dragging it orbits, clicking an axis aligns the
+editor camera to that axis and clicking the centre cube switches the
+editor-only camera between perspective and orthographic; it stays out of
+Play frames and scene `Camera` components.
+
 **Help menu and frame rate.** A **Help** menu opens the built manual
 (`docs/index.html` next to the executable or the engine data, else the
 documentation source on GitHub), the Luau script reference, the project's

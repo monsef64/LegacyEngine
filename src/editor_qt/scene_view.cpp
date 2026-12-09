@@ -19,12 +19,14 @@
 #include <QCursor>
 #include <QFocusEvent>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLinearGradient>
 #include <QMouseEvent>
 #include <QOpenGLContext>
 #include <QPainter>
 #include <QTimer>
+#include <QToolTip>
 #include <QWheelEvent>
 #include <algorithm>
 #include <chrono>
@@ -1044,6 +1046,7 @@ void QtSceneView::drawOverlay() {
     if (playFrame_) {
         return;
     }
+    drawOrientation(painter);
     if (terrainStroke && terrainCursorValid_ && terrainRing) {
         QPolygonF ring;
         for (const auto& point : terrainRing(terrainCursor_)) {
@@ -1186,6 +1189,99 @@ void QtSceneView::drawOverlay() {
                          ? space + " rotate: rings / inner arcball / outer view ring (E, X)"
                          : space + " scale: axes / uniform center (R, X)");
 }
+QRectF QtSceneView::orientationRect() const {
+    const float size = std::min(126.f, std::min(float(width()), float(height())));
+    return QRectF(float(width()) - size, 0, size, size);
+}
+std::array<QtSceneView::OrientationEnd, 6> QtSceneView::orientationEnds() const {
+    const auto rect = orientationRect();
+    const QPointF centre(rect.x() + rect.width() * .5, rect.y() + rect.height() * .45);
+    const Vec3 right = camera_.right(), up = camera_.up();
+    const Vec3 eye = normalize(camera_.position() - camera_.target);
+    std::array<OrientationEnd, 6> ends{};
+    int count = 0;
+    for (int axis = 0; axis < 3; ++axis) {
+        for (int sign : {-1, 1}) {
+            Vec3 v{};
+            if (axis == 0) {
+                v.x = float(sign);
+            }
+            if (axis == 1) {
+                v.y = float(sign);
+            }
+            if (axis == 2) {
+                v.z = float(sign);
+            }
+            ends[size_t(count++)] = {
+                axis,
+                sign,
+                dot(v, eye),
+                QPointF(centre.x() + dot(v, right) * 36, centre.y() - dot(v, up) * 36)};
+        }
+    }
+    return ends;
+}
+int QtSceneView::orientationAt(QPointF position) const {
+    const auto rect = orientationRect();
+    const QPointF centre(rect.x() + rect.width() * .5, rect.y() + rect.height() * .45);
+    if (std::abs(position.x() - centre.x()) <= 9 && std::abs(position.y() - centre.y()) <= 9) {
+        return 6;
+    }
+    const auto ends = orientationEnds();
+    int hit = -1;
+    float closest = 14 * 14;
+    for (int i = 0; i < 6; ++i) {
+        const float dx = float(position.x() - ends[size_t(i)].screen.x());
+        const float dy = float(position.y() - ends[size_t(i)].screen.y());
+        if (dx * dx + dy * dy <= closest) {
+            closest = dx * dx + dy * dy;
+            hit = i;
+        }
+    }
+    return hit;
+}
+void QtSceneView::drawOrientation(QPainter& painter) {
+    if (width() < 100 || height() < 100) {
+        return;
+    }
+    const auto rect = orientationRect();
+    const QPointF centre(rect.x() + rect.width() * .5, rect.y() + rect.height() * .45);
+    auto ends = orientationEnds();
+    std::stable_sort(
+        ends.begin(), ends.end(), [](const OrientationEnd& a, const OrientationEnd& b) {
+            return a.depth < b.depth;
+        });
+    const QColor colors[]{QColor(222, 87, 77), QColor(145, 205, 82), QColor(85, 146, 222)};
+    painter.save();
+    QFont font = painter.font();
+    font.setPixelSize(12);
+    font.setBold(true);
+    painter.setFont(font);
+    for (const auto& end : ends) {
+        // Positive axes carry the colour and the label; negative ones are grey.
+        const QColor color = end.sign > 0 ? colors[size_t(end.axis)] : QColor(190, 190, 190);
+        painter.setPen(QPen(color, 3));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawLine(centre, end.screen);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(color);
+        painter.drawEllipse(end.screen, 7, 7);
+        if (end.sign > 0) {
+            painter.setPen(QColor(240, 240, 240));
+            painter.drawText(QPointF(end.screen.x() + 7, end.screen.y() - 10),
+                             end.axis == 0   ? "X"
+                             : end.axis == 1 ? "Y"
+                                             : "Z");
+        }
+    }
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(215, 215, 215));
+    painter.drawRect(QRectF(centre.x() - 5, centre.y() - 5, 10, 10));
+    painter.setPen(QColor(220, 220, 220));
+    painter.drawText(QPointF(rect.x() + 35, rect.y() + rect.height() - 25),
+                     camera_.orthographic ? "Ortho" : "Persp");
+    painter.restore();
+}
 void QtSceneView::mousePressEvent(QMouseEvent* event) {
     if (!ready_) {
         event->ignore();
@@ -1193,6 +1289,16 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     }
     if (dragAxis_ >= 0) {
         cancelManipulation();
+        event->accept();
+        return;
+    }
+    // The orientation widget owns presses inside its corner.
+    if (!playFrame_ && width() >= 100 && height() >= 100 &&
+        orientationRect().contains(event->position())) {
+        orientationDrag_ = true;
+        orientationDragged_ = false;
+        orientationLast_ = press_ = event->position();
+        setFocus();
         event->accept();
         return;
     }
@@ -1430,6 +1536,35 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
+    if (orientationDrag_) {
+        const QPointF delta = event->position() - orientationLast_;
+        camera_.yaw -= float(delta.x()) * .01f;
+        camera_.pitch =
+            std::clamp(camera_.pitch + float(delta.y()) * .01f, radians(-89.0f), radians(89.0f));
+        orientationLast_ = event->position();
+        const QPointF moved = event->position() - press_;
+        if (!orientationDragged_ &&
+            std::hypot(moved.x(), moved.y()) >= QApplication::startDragDistance()) {
+            orientationDragged_ = true;
+        }
+        update();
+        event->accept();
+        return;
+    }
+    if (ready_ && !playFrame_) {
+        // Hover help for the orientation widget.
+        const bool hover = orientationRect().contains(event->position());
+        if (hover && !orientationHover_) {
+            orientationHover_ = true;
+            QToolTip::showText(event->globalPosition().toPoint(),
+                               "Drag to orbit; click axes to align; click the centre cube for "
+                               "Ortho/Persp",
+                               this);
+        } else if (!hover && orientationHover_) {
+            orientationHover_ = false;
+            QToolTip::hideText();
+        }
+    }
     if (playCaptured_ && play_) {
         auto& input = play_->input();
         input.dx += float(event->position().x() - playLast_.x());
@@ -1704,6 +1839,22 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
+    if (orientationDrag_) {
+        orientationDrag_ = false;
+        // A click (not a drag) aligns to the axis under the pointer or toggles
+        // the projection from the centre cube.
+        if (!orientationDragged_ && event->button() == Qt::LeftButton) {
+            const int hit = orientationAt(event->position());
+            if (hit == 6) {
+                camera_.orthographic = !camera_.orthographic;
+            } else if (hit >= 0) {
+                camera_.snapAxis(hit / 2, hit % 2 ? -1 : 1);
+            }
+        }
+        update();
+        event->accept();
+        return;
+    }
     if (playCaptured_ && play_) {
         feedPlayButton(event->button(), false);
         event->accept();
@@ -1871,6 +2022,7 @@ void QtSceneView::feedPlayKey(int key, bool down) {
 void QtSceneView::focusOutEvent(QFocusEvent* event) {
     endPlayCapture();
     cancelManipulation();
+    orientationDrag_ = false;
     QOpenGLWidget::focusOutEvent(event);
 }
 void QtSceneView::wheelEvent(QWheelEvent* event) {

@@ -195,6 +195,20 @@ class QtSceneView final : public QOpenGLWidget {
     bool bounds(Entity entity, Vec3& low, Vec3& high) const;
     void pick(QPointF position, Qt::KeyboardModifiers modifiers);
     void drawOverlay();
+    // Scene orientation widget in the top-right corner (legacy scene gizmo):
+    // axes sorted back to front. Dragging orbits, clicking an axis aligns the
+    // view and clicking the centre cube toggles the orthographic editor camera.
+    struct OrientationEnd {
+        int axis, sign;
+        float depth;
+        QPointF screen;
+    };
+    QRectF orientationRect() const;
+    std::array<OrientationEnd, 6> orientationEnds() const;
+    int orientationAt(QPointF position) const; // -1 none, 0..5 axis end, 6 centre
+    void drawOrientation(QPainter& painter);
+    bool orientationDrag_ = false, orientationDragged_ = false, orientationHover_ = false;
+    QPointF orientationLast_{};
     // Collider, vehicle, decal, raycast, audio and camera overlays for the
     // selected object (and every collider on request), drawn with the renderer.
     void drawSelectionDebug(Renderer& renderer, const Mat4& viewProjection);
