@@ -1,4 +1,8 @@
 // Experimental Qt editor migration: explicit native document operations.
+// GLAD must precede Qt's platform OpenGL headers in this translation unit.
+// clang-format off
+#include <glad/gl.h>
+// clang-format on
 #include "editor/editor_history.hpp"
 #include "editor/fix_project.hpp"
 #include "editor/object_forest.hpp"
