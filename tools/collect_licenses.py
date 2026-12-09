@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('build', type=Path, help='Configured CMake build containing _deps')
 args = parser.parse_args()
+sdk_marker = args.build / 'dependency-sdk-root.txt'
+dependency_root = Path(sdk_marker.read_text().strip()) if sdk_marker.is_file() else args.build
 out = ROOT / 'data/license'
 out.mkdir(parents=True, exist_ok=True)
 
@@ -51,16 +53,16 @@ for folder, filename, target in [
     ('sdl3', 'LICENSE.txt', 'SDL3.txt'), ('jolt', 'LICENSE', 'Jolt.txt'),
     ('imgui', 'LICENSE.txt', 'DearImGui.txt'), ('imguizmo', 'LICENSE', 'ImGuizmo.txt'),
     ('meshoptimizer', 'LICENSE.md', 'meshoptimizer.txt'), ('recastnavigation', 'License.txt', 'RecastNavigation.txt')]:
-    copy(args.build / '_deps' / (folder + '-src') / filename, target)
+    copy(dependency_root / '_deps' / (folder + '-src') / filename, target)
 # New SDKs keep zlib as a standalone dependency. The checked-in zlib notice
 # also covers legacy SDKs whose archive stores the same ABI under a former importer.
-zlib_notice = args.build / '_deps/zlib-src/LICENSE'
+zlib_notice = dependency_root / '_deps/zlib-src/LICENSE'
 if zlib_notice.is_file():
     copy(zlib_notice, 'zlib.txt')
 else:
     copy(ROOT / 'third_party/zlib-headers/LICENSE', 'zlib.txt')
 for dependency, subtree in [('sdl3', 'src')]:
-    source = args.build / '_deps' / (dependency + '-src') / subtree
+    source = dependency_root / '_deps' / (dependency + '-src') / subtree
     for path in sorted(source.rglob('*')):
         if path.is_file() and path.name.lower().startswith(('license', 'unlicense', 'copying', 'notice')):
             copy(path, Path(dependency + '-bundled') / path.relative_to(source))

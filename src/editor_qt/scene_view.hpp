@@ -1,0 +1,171 @@
+#pragma once
+#include "core/components.hpp"
+#include "editor_qt/editor_preferences.hpp"
+#include "editor_qt/selection.hpp"
+#include "editor_qt/viewport_math.hpp"
+#include "lighting/shadow_settings.hpp"
+#include "scene/camera.hpp"
+#include <QOpenGLWidget>
+#include <QPointF>
+#include <QPolygonF>
+#include <array>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+// Qt owns the context and FBO. The implementation adapts the production renderer
+// without exposing GLAD headers to Qt widget consumers.
+class QtSceneView final : public QOpenGLWidget {
+  public:
+    explicit QtSceneView(World& world, QWidget* parent = nullptr);
+    ~QtSceneView() override;
+    enum class Tool { Move, Rotate, Scale };
+    enum class Space { World, Local };
+    void setSpace(Space space) {
+        cancelManipulation();
+        space_ = space;
+        update();
+        if (spaceChanged) {
+            spaceChanged(space);
+        }
+    }
+    Space space() const {
+        return space_;
+    }
+    bool manipulating() const {
+        return dragAxis_ >= 0;
+    }
+    void setPreferences(const QtEditorPreferences& preferences) {
+        cancelManipulation();
+        preferences_ = preferences;
+        update();
+    }
+    bool rendererReady() const {
+        return ready_;
+    }
+    std::uint64_t renderedFrames() const {
+        return renderedFrames_;
+    }
+    std::uint64_t contextInitializations() const {
+        return contextInitializations_;
+    }
+    void setShadowSettings(ShadowSettings settings) {
+        shadowSettings_ = settings;
+        update();
+    }
+    void focusEntity(Entity entity);
+    void focusSelection();
+    void setSelection(Entity entity, const std::vector<Entity>& batch = {});
+    void setTool(Tool tool) {
+        cancelManipulation();
+        tool_ = tool;
+        update();
+    }
+    void cancelManipulation();
+    std::function<void(Entity, const std::vector<Entity>&)> selectionChanged;
+    std::function<void()> manipulationStarted;
+    std::function<void()> manipulationPreview;
+    std::function<void(bool)> manipulationFinished;
+    std::function<void(Tool)> toolChanged;
+    std::function<void(Space)> spaceChanged;
+    void setAssetRoot(std::filesystem::path root) {
+        assetRoot_ = std::move(root);
+        update();
+    }
+    const std::array<MeshHandle, 6>& meshes() const {
+        return meshes_;
+    }
+    const OrbitCamera& camera() const {
+        return camera_;
+    }
+    void setCamera(const OrbitCamera& camera) {
+        camera_ = camera;
+        update();
+    }
+    std::function<void(const QString&)> reportError;
+    // Optional terrain brush integration. Positions are world-space; the panel
+    // owns tool state, applies strokes and provides the projected ring points.
+    std::function<bool(Vec3, Vec3, Vec3&)> terrainPick;
+    std::function<void(Vec3, bool, bool)> terrainStroke; // hit, press, erase
+    std::function<void()> terrainReleased;
+    std::function<std::vector<Vec3>(Vec3)> terrainRing;
+
+  protected:
+    void initializeGL() override;
+    void paintGL() override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+
+  private:
+    struct Backend;
+    std::unique_ptr<Backend> backend_;
+    World& world_;
+    std::uint64_t renderedFrames_ = 0, contextInitializations_ = 0;
+    OrbitCamera camera_;
+    ShadowSettings shadowSettings_;
+    QtEditorPreferences preferences_;
+    QPointF previous_, press_, gizmoOrigin_;
+    std::array<QPointF, 3> gizmoEnds_{};
+    std::array<bool, 3> gizmoVisible_{};
+    std::array<QPolygonF, 4> rings_{};
+    std::array<QPolygonF, 3> planes_{};
+    bool centerVisible_ = false;
+    float arcballRadius_ = 0, dragArcballRadius_ = 1;
+    QPointF dragArcballCenter_;
+    Vec3 dragArcballStart_, dragCameraRight_, dragCameraUp_, dragCameraView_;
+    Vec3 arcballVector(QPointF position) const;
+    Vec3 toolAxis(int index, Quat orientation) const {
+        return QtViewportMath::toolAxis(index, orientation, space_ == Space::Local);
+    }
+    void buildHandles();
+    bool planePoint(QPointF screen, Vec3 origin, Vec3 normal, Vec3& hit) const;
+    struct DragPose {
+        Entity entity;
+        Transform transform;
+        std::optional<Parent> parent;
+    };
+    std::vector<DragPose> dragPoses_;
+    std::vector<std::pair<Entity, Transform>> dragRoots_;
+    std::vector<Transform> dragTargets_;
+    void captureDragPoses();
+    void restoreDragPoses();
+    Entity selected_{};
+    std::vector<Entity> selection_;
+    bool marquee_ = false;
+    void selectHits(const std::vector<Entity>& hits, Qt::KeyboardModifiers modifiers);
+    void selectRectangle(QRectF rectangle, Qt::KeyboardModifiers modifiers);
+    Tool tool_ = Tool::Move;
+    Space space_ = Space::World;
+    Quat dragSpace_;
+    int dragAxis_ = -1;
+    Transform dragOriginal_;
+    Vec3 dragNormal_, dragPlaneU_, dragPlaneV_, dragAnchor_, dragRadial_;
+    float dragAngle_ = 0;
+    float gizmoLength_ = 1, dragLength_ = 1;
+    QPointF dragOrigin_, dragDirection_;
+    bool dragged_ = false;
+    bool project(Vec3 world, QPointF& screen) const;
+    bool bounds(Entity entity, Vec3& low, Vec3& high) const;
+    void pick(QPointF position, Qt::KeyboardModifiers modifiers);
+    void drawOverlay();
+    std::filesystem::path assetRoot_;
+    std::array<MeshHandle, 6> meshes_{{MeshHandle::make(0, 0),
+                                       MeshHandle::make(1, 0),
+                                       MeshHandle::make(2, 0),
+                                       MeshHandle::make(3, 0),
+                                       MeshHandle::make(4, 0),
+                                       MeshHandle::make(5, 0)}};
+    QMetaObject::Connection contextCleanup_;
+    bool ready_ = false;
+    bool terrainDragging_ = false, terrainCursorValid_ = false;
+    Vec3 terrainCursor_{};
+    bool updateTerrainCursor(QPointF position);
+    void cleanup();
+    void fail(const QString& message);
+};

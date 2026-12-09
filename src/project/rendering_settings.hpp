@@ -34,7 +34,7 @@ struct RenderingSettings {
                     gameplay && vsync ? "enabled" : "disabled");
         }
     }
-    void load(const AssetManager& assets, bool gameplay = false) {
+    void load(const AssetManager& assets, bool gameplay = false, bool applySwapInterval = true) {
         if (root == assets.root) {
             return;
         }
@@ -111,7 +111,9 @@ struct RenderingSettings {
             return;
         }
         applyBudget();
-        apply(gameplay);
+        if (applySwapInterval) {
+            apply(gameplay);
+        }
     }
     void save(const AssetManager& assets) const {
         writeJsonFile(file(assets),

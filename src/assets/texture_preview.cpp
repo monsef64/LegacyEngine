@@ -1,6 +1,7 @@
 #include "assets/texture_preview.hpp"
 #include "core/worker_pool.hpp"
 #include "materials/material_io.hpp"
+#include "rendering/graphics_context.hpp"
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 #define STB_IMAGE_IMPLEMENTATION
@@ -286,7 +287,7 @@ void uploadThumbnail(unsigned& texture, const TextureThumbnail& image) {
 }
 } // namespace
 void TexturePreviewCache::clear() {
-    if (SDL_GL_GetCurrentContext()) {
+    if (GraphicsContext::current()) {
         for (auto& pair : entries_) {
             if (pair.second.texture) {
                 glDeleteTextures(1, &pair.second.texture);
@@ -329,7 +330,7 @@ void TexturePreviewCache::beginFrame(const AssetManager& assets) {
     }
 }
 unsigned TexturePreviewCache::texture(const AssetManager& assets, const std::string& path) {
-    if ((!textureAsset(path) && !materialAsset(path)) || !SDL_GL_GetCurrentContext()) {
+    if ((!textureAsset(path) && !materialAsset(path)) || !GraphicsContext::current()) {
         return 0;
     }
     auto found = entries_.find(path);

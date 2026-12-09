@@ -1,0 +1,155 @@
+#pragma once
+#include "scene/editor_grid.hpp"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QMessageBox>
+#include <QSettings>
+#include <QSpinBox>
+#include <algorithm>
+#include <array>
+#include <stdexcept>
+
+// Qt-native application preferences, separate from project/scene data. ImGui
+// style objects and SDL window preferences are deliberately not imported.
+struct QtEditorPreferences {
+    GridSettings grid;
+    bool instancing = true, handles = true;
+    int autosaveSeconds = 120, theme = 0;
+    float zoom = 1, handleSize = 36, handleOpacity = .9f;
+    void load() {
+        QSettings s;
+        s.beginGroup("editor");
+        autosaveSeconds = std::clamp(s.value("autosaveSeconds", 120).toInt(), 0, 3600);
+        theme = std::clamp(s.value("theme", 0).toInt(), 0, 2);
+        instancing = s.value("instancing", true).toBool();
+        handles = s.value("handles", true).toBool();
+        auto finite = [&](const char* key, float fallback, float low, float high) {
+            const float value = s.value(key, fallback).toFloat();
+            return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
+        };
+        zoom = finite("zoom", 1, .1f, 5);
+        handleSize = finite("handleSize", 36, 8, 128);
+        handleOpacity = finite("handleOpacity", .9f, 0, 1);
+        grid.visible = s.value("gridVisible", true).toBool();
+        grid.cells = std::clamp(s.value("gridCells", 64).toInt(), 2, 512);
+        grid.plane = std::clamp(s.value("gridPlane", 0).toInt(), 0, 2);
+        grid.spacing = finite("gridSpacing", 1, .01f, 1000);
+        grid.position = {finite("gridX", 0, -100000, 100000),
+                         finite("gridY", 0, -100000, 100000),
+                         finite("gridZ", 0, -100000, 100000)};
+        grid.color = {
+            finite("gridR", .35f, 0, 1), finite("gridG", .35f, 0, 1), finite("gridB", .35f, 0, 1)};
+    }
+    void save() const {
+        QSettings s;
+        s.beginGroup("editor");
+        s.setValue("autosaveSeconds", autosaveSeconds);
+        s.setValue("theme", theme);
+        s.setValue("instancing", instancing);
+        s.setValue("handles", handles);
+        s.setValue("zoom", zoom);
+        s.setValue("handleSize", handleSize);
+        s.setValue("handleOpacity", handleOpacity);
+        s.setValue("gridVisible", grid.visible);
+        s.setValue("gridCells", grid.cells);
+        s.setValue("gridPlane", grid.plane);
+        s.setValue("gridSpacing", grid.spacing);
+        s.setValue("gridX", grid.position.x);
+        s.setValue("gridY", grid.position.y);
+        s.setValue("gridZ", grid.position.z);
+        s.setValue("gridR", grid.color.x);
+        s.setValue("gridG", grid.color.y);
+        s.setValue("gridB", grid.color.z);
+        s.sync();
+        if (s.status() != QSettings::NoError) {
+            throw std::runtime_error("Cannot save Qt editor preferences");
+        }
+    }
+};
+inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle("Qt editor preferences");
+    auto* form = new QFormLayout(&dialog);
+    auto* theme = new QComboBox;
+    theme->addItems({"Glossy light", "Dark", "System style"});
+    theme->setCurrentIndex(current.theme);
+    form->addRow("Theme", theme);
+    auto checkbox = [&](const QString& name, bool value) {
+        auto* field = new QCheckBox;
+        field->setChecked(value);
+        form->addRow(name, field);
+        return field;
+    };
+    auto number = [&](const QString& name, double value, double low, double high, int decimals) {
+        auto* field = new QDoubleSpinBox;
+        field->setDecimals(decimals);
+        field->setRange(low, high);
+        field->setValue(value);
+        form->addRow(name, field);
+        return field;
+    };
+    auto* autosave = number("Autosave seconds (0 = off)", current.autosaveSeconds, 0, 3600, 0);
+    auto* instancing = checkbox("GPU instancing", current.instancing);
+    auto* handles = checkbox("Transform handles", current.handles);
+    auto* size = number("Handle size", current.handleSize, 8, 128, 0);
+    auto* opacity = number("Handle opacity", current.handleOpacity, 0, 1, 2);
+    auto* zoom = number("Scroll zoom speed", current.zoom, .1, 5, 2);
+    auto* visible = checkbox("Scene grid", current.grid.visible);
+    auto* plane = new QComboBox;
+    plane->addItems({"XZ", "XY", "YZ"});
+    plane->setCurrentIndex(current.grid.plane);
+    form->addRow("Grid plane", plane);
+    auto* cells = number("Grid cells", current.grid.cells, 2, 512, 0);
+    auto* spacing = number("Grid spacing", current.grid.spacing, .01, 1000, 2);
+    std::array<QDoubleSpinBox*, 3> position{}, color{};
+    const float positions[]{
+        current.grid.position.x, current.grid.position.y, current.grid.position.z};
+    const float colors[]{current.grid.color.x, current.grid.color.y, current.grid.color.z};
+    for (int i = 0; i < 3; ++i) {
+        position[i] =
+            number("Grid position " + QString(QChar('X' + i)), positions[i], -100000, 100000, 3);
+        color[i] = number("Grid color " + QString(QChar("RGB"[i])), colors[i], 0, 1, 2);
+    }
+    auto* note = new QLabel(
+        "Autosave only updates an existing scene, skips unapplied drafts and active drags, and never opens save dialogs. Preferences are separate from scene undo.");
+    note->setWordWrap(true);
+    form->addRow(note);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        try {
+            auto next = current;
+            next.theme = theme->currentIndex();
+            next.autosaveSeconds = int(autosave->value());
+            next.instancing = instancing->isChecked();
+            next.handles = handles->isChecked();
+            next.handleSize = float(size->value());
+            next.handleOpacity = float(opacity->value());
+            next.zoom = float(zoom->value());
+            next.grid.visible = visible->isChecked();
+            next.grid.plane = plane->currentIndex();
+            next.grid.cells = int(cells->value());
+            next.grid.spacing = float(spacing->value());
+            next.grid.position = {float(position[0]->value()),
+                                  float(position[1]->value()),
+                                  float(position[2]->value())};
+            next.grid.color = {
+                float(color[0]->value()), float(color[1]->value()), float(color[2]->value())};
+            if (!next.grid.valid()) {
+                throw std::runtime_error("Invalid grid settings");
+            }
+            next.save();
+            current = next;
+            dialog.accept();
+        } catch (const std::exception& error) {
+            QMessageBox::warning(&dialog, "Preferences", QString::fromUtf8(error.what()));
+        }
+    });
+    return dialog.exec() == QDialog::Accepted;
+}

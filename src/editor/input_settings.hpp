@@ -2,6 +2,7 @@
 #include "assets/assets.hpp"
 #include "editor/editor_help.hpp"
 #include "input/input.hpp"
+#include "project/input_settings_io.hpp"
 #include "project/json_io.hpp"
 #include <fstream>
 #include <imgui.h>
@@ -13,9 +14,9 @@ struct InputSettings {
     int waitingSlot = 0;
     std::filesystem::path root;
     static std::filesystem::path settingsPath(const AssetManager& assets) {
-        return (assets.root.filename() == "Assets" ? assets.root.parent_path() : assets.root) /
-               "Settings" / "InputSettings.json";
+        return InputBindings::path(assets);
     }
+
     void load(const AssetManager& assets, InputState& input) {
         if (root == assets.root) {
             return;
@@ -27,83 +28,23 @@ struct InputSettings {
         waiting.clear();
         error.clear();
         try {
-            const auto jsonPath = settingsPath(assets);
-            if (std::filesystem::exists(jsonPath)) {
-                const auto data = readJsonFile(jsonPath, 64 * 1024);
-                const int version = data.at("version");
-                if ((version != 1 && version != 2) || !data.at("buttons").is_object() ||
-                    data.at("buttons").size() > 256) {
-                    throw std::runtime_error("Invalid input settings");
-                }
-                std::map<std::string, int> primary;
-                std::map<std::string, std::array<int, 2>> extra;
-                for (auto it = data.at("buttons").begin(); it != data.at("buttons").end(); ++it) {
-                    auto label = it.key();
-                    if (label.empty() || label.size() > 128 ||
-                        label.find('\0') != std::string::npos) {
-                        throw std::runtime_error("Invalid input name");
-                    }
-                    auto values = version == 1 ? Json::array({it.value(), 0, 0}) : it.value();
-                    if (!values.is_array() || values.size() != 3) {
-                        throw std::runtime_error("Expected three input binding slots");
-                    }
-                    std::array<int, 3> codes{};
-                    for (int slot = 0; slot < 3; ++slot) {
-                        if (!values[slot].is_number_integer()) {
-                            throw std::runtime_error("Invalid input binding");
-                        }
-                        auto n = values[slot].get<std::int64_t>();
-                        if (n < 0 || n > 4096 || !InputState::validBinding(int(n))) {
-                            throw std::runtime_error("Invalid input binding");
-                        }
-                        codes[slot] = int(n);
-                    }
-                    primary[label] = codes[0];
-                    extra[label] = {codes[1], codes[2]};
-                }
-                input.buttons = std::move(primary);
-                input.alternatives = std::move(extra);
-                return;
+            for (const auto& [label, slots] : InputBindings::load(assets)) {
+                input.buttons[label] = slots[0];
+                input.alternatives[label] = {slots[1], slots[2]};
             }
-            auto path = assets.resolve(".legacy-input");
-            if (!std::filesystem::exists(path)) {
-                return;
-            }
-            if (std::filesystem::file_size(path) > 64 * 1024) {
-                throw std::runtime_error("Input settings exceed 64 KiB");
-            }
-            std::ifstream in(path);
-            if (!in) {
-                throw std::runtime_error("Cannot open input settings");
-            }
-            std::string label;
-            int key = 0;
-            std::map<std::string, int> next;
-            while (in >> std::ws && in.peek() != std::char_traits<char>::eof()) {
-                if (!(in >> std::quoted(label) >> key) || label.empty() || label.size() > 128 ||
-                    label.find('\0') != std::string::npos || key <= 0 ||
-                    key >= SDL_SCANCODE_COUNT || next.size() >= 256) {
-                    throw std::runtime_error("Invalid input settings");
-                }
-                next[label] = key;
-            }
-            if (in.bad()) {
-                throw std::runtime_error("Cannot read input settings");
-            }
-            input.buttons = std::move(next);
         } catch (const std::exception& e) {
             error = e.what();
         }
     }
     void save(const AssetManager& assets, const InputState& input) {
         try {
-            Json bindings = Json::object();
+            InputBindings::Bindings bindings;
             for (const auto& pair : input.buttons) {
-                bindings[pair.first] = Json::array({input.binding(pair.first, 0),
-                                                    input.binding(pair.first, 1),
-                                                    input.binding(pair.first, 2)});
+                bindings[pair.first] = {input.binding(pair.first, 0),
+                                        input.binding(pair.first, 1),
+                                        input.binding(pair.first, 2)};
             }
-            writeJsonFile(settingsPath(assets), Json{{"version", 2}, {"buttons", bindings}});
+            InputBindings::save(assets, bindings);
             error.clear();
         } catch (const std::exception& e) {
             error = e.what();
@@ -142,20 +83,7 @@ struct InputSettings {
                e.type == SDL_EVENT_MOUSE_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
     }
     static std::string label(int code) {
-        if (code == 0) {
-            return "Unassigned";
-        }
-        if (code > InputState::mouseCode && code < InputState::mouseCode + 9) {
-            const char* names[]{"", "Left", "Middle", "Right", "X1", "X2"};
-            int button = code - InputState::mouseCode;
-            return std::string("Mouse ") + (button <= 5 ? names[button] : std::to_string(button));
-        }
-        if (code >= InputState::gamepadCode) {
-            const char* name = SDL_GetGamepadStringForButton(
-                static_cast<SDL_GamepadButton>(code - InputState::gamepadCode));
-            return std::string("Pad ") + (name ? name : "?");
-        }
-        return SDL_GetScancodeName(static_cast<SDL_Scancode>(code));
+        return InputBindings::label(code);
     }
     void draw(const AssetManager& assets, InputState& input, bool editable) {
         load(assets, input);

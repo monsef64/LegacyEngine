@@ -494,6 +494,16 @@ void build(const Settings& s,
                 if (it->is_symlink()) {
                     throw std::runtime_error("Export source contains symbolic links");
                 }
+                // Notices are preserved verbatim in the readable LICENSES.txt
+                // below. Do not duplicate their source files in the encrypted
+                // runtime tree: old installations can contain case-only notice
+                // duplicates (e.g. Assimp.txt/assimp.txt) that are legal to
+                // aggregate but cannot be mounted as portable file paths.
+                if (prefix == "Engine/data" && it->is_directory() &&
+                    it->path().lexically_relative(root).generic_string() == "license") {
+                    it.disable_recursion_pending();
+                    continue;
+                }
                 if (it->is_directory() && it->path().filename() == ".cache") {
                     it.disable_recursion_pending();
                     continue;

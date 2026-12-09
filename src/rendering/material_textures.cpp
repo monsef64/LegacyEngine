@@ -4,6 +4,7 @@
 #include "materials/material.hpp"
 #include "memory/tracked_allocator.hpp"
 #include "project/json_io.hpp"
+#include "rendering/graphics_context.hpp"
 #include "rendering/texture_quality.hpp"
 #include "rendering/texture_upload.hpp"
 #include <SDL3/SDL.h>
@@ -21,7 +22,7 @@ struct MaterialTextureCache::GpuOwnership {
     }
     static void destroy(void*, LowMemory::ResourceKey, LowMemory::Payload& payload) noexcept {
         auto texture = static_cast<GLuint>(payload.object);
-        if (texture && SDL_GL_GetCurrentContext()) {
+        if (texture && GraphicsContext::current()) {
             glDeleteTextures(1, &texture);
         }
         payload = {};
@@ -119,7 +120,7 @@ ResourceBudget::Usage MaterialTextureCache::trimBudget() {
             oldest = it;
         }
     }
-    if (oldest != entries_.end() && SDL_GL_GetCurrentContext()) {
+    if (oldest != entries_.end() && GraphicsContext::current()) {
         releaseGpu(oldest->second);
         bytes_ -= oldest->second.bytes;
         entries_.erase(oldest);

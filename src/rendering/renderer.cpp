@@ -12,6 +12,7 @@
 #include "physics/collider_debug.hpp"
 #include "project/layers.hpp"
 #include "rendering/buffer_upload.hpp"
+#include "rendering/graphics_context.hpp"
 #include "rendering/indexed_geometry.hpp"
 #include "rendering/shader_data.hpp"
 #include "scene/camera_gizmo.hpp"
@@ -257,7 +258,10 @@ void Renderer::destroyProgram(unsigned& program, LowMemory::Handle& owner) noexc
 }
 
 bool Renderer::init() {
-    if (!gladLoadGL(SDL_GL_GetProcAddress)) {
+    return init(SDL_GL_GetProcAddress);
+}
+bool Renderer::init(GLADloadfunc loader) {
+    if (!loader || !gladLoadGL(loader)) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Could not load the OpenGL functions");
         return false;
     }
@@ -454,7 +458,7 @@ bool Renderer::modelPinned(const std::string& path) const {
     return false;
 }
 ResourceBudget::Usage Renderer::trimModelBudget() {
-    if (!SDL_GL_GetCurrentContext()) {
+    if (!GraphicsContext::current()) {
         return modelBudgetUsage();
     }
     for (auto it = modelMeshes_.begin(); it != modelMeshes_.end();) {
