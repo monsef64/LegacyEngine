@@ -238,6 +238,7 @@ class QtEditor final : public QMainWindow {
     std::array<QDoubleSpinBox*, 9> transform_{};
     bool refreshing_ = false, dirty_ = false;
     QByteArray defaultLayout_;
+    bool layoutRestored_ = false, shown_ = false;
     // `scroll` wraps form panels in a scroll area: they scroll instead of
     // forcing a large minimum size on their dock, so the window stays resizable.
     QDockWidget* dock(const QString& title,
@@ -2740,7 +2741,7 @@ class QtEditor final : public QMainWindow {
         hierarchy_ = new QTreeWidget;
         hierarchy_->setHeaderLabel("Scene objects");
         hierarchy_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        auto* hierarchyDock = dock("Hierarchy", "qtHierarchy", hierarchy_, Qt::LeftDockWidgetArea);
+        dock("Hierarchy", "qtHierarchy", hierarchy_, Qt::LeftDockWidgetArea);
         inspector_ = new QWidget;
         auto* form = new QFormLayout(inspector_);
         name_ = new QLineEdit;
@@ -2769,6 +2770,10 @@ class QtEditor final : public QMainWindow {
         }
         auto* inspectorDock =
             dock("Inspector", "qtInspector", inspector_, Qt::RightDockWidgetArea, true);
+        // The Inspector stays readable in a narrow window. Its scroll area
+        // alone would let the column shrink to about 120 px, and Qt keeps that
+        // width when the window grows again.
+        inspectorDock->setMinimumWidth(230);
         components_ = new QtComponentPanel(world_, [this] { return scene_->meshes(); });
         components_->onEdited = [this] {
             edited();
@@ -2982,6 +2987,8 @@ class QtEditor final : public QMainWindow {
         addDockWidget(Qt::BottomDockWidgetArea, profilerDock_);
         tabifyDockWidget(projectDock, profilerDock_);
         profilerDock_->hide();
+        // Tabifying a dock puts it on top, so the Project tab is raised again.
+        projectDock->raise();
         scene_->profiler = &profiler_;
         scene_->framePainted = [this] { paintEnded_ = FrameProfiler::Clock::now(); };
 
@@ -3489,21 +3496,12 @@ class QtEditor final : public QMainWindow {
                 rebuildHierarchy();
             }
         });
-        // Proportions of the default arrangement, as in the reference editor:
-        // Hierarchy takes about a fifth of the width and the Inspector about a
-        // quarter, the Project panel about a third of the height. The Scene
-        // view takes the rest of the window and absorbs later resizing.
-        const QSize opening = openingSize();
-        resizeDocks({hierarchyDock, inspectorDock},
-                    {opening.width() * 19 / 100, opening.width() * 24 / 100},
-                    Qt::Horizontal);
-        resizeDocks({projectDock}, {opening.height() * 36 / 100}, Qt::Vertical);
-        defaultLayout_ = saveState(layoutVersion);
         QSettings settings;
         const bool restored = restoreGeometry(settings.value("window/geometry").toByteArray());
         // A layout saved by an older build describes other panels: the default
         // arrangement is used instead until this one is saved.
-        restoreState(settings.value("window/layout").toByteArray(), layoutVersion);
+        layoutRestored_ =
+            restoreState(settings.value("window/layout").toByteArray(), layoutVersion);
         fitWindowToScreen(restored);
         createPrimitive(2, "Cube");
         history_ = std::make_unique<EditorHistory>(world_, selected_);
@@ -3611,8 +3609,7 @@ class QtEditor final : public QMainWindow {
             QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, openingSize(), available));
     }
     // The size the window opens at: four fifths of the desktop's width and nine
-    // tenths of its height, and never less than 1024x680. The default panel
-    // sizes are derived from it.
+    // tenths of its height, and never less than 1024x680.
     QSize openingSize() const {
         const auto* screen = QGuiApplication::primaryScreen();
         if (!screen) {
@@ -3907,7 +3904,41 @@ class QtEditor final : public QMainWindow {
         }
     }
 
+  public:
+    // The proportions of the default arrangement, as in the reference editor:
+    // Hierarchy takes about a fifth of the width and the Inspector about a
+    // quarter, the Project panel about a third of the height. The Scene view
+    // takes the rest of the window and absorbs later resizing.
+    //
+    // They are applied when the window is first shown, right before Qt lays it
+    // out. Qt treats sizes given to resizeDocks() as preferences and keeps the
+    // sizes a layout already used: if the layout has run before (at the small
+    // size a window has before it is placed on its screen), every panel has
+    // been squeezed to its minimum and the later growth goes to the Scene view
+    // alone. A restored layout is the user's and is left as it is.
+    void setVisible(bool visible) override {
+        if (visible && !shown_) {
+            shown_ = true;
+            if (!layoutRestored_) {
+                resizeDocks({findChild<QDockWidget*>("qtHierarchy"),
+                             findChild<QDockWidget*>("qtInspector")},
+                            {width() * 19 / 100, width() * 24 / 100},
+                            Qt::Horizontal);
+                resizeDocks(
+                    {findChild<QDockWidget*>("qtProject")}, {height() * 36 / 100}, Qt::Vertical);
+            }
+        }
+        QMainWindow::setVisible(visible);
+    }
+
   protected:
+    void showEvent(QShowEvent* event) override {
+        QMainWindow::showEvent(event);
+        // The arrangement as first laid out is what "Reset layout" returns to.
+        if (defaultLayout_.isEmpty()) {
+            defaultLayout_ = saveState(layoutVersion);
+        }
+    }
     void closeEvent(QCloseEvent* event) override {
         if (play_.active()) {
             stopPlay();
