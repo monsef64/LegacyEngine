@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the MSYS2 UCRT64 shell of the Windows Qt workflow.
 set -euo pipefail
+set -x # The step log names the failing command; the job log is not downloadable everywhere.
 package=LegacyEngineQt-windows-x86_64
 mkdir -p "$package"
 cp build-qt/LegacyEngineQt.exe build-qt/LegacyPlayer.exe build-qt/LegacyScriptCheck.exe "$package/"

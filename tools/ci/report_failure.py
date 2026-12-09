@@ -10,12 +10,17 @@ tail = collections.deque(maxlen=160)
 errors = []
 for line in process.stdout:
     print(line, end='', flush=True)
+    # Windows runners emit some UTF-16 messages; drop their NUL padding.
+    line = line.replace("\x00", "")
     tail.append(line.rstrip())
-    if "error:" in line or "undefined reference" in line or "CMake Error" in line:
+    if any(marker in line for marker in (
+            "error:", "undefined reference", "CMake Error", "Traceback", "Error:",
+            "FAILED:", "No such file", "not found")):
         errors.append(line.rstrip())
 code = process.wait()
 if code:
-    lines = list(dict.fromkeys(errors)) or list(tail)
+    # The diagnostic lines, then the output's end, which holds a traceback.
+    lines = list(dict.fromkeys(list(errors) + list(tail)[-16:]))
     for start in range(0, len(lines), 8):
         message = '\n'.join(lines[start:start + 8]).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
         print(f'::error title=Command failed::{message}', flush=True)
