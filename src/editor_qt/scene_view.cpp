@@ -229,6 +229,7 @@ void QtSceneView::paintGL() {
         auto grid = preferences_.grid;
         grid.visible = grid.visible && !playFrame_;
         renderer.drawEditorGrid(grid, vp);
+        frameVp_ = vp;
         drawOverlay();
         if (profiler) {
             profiler->add(ProfilePart::Scene,
@@ -969,11 +970,21 @@ void QtSceneView::buildHandles() {
 }
 void QtSceneView::drawOverlay() {
     gizmoVisible_.fill(false);
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    // Fixed component artwork at the owning component's position; in Play
+    // frames only when the Game-view icons are enabled.
+    if (preferences_.icons && (!playFrame_ || preferences_.iconsInGame)) {
+        gizmoIcons_.draw(world_,
+                         frameVp_,
+                         painter,
+                         QRectF(rect()),
+                         preferences_.iconOpacity,
+                         preferences_.iconSize);
+    }
     if (playFrame_) {
         return;
     }
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
     if (terrainStroke && terrainCursorValid_ && terrainRing) {
         QPolygonF ring;
         for (const auto& point : terrainRing(terrainCursor_)) {

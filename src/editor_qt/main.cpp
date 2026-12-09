@@ -211,16 +211,15 @@ class QtEditor final : public QMainWindow {
         auto preferences = preferences_;
         preferences.handles = false;
         preferences.grid.visible = false;
+        preferences.icons = false; // The Game view keeps only the Game-view icons.
         gameView_->setPreferences(preferences);
         gameView_->setAssetRoot(assetRoot_);
         gameView_->setShadowSettings(rendering_.shadows);
         gameView_->setPlayMode(&play_);
-        gameView_->playCamera = [this](Mat4& vp,
-                                       Vec3& eye,
-                                       const CameraEffects** effects,
-                                       std::uint64_t& key) {
-            return playCamera(vp, eye, effects, key);
-        };
+        gameView_->playCamera =
+            [this](Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
+                return playCamera(vp, eye, effects, key);
+            };
         gameView_->reportError = [this](const QString& error) { log("Game window: " + error); };
         gameView_->profiler = &profiler_;
         gameView_->framePainted = scene_->framePainted;
@@ -304,14 +303,12 @@ class QtEditor final : public QMainWindow {
                            : "Play: entered level '" + name + "'.");
     }
     // The active game camera for Play; false keeps the editor orbit camera.
-    bool
-    playCamera(Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
+    bool playCamera(Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
         if (!play_.playing()) {
             return false;
         }
         const auto entity = activeCamera(world_);
-        if (entity == Entity{} || !world_.has<Camera>(entity) ||
-            !world_.has<Transform>(entity)) {
+        if (entity == Entity{} || !world_.has<Camera>(entity) || !world_.has<Transform>(entity)) {
             return false;
         }
         const auto& camera = world_.get<Camera>(entity);
@@ -1758,6 +1755,7 @@ class QtEditor final : public QMainWindow {
             auto preferences = preferences_;
             preferences.handles = false;
             preferences.grid.visible = false;
+            preferences.icons = false;
             gameView_->setPreferences(preferences);
         }
         if (preferences_.theme == 0) {

@@ -50,7 +50,8 @@ class QtAnimationPreview final : public QWidget {
         working_ = std::make_unique<World>();
         view_ = new QtSceneView(*working_, this);
         QtEditorPreferences preferences;
-        preferences.handles = false; // Read-only preview: no gizmos.
+        preferences.handles = false; // Read-only preview: no gizmos or icons.
+        preferences.icons = false;
         view_->setPreferences(preferences);
         view_->setAssetRoot(assets_.root);
         view_->reportError = [this](const QString& error) { showError(error); };

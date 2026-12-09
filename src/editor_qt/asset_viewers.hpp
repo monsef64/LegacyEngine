@@ -114,6 +114,7 @@ inline void viewQtSceneAsset(QWidget* parent, AssetManager assets, const std::st
     auto* view = new QtSceneView(isolated);
     QtEditorPreferences preferences;
     preferences.handles = false;
+    preferences.icons = false; // Asset artwork only, no component icons.
     view->setPreferences(preferences);
     view->setAssetRoot(assets.root);
     view->reportError = [info](const QString& error) { info->setText("Viewer: " + error); };

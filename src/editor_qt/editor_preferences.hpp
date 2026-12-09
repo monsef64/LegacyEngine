@@ -21,6 +21,9 @@ struct QtEditorPreferences {
     bool instancing = true, handles = true;
     int autosaveSeconds = 120, theme = 0;
     float zoom = 1, handleSize = 36, handleOpacity = .9f;
+    // Component gizmo icons (legacy "Show icons in Level / in Game").
+    bool icons = true, iconsInGame = false;
+    float iconSize = 36, iconOpacity = .9f;
     void load() {
         QSettings s;
         s.beginGroup("editor");
@@ -28,6 +31,8 @@ struct QtEditorPreferences {
         theme = std::clamp(s.value("theme", 0).toInt(), 0, 2);
         instancing = s.value("instancing", true).toBool();
         handles = s.value("handles", true).toBool();
+        icons = s.value("icons", true).toBool();
+        iconsInGame = s.value("iconsInGame", false).toBool();
         auto finite = [&](const char* key, float fallback, float low, float high) {
             const float value = s.value(key, fallback).toFloat();
             return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
@@ -35,6 +40,8 @@ struct QtEditorPreferences {
         zoom = finite("zoom", 1, .1f, 5);
         handleSize = finite("handleSize", 36, 8, 128);
         handleOpacity = finite("handleOpacity", .9f, 0, 1);
+        iconSize = finite("iconSize", 36, 8, 128);
+        iconOpacity = finite("iconOpacity", .9f, 0, 1);
         grid.visible = s.value("gridVisible", true).toBool();
         grid.cells = std::clamp(s.value("gridCells", 64).toInt(), 2, 512);
         grid.plane = std::clamp(s.value("gridPlane", 0).toInt(), 0, 2);
@@ -55,6 +62,10 @@ struct QtEditorPreferences {
         s.setValue("zoom", zoom);
         s.setValue("handleSize", handleSize);
         s.setValue("handleOpacity", handleOpacity);
+        s.setValue("icons", icons);
+        s.setValue("iconsInGame", iconsInGame);
+        s.setValue("iconSize", iconSize);
+        s.setValue("iconOpacity", iconOpacity);
         s.setValue("gridVisible", grid.visible);
         s.setValue("gridCells", grid.cells);
         s.setValue("gridPlane", grid.plane);
@@ -98,6 +109,10 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
     auto* handles = checkbox("Transform handles", current.handles);
     auto* size = number("Handle size", current.handleSize, 8, 128, 0);
     auto* opacity = number("Handle opacity", current.handleOpacity, 0, 1, 2);
+    auto* icons = checkbox("Component icons", current.icons);
+    auto* iconsInGame = checkbox("Component icons in Game view", current.iconsInGame);
+    auto* iconSize = number("Icon size", current.iconSize, 8, 128, 0);
+    auto* iconOpacity = number("Icon opacity", current.iconOpacity, 0, 1, 2);
     auto* zoom = number("Scroll zoom speed", current.zoom, .1, 5, 2);
     auto* visible = checkbox("Scene grid", current.grid.visible);
     auto* plane = new QComboBox;
@@ -131,6 +146,10 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
             next.handles = handles->isChecked();
             next.handleSize = float(size->value());
             next.handleOpacity = float(opacity->value());
+            next.icons = icons->isChecked();
+            next.iconsInGame = iconsInGame->isChecked();
+            next.iconSize = float(iconSize->value());
+            next.iconOpacity = float(iconOpacity->value());
             next.zoom = float(zoom->value());
             next.grid.visible = visible->isChecked();
             next.grid.plane = plane->currentIndex();

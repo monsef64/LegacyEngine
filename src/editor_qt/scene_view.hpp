@@ -2,6 +2,7 @@
 #include "core/components.hpp"
 #include "core/profiler.hpp"
 #include "editor_qt/editor_preferences.hpp"
+#include "editor_qt/gizmo_icons.hpp"
 #include "editor_qt/selection.hpp"
 #include "editor_qt/viewport_math.hpp"
 #include "lighting/shadow_settings.hpp"
@@ -194,6 +195,10 @@ class QtSceneView final : public QOpenGLWidget {
     bool bounds(Entity entity, Vec3& low, Vec3& high) const;
     void pick(QPointF position, Qt::KeyboardModifiers modifiers);
     void drawOverlay();
+    // Component gizmo icons over the frame; frameVp_ is the matrix the
+    // current frame was rendered with (editor or game camera).
+    QtGizmoIcons gizmoIcons_;
+    Mat4 frameVp_{};
     std::filesystem::path assetRoot_;
     std::array<MeshHandle, 6> meshes_{{MeshHandle::make(0, 0),
                                        MeshHandle::make(1, 0),

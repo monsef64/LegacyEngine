@@ -252,7 +252,8 @@ The Qt project shell now implements the existing editor's project-level workflow
   no Discord connection or Qt Play integration is started by this UI.
 - Editor preferences use Qt application settings: glossy/dark/system themes,
   autosave interval, GPU instancing, grid plane/cells/spacing/position/color,
-  scroll zoom speed and transform-handle visibility/size/opacity. The viewport
+  scroll zoom speed, transform-handle visibility/size/opacity and component
+  gizmo-icon visibility (level and Game view), size and opacity. The viewport
   consumes these preferences. ImGui style objects/custom TOML themes and
   SDL-specific window preferences are not portable Qt preferences.
 - Dirty comparisons include scene content, preserved source and editor camera;
@@ -1274,6 +1275,19 @@ timeline/curve editor.
 posted to scripts every frame (centre of the view while the cursor is captured)
 along with the left button press/release edges, matching the legacy editor's
 `scriptMousePick` behaviour.
+
+**Component gizmo icons.** The viewport draws the legacy editor's fixed
+component artwork (`data/editor/gizmos/*.png`: camera, lights, audio, particle
+system, animator, rigid body, vehicle, raycast, terrain, timer, navigation…)
+at the owning component's world position, sorted back to front. The icon comes
+from the component the Inspector lists first, empty parents inherit the first
+supported descendant's icon at that component's position, overlapping copies of
+one inherited icon are coalesced, and inactive sources are dimmed. The particle
+system keeps its drawn gold sparkle and missing artwork falls back to the
+lettered disc, as in the legacy viewport. These are editor icons, not asset
+thumbnails. **Editor preferences** has *Component icons*, *Component icons in
+Game view*, *Icon size* and *Icon opacity*; the model viewer, the clip preview
+and the detached Game window do not draw them.
 
 **Separate Game window.** The **Game** menu has a checkable **Separate Game
 window** option (set it before Play, or switch while Play runs): Play then
