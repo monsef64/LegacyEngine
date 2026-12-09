@@ -14,6 +14,7 @@
 #include "editor_qt/component_panel.hpp"
 #include "editor_qt/cubemap_dialog.hpp"
 #include "editor_qt/document_viewers.hpp"
+#include "editor_qt/game_export_dialog.hpp"
 #include "editor_qt/input_settings_dialog.hpp"
 #include "editor_qt/levels_panel.hpp"
 #include "editor_qt/model_conversion_dialog.hpp"
@@ -24,6 +25,7 @@
 #include "editor_qt/scene_view.hpp"
 #include "editor_qt/script_editor.hpp"
 #include "editor_qt/terrain_panel.hpp"
+#include "levels/level_system.hpp"
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
 #include "prefabs/prefab.hpp"
@@ -2048,6 +2050,40 @@ class QtEditor final : public QMainWindow {
             scene_->update();
         });
         file->addAction("Choose asset folder (read-only)...", this, [this] { chooseAssets(); });
+        file->addAction("Export game…", this, [this] {
+            if (assetRoot_.empty()) {
+                log("Open a scene first to establish its asset root.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtGameExportDialog dialog(
+                this,
+                assets,
+                assetRoot_,
+                std::string{},
+                [this](const std::string& levelName) -> std::string {
+                    if (levelName.empty()) {
+                        return ProjectIO::encode(
+                            world_, source_, scene_->camera(), scene_->meshes(), "Assets");
+                    }
+                    World loaded;
+                    std::string script, error;
+                    OrbitCamera pose;
+                    AssetManager levelAssets;
+                    levelAssets.root = assetRoot_;
+                    if (!ProjectIO::load(levelAssets.resolve(LevelSystem::path(levelName)).string(),
+                                         loaded,
+                                         script,
+                                         pose,
+                                         scene_->meshes(),
+                                         error)) {
+                        throw std::runtime_error(error);
+                    }
+                    return ProjectIO::encode(loaded, script, pose, scene_->meshes(), "Assets");
+                });
+            dialog.exec();
+        });
         file->addSeparator();
         file->addAction("Exit", this, [this] { close(); });
         auto* objects = menuBar()->addMenu("&Create");
