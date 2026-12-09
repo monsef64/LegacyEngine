@@ -1308,9 +1308,25 @@ track at the playhead) and a timeline canvas above the tables:
   duration to the width. Playback advances the playhead in real time and loops
   or stops at the end.
 
-The canvas edits the clip only; a 3D preview of the clip on a model or scene
-entity is not part of this editor yet (the model viewer previews model
-animations).
+**3D preview.** The right side of the clip editor previews the clip with the
+production renderer on an isolated copy, so scrubbing never changes the scene,
+runs scripts or steps physics:
+
+- A clip that references a model is previewed on that model (built like the
+  model viewer builds it) with the clip's model animation sampled at the
+  playhead.
+- A transform clip is previewed on a copy of the object that was selected in
+  the scene when the clip was opened; its tracks are applied to that copy at
+  the playhead, so child paths resolve exactly as they will at runtime. Without
+  a selection the panel says what to do instead of showing an empty scene.
+- The pose follows the playhead while scrubbing and playing, and updates as
+  keys are dragged, added, removed or edited. **Frame** fits the untouched
+  subject; **Show unanimated pose** displays the subject without the clip for
+  comparison. Alt+left-drag orbits, middle/right-drag pans and the wheel zooms.
+
+Remaining legacy-only clip editor features: capturing a key from the edited
+object's current pose, copy/paste of keys and assigning the clip to the
+selection from inside the editor (the Inspector assigns clips).
 
 **Animator state graph.** The Animator controller dialog now opens on a
 **Graph** tab with the legacy state-machine canvas next to the States,
@@ -1408,7 +1424,6 @@ Stop cannot restore an old snapshot over the newly opened document.
 Sampling is read-only for the scene; it only toggles the two terrain flags and
 the diagnostic switch, exactly like the legacy window.
 
-Still ImGui-only: editor themes and the separate game window, plus the
-animation clip 3D preview. Discord RPC is already
-available to scripts during Qt Play through the shared Luau runtime; only the
-settings dialog differs (it is modal instead of a window).
+Still ImGui-only: editor themes and the separate game window. Discord RPC is
+already available to scripts during Qt Play through the shared Luau runtime;
+only the settings dialog differs (it is modal instead of a window).

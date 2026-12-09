@@ -1468,7 +1468,7 @@ class QtEditor final : public QMainWindow {
                     QtMaterialDialog dialog(this, assetRoot_, path, false);
                     dialog.exec();
                 } else if (animationAsset(path)) {
-                    QtAnimationEditorDialog editor(this, assets, path);
+                    QtAnimationEditorDialog editor(this, assets, path, &world_, selected_);
                     editor.exec();
                 } else if (cubemapAsset(path)) {
                     QtCubemapDialog dialog(this, assets, path);

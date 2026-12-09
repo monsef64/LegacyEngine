@@ -1,5 +1,6 @@
 #pragma once
 #include "animation/animation_clip.hpp"
+#include "editor_qt/animation_preview.hpp"
 #include "editor_qt/animation_timeline.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -24,14 +25,35 @@
 // Native animation clip editor. Clips are project .leanim assets: this dialog
 // edits the duration, the tracks (target object + animated property) and each
 // track's keys, then saves through the engine's own encoder so the file stays
-// interchangeable with the legacy editor.
+// interchangeable with the legacy editor. `scene`/`owner` is the object selected
+// in the scene when the clip was opened: transform clips are previewed on a copy
+// of it (clips referencing a model are previewed on the model).
 class QtAnimationEditorDialog final : public QDialog {
   public:
-    QtAnimationEditorDialog(QWidget* parent, AssetManager assets, std::string path)
-        : QDialog(parent), assets_(std::move(assets)), path_(std::move(path)) {
+    QtAnimationEditorDialog(QWidget* parent,
+                            AssetManager assets,
+                            std::string path,
+                            World* scene = nullptr,
+                            Entity owner = {})
+        : QDialog(parent), assets_(std::move(assets)), path_(std::move(path)), scene_(scene),
+          owner_(owner) {
         setWindowTitle("Animation clip — " + QString::fromStdString(path_));
-        resize(1000, 720);
+        resize(1320, 760);
         auto* layout = new QVBoxLayout(this);
+        // The editing column on the left, the 3D preview on the right.
+        auto* columns = new QSplitter(Qt::Horizontal);
+        columns->setChildrenCollapsible(false);
+        auto* editorColumn = new QWidget;
+        auto* editor = new QVBoxLayout(editorColumn);
+        editor->setContentsMargins(0, 0, 0, 0);
+        columns->addWidget(editorColumn);
+        preview_ = new QtAnimationPreview(this, assets_);
+        preview_->clip = [this]() -> const AnimationClip& { return clip_; };
+        columns->addWidget(preview_);
+        columns->setStretchFactor(0, 1);
+        columns->setStretchFactor(1, 0);
+        columns->setSizes({640, 420});
+        layout->addWidget(columns, 1);
         auto* form = new QFormLayout;
         duration_ = new QDoubleSpinBox;
         duration_->setRange(.01, 3600);
@@ -41,7 +63,7 @@ class QtAnimationEditorDialog final : public QDialog {
         model_ = new QLabel;
         model_->setTextFormat(Qt::PlainText);
         form->addRow("Source model", model_);
-        layout->addLayout(form);
+        editor->addLayout(form);
         // Transport and timeline: the dope sheet/curve canvas edits keys in time.
         timeline_ = new QtAnimationTimeline;
         timeline_->clip = [this]() -> const AnimationClip& { return clip_; };
@@ -61,8 +83,8 @@ class QtAnimationEditorDialog final : public QDialog {
         transport->addWidget(time_);
         transport->addSpacing(12);
         transport->addWidget(sample_, 1);
-        layout->addLayout(transport);
-        layout->addWidget(timeline_, 2);
+        editor->addLayout(transport);
+        editor->addWidget(timeline_, 2);
         connect(play, &QPushButton::clicked, this, [this] {
             timeline_->setPlaying(!timeline_->playing());
         });
@@ -109,6 +131,7 @@ class QtAnimationEditorDialog final : public QDialog {
                     item->setText(QString::number(time));
                 }
             }
+            refreshPreview();
             status_->setText("Unsaved clip changes.");
         };
         timeline_->keyMoveFinished = [this](int track, int key) {
@@ -182,14 +205,14 @@ class QtAnimationEditorDialog final : public QDialog {
         splitter->addWidget(tracks_);
         splitter->addWidget(keys_);
         splitter->setSizes({380, 420});
-        layout->addWidget(splitter, 1);
+        editor->addWidget(splitter, 1);
         auto* trackButtons = new QHBoxLayout;
         auto* addTrack = new QPushButton("Add track");
         auto* removeTrack = new QPushButton("Remove track");
         trackButtons->addWidget(addTrack);
         trackButtons->addWidget(removeTrack);
         trackButtons->addStretch();
-        layout->addLayout(trackButtons);
+        editor->addLayout(trackButtons);
         auto* keyButtons = new QHBoxLayout;
         auto* addKey = new QPushButton("Add key");
         auto* removeKey = new QPushButton("Remove key");
@@ -198,7 +221,7 @@ class QtAnimationEditorDialog final : public QDialog {
         keyButtons->addWidget(removeKey);
         keyButtons->addWidget(sortKeys);
         keyButtons->addStretch();
-        layout->addLayout(keyButtons);
+        editor->addLayout(keyButtons);
         status_ = new QLabel;
         status_->setTextFormat(Qt::PlainText);
         status_->setWordWrap(true);
@@ -285,6 +308,7 @@ class QtAnimationEditorDialog final : public QDialog {
                 return;
             }
             clip_.tracks[size_t(row)].target = item->text().toStdString();
+            refreshPreview();
             status_->setText("Unsaved clip changes.");
         });
         connect(keys_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
@@ -305,6 +329,7 @@ class QtAnimationEditorDialog final : public QDialog {
             } else {
                 parseValue(*track, key, item->text());
             }
+            refreshPreview();
             status_->setText("Unsaved clip changes.");
         });
         load();
@@ -313,7 +338,13 @@ class QtAnimationEditorDialog final : public QDialog {
   private:
     AssetManager assets_;
     std::string path_;
+    World* scene_ = nullptr;
+    Entity owner_{};
     AnimationClip clip_;
+    QtAnimationPreview* preview_ = nullptr;
+    void refreshPreview() {
+        preview_->sample(timeline_->playhead());
+    }
     QtAnimationTimeline* timeline_ = nullptr;
     QDoubleSpinBox* duration_ = nullptr;
     QLabel *model_ = nullptr, *status_ = nullptr, *time_ = nullptr, *sample_ = nullptr;
@@ -342,6 +373,7 @@ class QtAnimationEditorDialog final : public QDialog {
     }
     void refreshSample() {
         time_->setText(QString("%1 s").arg(timeline_->playhead(), 0, 'f', 3));
+        refreshPreview();
         const auto* track = selectedTrack();
         sample_->setText(
             track && !track->keys.empty()
@@ -368,6 +400,7 @@ class QtAnimationEditorDialog final : public QDialog {
                                                 : QString::fromStdString(clip_.model) + " #" +
                                                       QString::number(clip_.modelAnimation));
             selected_ = clip_.tracks.empty() ? -1 : 0;
+            preview_->rebuild(scene_, owner_);
             refreshTracks();
             timeline_->selectKey(selected_, -1);
             refreshSample();
@@ -419,6 +452,7 @@ class QtAnimationEditorDialog final : public QDialog {
         }
         refreshKeys();
         timeline_->update();
+        refreshPreview();
     }
     void selectTrack(int row) {
         if (row < 0 || row >= int(clip_.tracks.size())) {
@@ -448,5 +482,6 @@ class QtAnimationEditorDialog final : public QDialog {
             value->setFlags(Qt::ItemIsEditable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
             keys_->setItem(row, 1, value);
         }
+        refreshPreview();
     }
 };
