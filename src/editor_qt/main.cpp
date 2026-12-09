@@ -11,13 +11,16 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDebug>
 #include <QDir>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
@@ -30,6 +33,8 @@
 #include <QSettings>
 #include <QStatusBar>
 #include <QSurfaceFormat>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QToolBar>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -717,6 +722,120 @@ class QtEditor final : public QMainWindow {
         updateTitle();
         log("Experimental Qt editor: production renderer in Qt's context; native scene open/save and undo/redo. Physics/Play, animation tools and specialized component editors are not migrated yet.");
     }
+    // Explicit opt-in CI smoke check. Runs the real window/event loop and engine
+    // renderer; normal editor launches never execute this path.
+    void startSmokeCheck() {
+        struct State {
+            QTemporaryDir directory;
+            QElapsedTimer elapsed;
+            int stage = 0;
+            std::uint64_t frames = 0, contexts = 0;
+            QWidget* host = nullptr;
+            QString failure;
+        };
+        auto state = std::make_shared<State>();
+        state->elapsed.start();
+        scene_->reportError = [state](const QString& error) { state->failure = error; };
+        auto* timer = new QTimer(this);
+        timer->setInterval(100);
+        connect(timer, &QTimer::timeout, this, [this, state, timer] {
+            auto require = [](bool condition, const char* message) {
+                if (!condition) {
+                    throw std::runtime_error(message);
+                }
+            };
+            try {
+                require(state->failure.isEmpty(), state->failure.toUtf8().constData());
+                require(state->elapsed.elapsed() < 60000, "Qt smoke check timed out");
+                require(state->directory.isValid(), "Cannot create smoke-check directory");
+                if (!scene_->rendererReady() || scene_->renderedFrames() <= state->frames) {
+                    scene_->update();
+                    return;
+                }
+                auto image = scene_->grabFramebuffer();
+                require(!image.isNull(), "Qt framebuffer readback failed");
+                bool varied = false;
+                const auto first = image.pixel(0, 0);
+                for (int y = 0; y < image.height() && !varied; y += 7) {
+                    for (int x = 0; x < image.width(); x += 7) {
+                        varied |= image.pixel(x, y) != first;
+                    }
+                }
+                require(varied, "Qt framebuffer is blank/uniform");
+                if (state->stage == 0) {
+                    // Exercise hierarchy signals and native Inspector valueChanged.
+                    require(hierarchy_->topLevelItemCount() > 0, "Hierarchy is empty");
+                    hierarchy_->setCurrentItem(nullptr);
+                    hierarchy_->setCurrentItem(hierarchy_->topLevelItem(0));
+                    require(world_.alive(selected_), "Hierarchy selection did not reach World");
+                    const float before = world_.get<Transform>(selected_).position.x;
+                    transform_[0]->setValue(before + 2);
+                    require(world_.get<Transform>(selected_).position.x == before + 2,
+                            "Inspector transform was not applied");
+                    require(dirty_, "Transform did not mark scene dirty");
+                    undoRedo(false);
+                    require(world_.get<Transform>(selected_).position.x == before,
+                            "Transform undo failed");
+                    undoRedo(true);
+                    require(world_.get<Transform>(selected_).position.x == before + 2,
+                            "Transform redo failed");
+                    name_->setText("Qt smoke cube");
+                    QMetaObject::invokeMethod(name_, "editingFinished", Qt::DirectConnection);
+                    file_ = std::filesystem::u8path(state->directory.path().toStdString()) /
+                            "smoke.level";
+                    saveScene(false);
+                    require(!dirty_ && std::filesystem::is_regular_file(file_),
+                            "Scene save failed");
+                    const auto count = world_.entities().size();
+                    openScene(QString::fromStdString(file_.u8string()));
+                    require(world_.entities().size() == count, "Save/load changed entity count");
+                    bool restored = false;
+                    world_.eachReadOnly<ObjectName>([&](Entity entity, const ObjectName& name) {
+                        const auto* transform = world_.tryGet<Transform>(entity);
+                        restored |= name.value == "Qt smoke cube" && transform &&
+                                    transform->position.x == before + 2;
+                    });
+                    require(restored && !dirty_, "Save/load did not preserve edited object");
+                    qInfo(
+                        "QT_SMOKE: rendering, hierarchy selection, transform, undo/redo and save/load passed");
+                    state->frames = scene_->renderedFrames();
+                    state->contexts = scene_->contextInitializations();
+                    // Reparent across top-level windows to force Qt context recreation.
+                    state->host = new QWidget(this, Qt::Window);
+                    auto* layout = new QVBoxLayout(state->host);
+                    layout->addWidget(takeCentralWidget());
+                    state->host->resize(640, 480);
+                    state->host->show();
+                    state->stage = 1;
+                } else if (state->stage == 1) {
+                    require(scene_->contextInitializations() > state->contexts,
+                            "Reparenting did not recreate the Qt OpenGL context");
+                    state->frames = scene_->renderedFrames();
+                    state->contexts = scene_->contextInitializations();
+                    state->host->layout()->removeWidget(scene_);
+                    setCentralWidget(scene_);
+                    delete state->host;
+                    state->host = nullptr;
+                    scene_->show();
+                    state->stage = 2;
+                } else {
+                    require(scene_->contextInitializations() > state->contexts,
+                            "Returning viewport did not recreate the Qt context");
+                    qInfo("QT_SMOKE: context recreation and framebuffer readback passed");
+                    qInfo("QT_SMOKE: PASS");
+                    timer->stop();
+                    dirty_ = false;
+                    QApplication::exit(0);
+                }
+            } catch (const std::exception& error) {
+                qCritical("QT_SMOKE: FAIL: %s", error.what());
+                timer->stop();
+                dirty_ = false;
+                QApplication::exit(1);
+            }
+        });
+        timer->start();
+    }
     ~QtEditor() override {
         refreshing_ = true; // Ignore focus/selection signals during widget teardown.
         scene_->manipulationStarted = {};
@@ -756,6 +875,11 @@ int main(int argc, char** argv) {
     format.setSwapInterval(1);
     QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc, argv);
+    const bool smokeCheck = app.arguments().contains("--smoke-check");
+    if (smokeCheck) {
+        QSettings::setPath(
+            QSettings::NativeFormat, QSettings::UserScope, qEnvironmentVariable("XDG_CONFIG_HOME"));
+    }
     QApplication::setOrganizationName("LegacyEngine");
     QApplication::setApplicationName("LegacyEngineQtPrototype");
     app.setStyleSheet(
@@ -763,6 +887,9 @@ int main(int argc, char** argv) {
     try {
         QtEditor window;
         window.show();
+        if (smokeCheck) {
+            window.startSmokeCheck();
+        }
         return app.exec();
     } catch (const std::exception& error) {
         QMessageBox::critical(

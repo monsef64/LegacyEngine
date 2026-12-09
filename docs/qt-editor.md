@@ -102,8 +102,8 @@ Point CMake at an externally installed SDK using `CMAKE_PREFIX_PATH` or `Qt6_DIR
 then enable `LEGACY_BUILD_QT_EDITOR=ON` in a separate build directory. The target
 is `LegacyEngineQt`. Engine shader/data files are copied beside this target.
 
-Do not disable `PRECOMPILED_LIBS` as a workaround. No Qt download/deployment step
-or release packaging is added. The Qt 6 target is not part of the Windows 7
+Do not disable `PRECOMPILED_LIBS` as a workaround. No Qt SDK download or production release packaging is added; the Linux test
+workflow deploys the runner-installed Qt runtime into its own artifact. The Qt 6 target is not part of the Windows 7
 build. Review Qt deployment, platform plugins and licensing before distribution.
 
 ## Remaining migration work — not complete
@@ -135,3 +135,25 @@ unstable drags. The initial scale gizmo does not flip signs or scale through zer
 negative scales remain editable in the Inspector. Handle overlays are painted in
 Qt logical pixels and project against the same camera/aspect as the GL scene.
 Component-property JSON drafts are not reloaded during a transform drag.
+
+## Linux Qt test package
+
+The `linux-qt.yml` workflow builds and packages the optional editor separately
+from shipping releases. Its archive includes Qt runtime libraries, X11 and
+Wayland plugins, and their non-driver shared-library dependencies. Run the
+`LegacyEngineQt` launcher after extracting the entire archive; a system Qt
+installation is not required. Keep `lib/`, `plugins/`, `qt.conf`, and `data/`
+beside the executables. Runtime copyright notices and common license texts are
+included under `data/license/linux-runtime/`.
+
+The bundle deliberately excludes glibc and the host graphics-driver stack. It
+still requires a compatible Linux x86_64 system (Ubuntu 24.04 or newer is the
+supported CI baseline), a desktop session, and OpenGL 3.3 core support. It is not
+an all-distribution static binary or an AppImage. CI checks ELF dependencies and bundle-local Qt resolution, extracts the archive
+into a relocated path containing spaces, and launches `--smoke-check` under Xvfb
+with software OpenGL. This opt-in check exercises framebuffer readback, hierarchy
+selection, native transform editing, undo/redo, scene save/load, and context
+recreation by moving the viewport between top-level windows. It exits nonzero
+on failure or timeout and uses a temporary scene/settings directory. It does not
+validate real GPU drivers, Wayland sessions, interactive gizmo accuracy, or all
+component/asset workflows; those still require manual validation.

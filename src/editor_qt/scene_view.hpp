@@ -15,6 +15,15 @@ class QtSceneView final : public QOpenGLWidget {
     explicit QtSceneView(World& world, QWidget* parent = nullptr);
     ~QtSceneView() override;
     enum class Tool { Move, Rotate, Scale };
+    bool rendererReady() const {
+        return ready_;
+    }
+    std::uint64_t renderedFrames() const {
+        return renderedFrames_;
+    }
+    std::uint64_t contextInitializations() const {
+        return contextInitializations_;
+    }
     void focusEntity(Entity entity);
     void setSelection(Entity entity);
     void setTool(Tool tool) {
@@ -58,6 +67,7 @@ class QtSceneView final : public QOpenGLWidget {
     struct Backend;
     std::unique_ptr<Backend> backend_;
     World& world_;
+    std::uint64_t renderedFrames_ = 0, contextInitializations_ = 0;
     OrbitCamera camera_;
     QPointF previous_, press_, gizmoOrigin_;
     std::array<QPointF, 3> gizmoEnds_{};

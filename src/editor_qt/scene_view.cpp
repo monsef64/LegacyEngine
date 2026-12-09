@@ -126,6 +126,7 @@ void QtSceneView::initializeGL() {
             }
         });
         ready_ = true;
+        ++contextInitializations_;
     } catch (const std::exception& error) {
         fail(QString::fromUtf8(error.what()));
         cleanup();
@@ -158,6 +159,7 @@ void QtSceneView::paintGL() {
         renderer.draw(world_, vp, std::max(1, w), std::max(1, h), camera_.position());
         renderer.drawEditorGrid(GridSettings{}, vp);
         drawOverlay();
+        ++renderedFrames_;
         bool wind = false;
         world_.eachReadOnly<Wind>([&](Entity e, const Wind& value) {
             wind |= value.enabled && isActive(world_, e) && value.strength > 0;

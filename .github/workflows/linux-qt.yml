@@ -36,7 +36,8 @@ jobs:
           set -euo pipefail
           packages=(
             build-essential cmake ninja-build pkg-config git
-            qt6-base-dev libqt6opengl6-dev qt6-qpa-plugins libarchive-tools zstd
+            qt6-base-dev libqt6opengl6-dev qt6-qpa-plugins qt6-wayland
+            patchelf libarchive-tools zstd xvfb xauth libgl1-mesa-dri
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev
             libxi-dev libxss-dev libxtst-dev
             libwayland-dev libxkbcommon-dev libdecor-0-dev
@@ -91,6 +92,22 @@ jobs:
         shell: bash
         run: |
           python3 tools/ci/report_failure.py bash tools/ci/package_linux_qt.sh
+
+      - name: Smoke check relocated Qt package with software OpenGL
+        shell: bash
+        run: |
+          set -euo pipefail
+          destination="$RUNNER_TEMP/Qt runtime smoke"
+          mkdir -p "$destination" "$RUNNER_TEMP/qt-smoke-config" "$RUNNER_TEMP/qt-smoke-runtime"
+          chmod 700 "$RUNNER_TEMP/qt-smoke-runtime"
+          tar -xzf LegacyEngineQt-linux-x86_64.tar.gz -C "$destination"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/qt-smoke-config"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/qt-smoke-runtime"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export QT_QPA_PLATFORM=xcb
+          cd "$destination/LegacyEngineQt-linux-x86_64"
+          python3 "$GITHUB_WORKSPACE/tools/ci/report_failure.py" \
+            timeout 120s xvfb-run -a -s "-screen 0 1280x800x24" ./LegacyEngineQt --smoke-check
 
       - name: Upload Linux Qt test package
         uses: actions/upload-artifact@v4
