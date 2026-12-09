@@ -1086,3 +1086,14 @@ authoring part of the Terrain Inspector migration.
 Static inspection, formatting and diff checks only. No builds, tests or smoke
 checks ran. Remaining part 6: any further specialized viewers and broader folder
 deletion policies; full Qt build/runtime validation is still outstanding.
+
+### Part 6, completion: remote build validation
+
+Part 6 implementation is complete locally. The branch was pushed and the remote
+Linux Qt build compiled the Qt editor and companion tools successfully with
+prebuilt engine dependencies, then produced the packaged Qt test artifact
+(workflow run 48295461759). The Linux engine/ImGui build and Windows 7 MSVCRT
+build also passed, confirming the shared editor/project header changes remain
+portable. No smoke test was requested or run, so interactive viewer, import,
+rename/move and Trash behavior remains unverified at runtime; the packaged
+artifact was uploaded but not executed. Next: part 7 Terrain Inspector.
