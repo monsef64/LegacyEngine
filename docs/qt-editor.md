@@ -1312,6 +1312,29 @@ The canvas edits the clip only; a 3D preview of the clip on a model or scene
 entity is not part of this editor yet (the model viewer previews model
 animations).
 
+**Animator state graph.** The Animator controller dialog now opens on a
+**Graph** tab with the legacy state-machine canvas next to the States,
+Transitions and Parameters tables:
+
+- States are nodes at persisted graph coordinates (the `x`/`y` stored in the
+  controller). Drag a node to arrange the graph; the entry state is orange and
+  the state currently playing on the edited object — while Play runs behind the
+  dialog — is green.
+- Transitions are arrows between node boundaries (self-loops leave and return
+  above the node; opposing directions get separate lanes) and the entry state is
+  connected from the green **Entry** pseudo-node. Click an arrow to select its
+  transition; the dialog switches to the Transitions tab for its fade, exit
+  time and conditions.
+- Right-click a state for **Create transition** (then click the target state;
+  the pending link follows the pointer) or **Set as entry**. Right-click the
+  background to add a state at that position, link from the blue **Any State**
+  pseudo-node, unselect, reset the view or cancel a pending transition.
+- The mouse wheel zooms around the pointer; middle-drag or Alt+right-drag pans.
+
+Selecting a row in the States or Transitions table highlights the matching node
+or arrow, and selecting on the canvas selects the table row. The clip picker
+now filters for the project's `.leanim` clips.
+
 **River curve editing.** A River component can now enable **Edit curve in
 viewport** in the Inspector (the flag is stored with the component). The
 viewport draws the curve through the engine's river interpolation and a handle
@@ -1385,7 +1408,7 @@ Stop cannot restore an old snapshot over the newly opened document.
 Sampling is read-only for the scene; it only toggles the two terrain flags and
 the diagnostic switch, exactly like the legacy window.
 
-Still ImGui-only: editor themes, the separate game window, the animation clip
-3D preview and the animator graph canvas. Discord RPC is already
+Still ImGui-only: editor themes and the separate game window, plus the
+animation clip 3D preview. Discord RPC is already
 available to scripts during Qt Play through the shared Luau runtime; only the
 settings dialog differs (it is modal instead of a window).
