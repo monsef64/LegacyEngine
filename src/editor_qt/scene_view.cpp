@@ -11,7 +11,9 @@
 #include "models/collider_source.hpp"
 #include "rendering/graphics_context.hpp"
 #include "rendering/renderer.hpp"
+#include "rendering/scene_surface.hpp"
 #include "rendering/shader_data.hpp"
+#include "scene/scene_camera.hpp"
 #include "terrain/terrain_io.hpp"
 #include "terrain/terrain_tools.hpp"
 #include "terrain/tree_prefabs.hpp"
@@ -93,6 +95,7 @@ struct QtSceneView::Backend {
     Renderer renderer;
     AssetManager assets;
     Terrains::TreePrefabs trees;
+    SceneSurface cameraSurface; // Released with the view's GL context current.
 };
 QtSceneView::QtSceneView(World& world, QWidget* parent) : QOpenGLWidget(parent), world_(world) {
     setMinimumSize(320, 240);
@@ -123,6 +126,7 @@ void QtSceneView::cleanup() {
         mesh.materialLease.reset();
     });
     backend_->renderer.shutdown();
+    backend_->cameraSurface.clear(); // Its FBO belongs to the context going away.
     // Keep renderer slot generations across context recreation: Undo snapshots
     // may still hold old GPU handles, which must never alias new model slots.
 }
@@ -244,6 +248,18 @@ void QtSceneView::paintGL() {
             } catch (const std::exception& error) {
                 // A malformed collider must not hide the rest of the frame, so
                 // this is reported without failing the view.
+                if (reportError) {
+                    reportError(QString::fromUtf8(error.what()));
+                }
+            }
+        }
+        // The selected camera's own view, outside Play.
+        cameraPreviewRect_ = {};
+        if (!playFrame_ && preferences_.cameraPreview && world_.alive(selected_) &&
+            world_.has<Camera>(selected_) && world_.has<Transform>(selected_)) {
+            try {
+                drawCameraPreview(renderer);
+            } catch (const std::exception& error) {
                 if (reportError) {
                     reportError(QString::fromUtf8(error.what()));
                 }
@@ -1035,10 +1051,57 @@ void QtSceneView::drawSelectionDebug(Renderer& renderer, const Mat4& viewProject
         renderer.drawCamera(transform, *camera, viewProjection);
     }
 }
+void QtSceneView::drawCameraPreview(Renderer& renderer) {
+    const auto& pose = world_.get<Transform>(selected_);
+    auto camera = world_.get<Camera>(selected_);
+    const qreal scale = devicePixelRatioF();
+    const int width = std::clamp(int(QWidget::width() * .28f), 160, 480);
+    const int height = std::max(1, width * 9 / 16);
+    const int pw = std::max(1, qRound(width * scale)), ph = std::max(1, qRound(height * scale));
+    camera.aspect = float(pw) / float(ph);
+    backend_->cameraSurface.resize(pw, ph);
+    // A distinct visibility key keeps the game-camera culling state apart from
+    // the editor camera's, as the legacy preview does.
+    const auto key =
+        (std::uint64_t(selected_.generation) << 32) | selected_.index | (std::uint64_t(1) << 63);
+    glBindFramebuffer(GL_FRAMEBUFFER, backend_->cameraSurface.framebuffer);
+    renderer.draw(world_,
+                  cameraMatrix(pose, camera),
+                  pw,
+                  ph,
+                  cameraEye(pose, camera),
+                  0,
+                  0,
+                  false,
+                  world_.tryGet<CameraEffects>(selected_),
+                  key);
+    // Back to Qt's framebuffer; the corner uses OpenGL's bottom-left origin.
+    const int margin = qRound(8 * scale), x = margin, y = margin;
+    const GLint target = GLint(defaultFramebufferObject());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, backend_->cameraSurface.framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+    glBlitFramebuffer(0, 0, pw, ph, x, y, x + pw, y + ph, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_FRAMEBUFFER, target);
+    glDisable(GL_SCISSOR_TEST);
+    cameraPreviewRect_ = QRectF(8, QWidget::height() - height - 8, width, height);
+}
 void QtSceneView::drawOverlay() {
     gizmoVisible_.fill(false);
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
+    // Frame and caption over the camera picture-in-picture.
+    if (!cameraPreviewRect_.isEmpty()) {
+        painter.setPen(QPen(QColor(235, 235, 235), 2));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(cameraPreviewRect_.adjusted(-1, -1, 1, 1));
+        const QRectF tag(cameraPreviewRect_.left() + 1,
+                         cameraPreviewRect_.top() + 1,
+                         painter.fontMetrics().horizontalAdvance("Camera preview") + 14,
+                         painter.fontMetrics().height() + 4);
+        painter.fillRect(tag, QColor(0, 0, 0, 150));
+        painter.setPen(QColor(240, 240, 240));
+        painter.drawText(tag, Qt::AlignCenter, "Camera preview");
+    }
     // Fixed component artwork at the owning component's position; in Play
     // frames only when the Game-view icons are enabled.
     if (preferences_.icons && (!playFrame_ || preferences_.iconsInGame)) {

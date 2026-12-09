@@ -11,6 +11,7 @@
 #include <QOpenGLWidget>
 #include <QPointF>
 #include <QPolygonF>
+#include <QRect>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -199,6 +200,11 @@ class QtSceneView final : public QOpenGLWidget {
     bool bounds(Entity entity, Vec3& low, Vec3& high) const;
     void pick(QPointF position, Qt::KeyboardModifiers modifiers);
     void drawOverlay();
+    // Picture-in-picture of the selected camera (legacy camera preview): its
+    // view with its CameraEffects, rendered offscreen and blitted into the
+    // viewport's bottom-left corner. Empty when not shown this frame.
+    void drawCameraPreview(Renderer& renderer);
+    QRectF cameraPreviewRect_;
     // Scene orientation widget in the top-right corner (legacy scene gizmo):
     // axes sorted back to front. Dragging orbits, clicking an axis aligns the
     // view and clicking the centre cube toggles the orthographic editor camera.

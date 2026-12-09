@@ -24,6 +24,8 @@ struct QtEditorPreferences {
     // Component gizmo icons (legacy "Show icons in Level / in Game").
     bool icons = true, iconsInGame = false;
     float iconSize = 36, iconOpacity = .9f;
+    // Picture-in-picture view of the selected camera (legacy camera preview).
+    bool cameraPreview = true;
     // Collider overlays: every object's collider while editing, and all
     // colliders during Play. gameColliders is a session toggle, not saved.
     bool allColliders = false, gameColliders = false;
@@ -37,6 +39,7 @@ struct QtEditorPreferences {
         handles = s.value("handles", true).toBool();
         icons = s.value("icons", true).toBool();
         iconsInGame = s.value("iconsInGame", false).toBool();
+        cameraPreview = s.value("cameraPreview", true).toBool();
         auto finite = [&](const char* key, float fallback, float low, float high) {
             const float value = s.value(key, fallback).toFloat();
             return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
@@ -70,6 +73,7 @@ struct QtEditorPreferences {
         s.setValue("handleOpacity", handleOpacity);
         s.setValue("icons", icons);
         s.setValue("iconsInGame", iconsInGame);
+        s.setValue("cameraPreview", cameraPreview);
         s.setValue("iconSize", iconSize);
         s.setValue("iconOpacity", iconOpacity);
         s.setValue("allColliders", allColliders);
@@ -119,6 +123,7 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
     auto* opacity = number("Handle opacity", current.handleOpacity, 0, 1, 2);
     auto* icons = checkbox("Component icons", current.icons);
     auto* iconsInGame = checkbox("Component icons in Game view", current.iconsInGame);
+    auto* cameraPreview = checkbox("Camera preview of the selected camera", current.cameraPreview);
     auto* iconSize = number("Icon size", current.iconSize, 8, 128, 0);
     auto* iconOpacity = number("Icon opacity", current.iconOpacity, 0, 1, 2);
     auto* colliders = checkbox("Always show colliders", current.allColliders);
@@ -158,6 +163,7 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
             next.handleOpacity = float(opacity->value());
             next.icons = icons->isChecked();
             next.iconsInGame = iconsInGame->isChecked();
+            next.cameraPreview = cameraPreview->isChecked();
             next.iconSize = float(iconSize->value());
             next.iconOpacity = float(iconOpacity->value());
             next.allColliders = colliders->isChecked();

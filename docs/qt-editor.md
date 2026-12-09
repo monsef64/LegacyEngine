@@ -120,7 +120,6 @@ build. Review Qt deployment, platform plugins and licensing before distribution.
   the default until the release integration lands.
 - The legacy theme catalogue and custom `.toml` themes (the Qt editor has its
   own three styles in **Editor preferences**).
-- The selected-camera picture-in-picture preview in the viewport.
 - Full interactive viewport/driver validation across GPUs, context recreation
   and remote desktops.
 - Qt deployment packages for Windows and macOS (only the Linux Qt test package
@@ -1517,7 +1516,7 @@ differs (it is modal instead of a window).
   axis ends; click one to snap the editor camera to that axis, click the centre
   to toggle orthographic view, drag to orbit.
 
-## Parity follow-up: particle preview, navmesh display, autocomplete, prefab mode
+## Parity follow-up: particle preview, navmesh display, camera preview, autocomplete, prefab mode
 
 **Particle preview.** Selecting an object with a `ParticleSystem` shows a
 **Particle preview** panel in the viewport's bottom-right corner with
@@ -1532,6 +1531,11 @@ physics scene, so previewed particles do not collide; they do during Play.
 navigation mesh (world-space line edges) over the scene while editing; it is
 switched on automatically after a bake, like the legacy Navigation window's
 *Show navmesh in Scene*.
+
+**Camera preview.** While editing, selecting an object with a `Camera` shows
+its view as a picture-in-picture in the viewport's bottom-left corner, with
+its `CameraEffects`, exactly as the game would render it. **Editor
+preferences → Camera preview of the selected camera** switches it off.
 
 **Script autocomplete.** The Luau script editor completes what is typed: the
 engine API (globals, callbacks and types from `data/luau-api.json`), members
