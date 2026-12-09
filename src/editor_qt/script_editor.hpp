@@ -32,12 +32,12 @@ class QtScriptEditor final : public QDialog {
         resize(860, 620);
         auto* layout = new QVBoxLayout(this);
         auto* bar = new QHBoxLayout;
-        auto* check = new QPushButton("Check (F7)");
-        auto* save = new QPushButton("Save (Ctrl+S)");
-        auto* reload = new QPushButton("Reload");
-        bar->addWidget(check);
-        bar->addWidget(save);
-        bar->addWidget(reload);
+        auto* checkButton = new QPushButton("Check (F7)");
+        auto* saveButton = new QPushButton("Save (Ctrl+S)");
+        auto* reloadButton = new QPushButton("Reload");
+        bar->addWidget(checkButton);
+        bar->addWidget(saveButton);
+        bar->addWidget(reloadButton);
         bar->addStretch();
         layout->addLayout(bar);
         auto* splitter = new QSplitter(Qt::Vertical);
@@ -58,9 +58,9 @@ class QtScriptEditor final : public QDialog {
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        connect(check, &QPushButton::clicked, this, [this] { check(); });
-        connect(save, &QPushButton::clicked, this, [this] { save(); });
-        connect(reload, &QPushButton::clicked, this, [this] { load(); });
+        connect(checkButton, &QPushButton::clicked, this, [this] { check(); });
+        connect(saveButton, &QPushButton::clicked, this, [this] { save(); });
+        connect(reloadButton, &QPushButton::clicked, this, [this] { load(); });
         connect(diagnostics_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
             const int row = std::max(0, item->data(Qt::UserRole).toInt() - 1);
             auto cursor = editor_->textCursor();

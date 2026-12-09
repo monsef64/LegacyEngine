@@ -121,9 +121,13 @@ class QtAnimatorDialog final : public QDialog {
             }
             const auto id = graph_.states[size_t(row)].id;
             graph_.states.erase(graph_.states.begin() + row);
-            std::erase_if(graph_.transitions, [&](const AnimatorTransition& transition) {
-                return transition.from == id || transition.to == id;
-            });
+            graph_.transitions.erase(std::remove_if(graph_.transitions.begin(),
+                                                    graph_.transitions.end(),
+                                                    [&](const AnimatorTransition& transition) {
+                                                        return transition.from == id ||
+                                                               transition.to == id;
+                                                    }),
+                                     graph_.transitions.end());
             if (graph_.entry == id) {
                 graph_.entry = graph_.states.empty() ? "" : graph_.states.front().id;
             }
