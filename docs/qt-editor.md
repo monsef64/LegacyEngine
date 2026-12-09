@@ -1267,3 +1267,33 @@ navmesh** removes the file and the in-memory mesh.
 Remaining ImGui-only surfaces after this batch: the profiler/memory windows
 (memory coverage stays paused), the river curve editor and the animation
 timeline/curve editor.
+
+### Part 8/10 follow-up: gameplay picking, asset icons, clip editing and river curves
+
+**Gameplay picking.** While Play runs, the entity under the gameplay cursor is
+posted to scripts every frame (centre of the view while the cursor is captured)
+along with the left button press/release edges, matching the legacy editor's
+`scriptMousePick` behaviour.
+
+**Asset icons.** The Assets dock now draws a fixed type glyph per extension —
+material, texture, prefab, model, animation, controller, script, level, terrain,
+audio and JSON — instead of generic file icons. These are static drawn glyphs,
+not generated thumbnails, so no preview work happens for project assets.
+
+**Animation clip editor.** Double-clicking a `.leanim` asset opens a native clip
+editor: clip duration, the source model reference, the track list (target object
+and animated property, chosen from the engine's property allowlist) and each
+track's keys (time plus the value lanes for that property). Tracks and keys can
+be added, removed and sorted by time. Save goes through the engine's
+`saveAnimationClip`, so the file stays interchangeable with the legacy editor.
+
+**River curve editing.** A River component can now enable **Edit curve in
+viewport** in the Inspector (the flag is stored with the component). The
+viewport draws the curve through the engine's river interpolation and a handle
+on every control point: left-drag moves a point on a camera-facing plane,
+Shift-click inserts a point after the nearest one, and right-click deletes a
+point (two points are always kept). Each gesture commits one Undo entry at
+press and one at release.
+
+Still ImGui-only: the profiler/memory windows, editor themes, the separate game
+window, in-Play level transitions and Discord RPC.
