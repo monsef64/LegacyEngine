@@ -21,6 +21,7 @@
 #include "editor_qt/registry_settings_dialog.hpp"
 #include "editor_qt/render_settings_dialog.hpp"
 #include "editor_qt/scene_view.hpp"
+#include "editor_qt/script_editor.hpp"
 #include "editor_qt/terrain_panel.hpp"
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
@@ -1289,8 +1290,10 @@ class QtEditor final : public QMainWindow {
                     QtDocumentViewers::viewTerrainAsset(this, assets, path);
                 } else if (Animators::controllerAsset(path)) {
                     QtDocumentViewers::viewControllerAsset(this, assets, path);
-                } else if (extension == ".luau" || extension == ".lua" || extension == ".ls" ||
-                           extension == ".txt" || extension == ".json" || extension == ".md" ||
+                } else if (extension == ".luau" || extension == ".lua" || extension == ".ls") {
+                    QtScriptEditor editor(this, assetRoot_, file);
+                    editor.exec();
+                } else if (extension == ".txt" || extension == ".json" || extension == ".md" ||
                            extension == ".xml" || extension == ".csv" || extension == ".glsl" ||
                            extension == ".hlsl" || extension == ".cg" || extension == ".ini" ||
                            extension == ".yaml" || extension == ".yml" || extension == ".toml") {
