@@ -20,6 +20,7 @@
 #include "editor_qt/lightmapping_dialog.hpp"
 #include "editor_qt/model_conversion_dialog.hpp"
 #include "editor_qt/model_import_settings_dialog.hpp"
+#include "editor_qt/occlusion_dialog.hpp"
 #include "editor_qt/play_mode.hpp"
 #include "editor_qt/registry_settings_dialog.hpp"
 #include "editor_qt/render_settings_dialog.hpp"
@@ -2099,6 +2100,18 @@ class QtEditor final : public QMainWindow {
             view->addAction(panel->toggleViewAction());
         }
         view->addAction("Reset layout", this, [this] { restoreState(defaultLayout_, 1); });
+        view->addAction("Occlusion culling…", this, [this] {
+            if (assetRoot_.empty()) {
+                log("Open a scene first to bake occlusion.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtOcclusionDialog dialog(
+                this, world_, assets, scene_->meshes(), scene_->renderer(), file_.stem().string());
+            dialog.exec();
+            scene_->update();
+        });
         view->addAction("Lighting (bake)…", this, [this] {
             if (assetRoot_.empty() || !history_) {
                 log("Open a scene first to bake lighting.");

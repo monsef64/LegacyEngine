@@ -345,6 +345,9 @@ void QtSceneView::cancelManipulation() {
     }
     update();
 }
+Renderer& QtSceneView::renderer() {
+    return backend_->renderer;
+}
 bool QtSceneView::project(Vec3 world, QPointF& screen) const {
     const auto matrix = camera_.viewProjection(float(width()) / std::max(1, height()));
     const auto* m = matrix.m;

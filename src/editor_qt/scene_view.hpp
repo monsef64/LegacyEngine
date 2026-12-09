@@ -17,6 +17,7 @@
 #include <vector>
 
 class QtPlayMode;
+class Renderer;
 
 // Qt owns the context and FBO. The implementation adapts the production renderer
 // without exposing GLAD headers to Qt widget consumers.
@@ -80,6 +81,8 @@ class QtSceneView final : public QOpenGLWidget {
     const std::array<MeshHandle, 6>& meshes() const {
         return meshes_;
     }
+    // Baking windows need the production renderer's occlusion state.
+    Renderer& renderer();
     const OrbitCamera& camera() const {
         return camera_;
     }
