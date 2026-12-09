@@ -237,6 +237,9 @@ class QtEditor final : public QMainWindow {
     QToolButton* assetUp_ = nullptr;
     std::array<QDoubleSpinBox*, 9> transform_{};
     bool refreshing_ = false, dirty_ = false;
+    // The default arrangement, kept as the window was built: "Reset layout"
+    // returns to it. layoutRestored_ tells whether the user's own arrangement
+    // replaced it; shown_ applies the default panel sizes at the first show.
     QByteArray defaultLayout_;
     bool layoutRestored_ = false, shown_ = false;
     // `scroll` wraps form panels in a scroll area: they scroll instead of
@@ -3209,8 +3212,7 @@ class QtEditor final : public QMainWindow {
             preferences_.gameColliders = enabled;
             applyPreferences();
         });
-        view->addAction(
-            "Reset layout", this, [this] { restoreState(defaultLayout_, layoutVersion); });
+        view->addAction("Reset layout", this, [this] { resetLayout(); });
         view->addAction("Navigation…", this, [this] {
             if (!requireEditScene("baking a navmesh")) {
                 return;
@@ -3440,8 +3442,7 @@ class QtEditor final : public QMainWindow {
         layoutButton->setToolTip("Show or hide panels, or return to the default arrangement.");
         layoutButton->setPopupMode(QToolButton::InstantPopup);
         auto* layoutMenu = new QMenu(layoutButton);
-        layoutMenu->addAction(
-            "Reset layout", this, [this] { restoreState(defaultLayout_, layoutVersion); });
+        layoutMenu->addAction("Reset layout", this, [this] { resetLayout(); });
         layoutMenu->addSeparator();
         for (auto* panel : findChildren<QDockWidget*>()) {
             layoutMenu->addAction(panel->toggleViewAction());
@@ -3498,6 +3499,8 @@ class QtEditor final : public QMainWindow {
         });
         QSettings settings;
         const bool restored = restoreGeometry(settings.value("window/geometry").toByteArray());
+        // The arrangement as built above is what "Reset layout" returns to.
+        defaultLayout_ = saveState(layoutVersion);
         // A layout saved by an older build describes other panels: the default
         // arrangement is used instead until this one is saved.
         layoutRestored_ =
@@ -3854,6 +3857,26 @@ class QtEditor final : public QMainWindow {
                     qInfo("QT_SMOKE: window layout, three window sizes and the Game tab passed");
                     center_->setCurrentWidget(scene_);
                 } else if (state->stage == 7) {
+                    // Move the Inspector's divider, as the user can.
+                    resizeDocks({findChild<QDockWidget*>("qtInspector")},
+                                {width() * 35 / 100},
+                                Qt::Horizontal);
+                } else if (state->stage == 8) {
+                    // The new layout that resizeDocks() asked for is pending
+                    // as a request; apply it before measuring.
+                    QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+                    require(findChild<QDockWidget*>("qtInspector")->width() >= width() * 30 / 100,
+                            "The divider beside the Inspector does not move");
+                    // What the Reset layout commands do.
+                    resetLayout();
+                } else if (state->stage == 9) {
+                    QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+                    checkLayout();
+                    const int inspector = findChild<QDockWidget*>("qtInspector")->width();
+                    require(std::abs(inspector - width() * 24 / 100) <= 6,
+                            "Reset layout did not return to the default sizes");
+                    qInfo("QT_SMOKE: divider and Reset layout passed");
+                } else if (state->stage == 10) {
                     // Reparent across top-level windows to force Qt context recreation.
                     state->contexts = scene_->contextInitializations();
                     state->host = new QWidget(this, Qt::Window);
@@ -3861,7 +3884,7 @@ class QtEditor final : public QMainWindow {
                     layout->addWidget(takeCentralWidget());
                     state->host->resize(640, 480);
                     state->host->show();
-                } else if (state->stage == 8) {
+                } else if (state->stage == 11) {
                     require(scene_->contextInitializations() > state->contexts,
                             "Reparenting did not recreate the Qt OpenGL context");
                     state->contexts = scene_->contextInitializations();
@@ -3918,37 +3941,40 @@ class QtEditor final : public QMainWindow {
     // The proportions of the default arrangement, as in the reference editor:
     // Hierarchy takes about a fifth of the width and the Inspector about a
     // quarter, the Project panel about a third of the height. The Scene view
-    // takes the rest of the window and absorbs later resizing.
+    // takes the rest of the window.
     //
-    // They are applied when the window is first shown, right before Qt lays it
-    // out. Qt treats sizes given to resizeDocks() as preferences and keeps the
-    // sizes a layout already used: if the layout has run before (at the small
-    // size a window has before it is placed on its screen), every panel has
-    // been squeezed to its minimum and the later growth goes to the Scene view
-    // alone. A restored layout is the user's and is left as it is.
+    // The sizes are preferences: Qt keeps the sizes a layout already used
+    // unless they are given again. They are therefore applied when the window
+    // is first shown, right before Qt lays it out: if the layout has run
+    // before (at the small size a window has before it is placed on its
+    // screen), every panel has been squeezed to its minimum and the later
+    // growth goes to the Scene view alone.
+    void applyDefaultSizes() {
+        resizeDocks(
+            {findChild<QDockWidget*>("qtHierarchy"), findChild<QDockWidget*>("qtInspector")},
+            {width() * 19 / 100, width() * 24 / 100},
+            Qt::Horizontal);
+        resizeDocks({findChild<QDockWidget*>("qtProject")}, {height() * 36 / 100}, Qt::Vertical);
+    }
+    // Returns to the arrangement the window opened with, with the default
+    // sizes for its present size: the panels are shown again and tabbed as
+    // they were, whatever the user moved, resized or hid.
+    void resetLayout() {
+        restoreState(defaultLayout_, layoutVersion);
+        applyDefaultSizes();
+    }
     void setVisible(bool visible) override {
         if (visible && !shown_) {
             shown_ = true;
+            // A restored layout is the user's and is left as it is.
             if (!layoutRestored_) {
-                resizeDocks({findChild<QDockWidget*>("qtHierarchy"),
-                             findChild<QDockWidget*>("qtInspector")},
-                            {width() * 19 / 100, width() * 24 / 100},
-                            Qt::Horizontal);
-                resizeDocks(
-                    {findChild<QDockWidget*>("qtProject")}, {height() * 36 / 100}, Qt::Vertical);
+                applyDefaultSizes();
             }
         }
         QMainWindow::setVisible(visible);
     }
 
   protected:
-    void showEvent(QShowEvent* event) override {
-        QMainWindow::showEvent(event);
-        // The arrangement as first laid out is what "Reset layout" returns to.
-        if (defaultLayout_.isEmpty()) {
-            defaultLayout_ = saveState(layoutVersion);
-        }
-    }
     void closeEvent(QCloseEvent* event) override {
         if (play_.active()) {
             stopPlay();

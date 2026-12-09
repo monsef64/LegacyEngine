@@ -288,7 +288,7 @@ jobs:
                   outcome = 'passed'
               summary = ['%s: exit status %d (%s)' % (name, status,
                                                        problem or outcome)]
-              verdict = verdict[:8]
+              verdict = verdict[:10]
               summary += ['  ' + l.strip()[:420] for l in exited[:2] + verdict]
               rest = [l for l in lines if l.strip() and l not in exited and l not in verdict
                       and l not in signals and l not in frames and 'QT_LAYOUT:' not in l]
