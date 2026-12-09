@@ -1585,3 +1585,37 @@ Exit prefab mode** returns to the level with its selection, camera and Undo
 history; unsaved prefab edits are confirmed first. Project files, other
 scenes, Play, baking and export wait until prefab mode ends, as in the legacy
 editor.
+
+## Startup crash after the Profiler dock
+
+`LegacyEngineQt` built from the commits between the native Profiler dock
+(`5f752cd`) and its fix (`b917802`), which include `main` at the merge
+`b6752abd`, crashed with a segmentation fault before its window appeared. The
+Profiler change had replaced the line that constructed the Levels panel, so the
+editor assigned the panel's callbacks through a null pointer while building its
+window. The construction is restored, and no other widget is used before it is
+created.
+
+Validation was the Linux Qt crash diagnostic in CI (software OpenGL): a plain
+start keeps running, and `--smoke-check` reports rendering, hierarchy selection,
+transform editing, undo/redo, save/load, context recreation and framebuffer
+readback as passed. The Windows Qt workflow builds and packages the same source
+but does not launch the editor. A real GPU driver, Wayland session and an
+existing settings file were not exercised.
+
+## Crash diagnostic
+
+A manual dispatch of `linux-qt.yml` with the **diagnostic** input builds the
+editor with symbols and runs it twice under gdb on a virtual display: a plain
+start, which must still be running after 90 seconds, and `--smoke-check`, which
+must exit 0 after printing `QT_SMOKE: PASS`. The job fails on a crash, when the
+plain start stops early or when the smoke check does not pass, and publishes the
+stack frames and a summary of each run as job annotations, which can be read
+where the raw job log cannot be downloaded. Like the smoke test input it needs
+explicit user authorization and is never started by a push or pull request.
+
+For a local backtrace of a crashing build:
+
+```
+gdb -q -batch -ex run -ex 'thread apply all bt 40' --args ./build-qt/LegacyEngineQt
+```

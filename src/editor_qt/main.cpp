@@ -2614,6 +2614,7 @@ class QtEditor final : public QMainWindow {
         scene_->profiler = &profiler_;
         scene_->framePainted = [this] { paintEnded_ = FrameProfiler::Clock::now(); };
 
+        levels_ = new QtLevelsPanel([this] { return scene_->meshes(); });
         levels_->onOpen = [this](const QString& path) { openScene(path); };
         levels_->onMessage = [this](const QString& message) { log(message); };
         auto* levelsDock = dock("Levels", "qtLevels", levels_, Qt::LeftDockWidgetArea);
