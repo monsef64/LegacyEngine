@@ -118,6 +118,7 @@ class QtEditor final : public QMainWindow {
     RenderingSettings rendering_;
     QtEditorPreferences preferences_;
     QString glossyStyle_;
+    std::string themeErrors_;
     QElapsedTimer autosaveClock_;
     std::string source_, savedSignature_;
     QAction* undo_ = nullptr;
@@ -1903,7 +1904,26 @@ class QtEditor final : public QMainWindow {
             preferences.icons = false;
             gameView_->setPreferences(preferences);
         }
-        if (preferences_.theme == 0) {
+        // Custom .toml themes (legacy format) from the engine and working
+        // directories, then the built-in palettes.
+        std::string themeErrors;
+        const auto custom = QtThemes::discover(
+            {engineDataRoot / "Themes", std::filesystem::current_path() / "Themes"}, themeErrors);
+        if (!themeErrors.empty() && themeErrors != themeErrors_) {
+            themeErrors_ = themeErrors;
+            log(QString::fromStdString(themeErrors));
+        }
+        const auto found =
+            std::find_if(custom.begin(), custom.end(), [this](const QtThemes::Custom& entry) {
+                return entry.path.string() == preferences_.customTheme;
+            });
+        const auto& builtin = QtThemes::builtin();
+        if (found != custom.end()) {
+            qApp->setStyleSheet(QtThemes::styleSheet(found->colors));
+        } else if (preferences_.theme >= 3 && preferences_.theme < 3 + int(builtin.size())) {
+            qApp->setStyleSheet(
+                QtThemes::styleSheet(builtin[size_t(preferences_.theme - 3)].second));
+        } else if (preferences_.theme == 0) {
             qApp->setStyleSheet(glossyStyle_);
         } else if (preferences_.theme == 1) {
             qApp->setStyleSheet(
@@ -1913,7 +1933,10 @@ class QtEditor final : public QMainWindow {
         }
     }
     void editorPreferences() {
-        if (editQtPreferences(this, preferences_)) {
+        if (editQtPreferences(
+                this,
+                preferences_,
+                {engineDataRoot / "Themes", std::filesystem::current_path() / "Themes"})) {
             applyPreferences();
             autosaveClock_.restart();
             log("Saved Qt editor preferences.");

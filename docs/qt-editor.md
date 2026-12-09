@@ -118,8 +118,6 @@ build. Review Qt deployment, platform plugins and licensing before distribution.
 - Production release/default-editor integration: the Qt editor is still the
   opt-in `LEGACY_BUILD_QT_EDITOR` target beside the ImGui editor, which stays
   the default until the release integration lands.
-- The legacy theme catalogue and custom `.toml` themes (the Qt editor has its
-  own three styles in **Editor preferences**).
 - Full interactive viewport/driver validation across GPUs, context recreation
   and remote desktops.
 - Qt deployment packages for Windows and macOS (only the Linux Qt test package
@@ -1516,7 +1514,7 @@ differs (it is modal instead of a window).
   axis ends; click one to snap the editor camera to that axis, click the centre
   to toggle orthographic view, drag to orbit.
 
-## Parity follow-up: particle preview, navmesh display, camera preview, autocomplete, prefab mode
+## Parity follow-up: particle preview, navmesh display, camera preview, themes, autocomplete, prefab mode
 
 **Particle preview.** Selecting an object with a `ParticleSystem` shows a
 **Particle preview** panel in the viewport's bottom-right corner with
@@ -1536,6 +1534,16 @@ switched on automatically after a bake, like the legacy Navigation window's
 its view as a picture-in-picture in the viewport's bottom-left corner, with
 its `CameraEffects`, exactly as the game would render it. **Editor
 preferences → Camera preview of the selected camera** switches it off.
+
+**Theme catalogue.** **Editor preferences → Theme** now also lists the legacy
+community palettes — *Purple Comfy*, *Rounded Visual Studio*, *Classic Steam*,
+*Comfortable Dark Cyan* and *Dark Red* — beside the Qt glossy, dark and system
+styles, and custom themes in the legacy `.toml` format found in `Themes/` next
+to the executable's engine data or in the working directory. A custom theme is
+selected as *Custom: name* and remembered by file; its colours are applied to
+the editor's widgets through a Qt style sheet, and colour or style keys the
+legacy format does not know are reported in the preferences dialog. Colours
+without a Qt widget counterpart are accepted and ignored.
 
 **Script autocomplete.** The Luau script editor completes what is typed: the
 engine API (globals, callbacks and types from `data/luau-api.json`), members

@@ -1,4 +1,5 @@
 #pragma once
+#include "editor_qt/qt_themes.hpp"
 #include "scene/editor_grid.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -19,7 +20,10 @@
 struct QtEditorPreferences {
     GridSettings grid;
     bool instancing = true, handles = true;
+    // theme: 0 glossy light, 1 dark, 2 system style, then QtThemes::builtin().
+    // A custom theme is remembered by path and wins over theme.
     int autosaveSeconds = 120, theme = 0;
+    std::string customTheme;
     float zoom = 1, handleSize = 36, handleOpacity = .9f;
     // Component gizmo icons (legacy "Show icons in Level / in Game").
     bool icons = true, iconsInGame = false;
@@ -34,7 +38,8 @@ struct QtEditorPreferences {
         QSettings s;
         s.beginGroup("editor");
         autosaveSeconds = std::clamp(s.value("autosaveSeconds", 120).toInt(), 0, 3600);
-        theme = std::clamp(s.value("theme", 0).toInt(), 0, 2);
+        theme = std::clamp(s.value("theme", 0).toInt(), 0, 2 + int(QtThemes::builtin().size()));
+        customTheme = s.value("customTheme").toString().toStdString();
         instancing = s.value("instancing", true).toBool();
         handles = s.value("handles", true).toBool();
         icons = s.value("icons", true).toBool();
@@ -66,6 +71,7 @@ struct QtEditorPreferences {
         s.beginGroup("editor");
         s.setValue("autosaveSeconds", autosaveSeconds);
         s.setValue("theme", theme);
+        s.setValue("customTheme", QString::fromStdString(customTheme));
         s.setValue("instancing", instancing);
         s.setValue("handles", handles);
         s.setValue("zoom", zoom);
@@ -94,14 +100,38 @@ struct QtEditorPreferences {
         }
     }
 };
-inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
+inline bool editQtPreferences(QWidget* parent,
+                              QtEditorPreferences& current,
+                              const std::vector<std::filesystem::path>& themeFolders = {}) {
     QDialog dialog(parent);
     dialog.setWindowTitle("Qt editor preferences");
     auto* form = new QFormLayout(&dialog);
     auto* theme = new QComboBox;
     theme->addItems({"Glossy light", "Dark", "System style"});
-    theme->setCurrentIndex(current.theme);
+    for (const auto& [name, colors] : QtThemes::builtin()) {
+        (void)colors;
+        theme->addItem(QString::fromUtf8(name));
+    }
+    // Custom .toml themes (legacy format) from the project and engine folders.
+    std::string themeErrors;
+    const auto custom = QtThemes::discover(themeFolders, themeErrors);
+    const int customStart = theme->count();
+    for (const auto& entry : custom) {
+        theme->addItem("Custom: " + QString::fromStdString(entry.label));
+    }
+    int selected = std::clamp(current.theme, 0, customStart - 1);
+    for (std::size_t i = 0; i < custom.size(); ++i) {
+        if (custom[i].path.string() == current.customTheme) {
+            selected = customStart + int(i);
+        }
+    }
+    theme->setCurrentIndex(selected);
     form->addRow("Theme", theme);
+    if (!themeErrors.empty()) {
+        auto* errors = new QLabel(QString::fromStdString(themeErrors));
+        errors->setWordWrap(true);
+        form->addRow("Theme files with errors", errors);
+    }
     auto checkbox = [&](const QString& name, bool value) {
         auto* field = new QCheckBox;
         field->setChecked(value);
@@ -155,7 +185,12 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         try {
             auto next = current;
+            next.customTheme.clear();
             next.theme = theme->currentIndex();
+            if (next.theme >= customStart) {
+                next.customTheme = custom[size_t(next.theme - customStart)].path.string();
+                next.theme = 1; // Fallback while the file is unavailable.
+            }
             next.autosaveSeconds = int(autosave->value());
             next.instancing = instancing->isChecked();
             next.handles = handles->isChecked();
