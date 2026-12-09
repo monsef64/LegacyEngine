@@ -85,6 +85,12 @@ class QtSceneView final : public QOpenGLWidget {
         update();
     }
     std::function<void(const QString&)> reportError;
+    // Optional terrain brush integration. Positions are world-space; the panel
+    // owns tool state, applies strokes and provides the projected ring points.
+    std::function<bool(Vec3, Vec3, Vec3&)> terrainPick;
+    std::function<void(Vec3, bool, bool)> terrainStroke; // hit, press, erase
+    std::function<void()> terrainReleased;
+    std::function<std::vector<Vec3>(Vec3)> terrainRing;
 
   protected:
     void initializeGL() override;
@@ -157,6 +163,9 @@ class QtSceneView final : public QOpenGLWidget {
                                        MeshHandle::make(5, 0)}};
     QMetaObject::Connection contextCleanup_;
     bool ready_ = false;
+    bool terrainDragging_ = false, terrainCursorValid_ = false;
+    Vec3 terrainCursor_{};
+    bool updateTerrainCursor(QPointF position);
     void cleanup();
     void fail(const QString& message);
 };

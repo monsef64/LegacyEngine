@@ -1097,3 +1097,32 @@ build also passed, confirming the shared editor/project header changes remain
 portable. No smoke test was requested or run, so interactive viewer, import,
 rename/move and Trash behavior remains unverified at runtime; the packaged
 artifact was uploaded but not executed. Next: part 7 Terrain Inspector.
+
+### Part 7, first batch: native Terrain Inspector
+
+A new **Terrain** dock (tabbed with Inspector/Components) provides the native
+terrain authoring surface. It activates when the selected object has a Terrain
+component and loads the terrain asset through the engine loader when needed.
+The **Terrain** tab exposes Raise/Lower/Smooth/Flatten/Paint tools, the 15
+engine brush shapes, radius, strength, falloff, flatten height and paint layer.
+The **Grass** and **Trees** tabs edit up to 16 prototypes each (asset picker,
+tint, billboard, width/height, random scale, draw distance) and the placement
+rate.
+
+With **Enable Scene brush** checked, left-dragging the viewport raycasts the
+selected heightfield and applies the active tool; the brush ring is projected
+onto the actual terrain surface and follows the pointer. Shift-drag erases
+foliage. Alt+left, middle/right navigation and wheel zoom remain camera
+controls. Strokes commit to scene Undo at press and release; the terrain's
+sculpting flag suppresses per-frame collision rebuilds during a stroke.
+Per-frame edits mark the scene dirty without creating Undo entries.
+
+The Terrain tab also provides footprint resize (heights and texture density
+preserved), individual perimeter-edge movement from existing geometry, baked
+atlas clearing, explicit `.terrain` save, heightmap import with scale/offset,
+and replacement with a flat terrain. Tree prototypes keep authored prefab
+colliders; no collider is created automatically.
+
+Static inspection, formatting and diff checks only. No builds, tests or smoke
+checks ran. Next: terrain edge handles in the viewport, terrain layer material
+editing, and full validation of this batch.

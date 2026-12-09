@@ -95,6 +95,7 @@ class QtEditor final : public QMainWindow {
     QWidget* inspector_ = nullptr;
     QtComponentPanel* components_ = nullptr;
     QtLevelsPanel* levels_ = nullptr;
+    QtTerrainPanel* terrainPanel_ = nullptr;
     QPlainTextEdit* console_ = nullptr;
     QFileSystemModel* files_ = nullptr;
     QTreeView* assets_ = nullptr;
@@ -117,6 +118,11 @@ class QtEditor final : public QMainWindow {
         if (history_) {
             history_->commit(world_, selected_);
         }
+        dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+        updateTitle();
+        scene_->update();
+    }
+    void terrainEdited() {
         dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
         updateTitle();
         scene_->update();
@@ -552,6 +558,10 @@ class QtEditor final : public QMainWindow {
         refreshing_ = true;
         const auto* transform = world_.tryGet<Transform>(selected_);
         inspector_->setEnabled(transform != nullptr);
+        if (terrainPanel_) {
+            terrainPanel_->setAssetRoot(assetRoot_);
+            terrainPanel_->refresh();
+        }
         if (transform) {
             const auto* name = world_.tryGet<ObjectName>(selected_);
             name_->setText(name ? QString::fromStdString(name->value) : QString{});
@@ -1722,6 +1732,27 @@ class QtEditor final : public QMainWindow {
         auto* componentDock =
             dock("Components", "qtComponents", components_, Qt::RightDockWidgetArea);
         tabifyDockWidget(findChild<QDockWidget*>("qtInspector"), componentDock);
+        terrainPanel_ = new QtTerrainPanel(
+            this,
+            [this]() -> World& { return world_; },
+            [this] { return selected_; },
+            [this] {
+                if (history_) {
+                    history_->commit(world_, selected_);
+                }
+            },
+            [this] { terrainEdited(); },
+            assetRoot_);
+        auto* terrainDock = dock("Terrain", "qtTerrain", terrainPanel_, Qt::RightDockWidgetArea);
+        tabifyDockWidget(findChild<QDockWidget*>("qtInspector"), terrainDock);
+        scene_->terrainPick = [this](Vec3 origin, Vec3 direction, Vec3& hit) {
+            return terrainPanel_->pick(origin, direction, hit);
+        };
+        scene_->terrainStroke = [this](Vec3 hit, bool pressed, bool erase) {
+            terrainPanel_->stroke(hit, pressed, erase);
+        };
+        scene_->terrainReleased = [this] { terrainPanel_->release(); };
+        scene_->terrainRing = [this](Vec3 hit) { return terrainPanel_->ring(hit); };
         findChild<QDockWidget*>("qtInspector")->raise();
 
         files_ = new QFileSystemModel(this);

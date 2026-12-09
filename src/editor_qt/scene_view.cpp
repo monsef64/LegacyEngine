@@ -43,6 +43,7 @@ struct QtSceneView::Backend {
 QtSceneView::QtSceneView(World& world, QWidget* parent) : QOpenGLWidget(parent), world_(world) {
     setMinimumSize(320, 240);
     setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true); // Terrain brush ring follows the pointer without a drag.
     setToolTip(
         "Click: select · Drag axes, plane/center squares or rotation rings: transform · Alt+left: orbit · Middle/right: pan · Wheel: zoom · W/E/R: move/rotate/scale · Escape: cancel drag");
 }
@@ -334,6 +335,23 @@ bool QtSceneView::bounds(Entity entity, Vec3& low, Vec3& high) const {
     high = {.2f, .2f, .2f};
     return world_.has<Transform>(entity);
 }
+bool QtSceneView::updateTerrainCursor(QPointF position) {
+    if (!terrainPick) {
+        return false;
+    }
+    const auto ray = camera_.rayThrough(float(position.x()) / std::max(1, width()),
+                                        float(position.y()) / std::max(1, height()),
+                                        float(width()) / std::max(1, height()));
+    Vec3 hit;
+    const bool found = terrainPick(ray.origin, ray.direction, hit);
+    if (found) {
+        terrainCursor_ = hit;
+        terrainCursorValid_ = true;
+    } else {
+        terrainCursorValid_ = false;
+    }
+    return found;
+}
 void QtSceneView::pick(QPointF position, Qt::KeyboardModifiers modifiers) {
     if (!ready_ || !backend_) {
         return;
@@ -547,6 +565,21 @@ void QtSceneView::drawOverlay() {
     gizmoVisible_.fill(false);
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
+    if (terrainStroke && terrainCursorValid_ && terrainRing) {
+        QPolygonF ring;
+        for (const auto& point : terrainRing(terrainCursor_)) {
+            QPointF screen;
+            if (project(point, screen)) {
+                ring.append(screen);
+            }
+        }
+        if (ring.size() > 1) {
+            painter.setPen(QPen(QColor(10, 10, 10, 220), 4));
+            painter.drawPolyline(ring);
+            painter.setPen(QPen(QColor(255, 210, 65), 2));
+            painter.drawPolyline(ring);
+        }
+    }
     if (marquee_ && dragged_) {
         painter.setPen(QPen(QColor(125, 195, 255), 1, Qt::DashLine));
         painter.setBrush(QColor(80, 150, 230, 35));
@@ -669,6 +702,14 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     dragged_ = false;
     setFocus();
     if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
+        terrainStroke && updateTerrainCursor(event->position())) {
+        terrainDragging_ = true;
+        terrainStroke(terrainCursor_, true, event->modifiers() & Qt::ShiftModifier);
+        update();
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
         world_.has<Transform>(selected_)) {
         buildHandles();
         float nearest = 64;
@@ -786,6 +827,18 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     previous_ = event->position();
     if (screenDot(previous_ - press_, previous_ - press_) > 16) {
         dragged_ = true;
+    }
+    if (terrainDragging_) {
+        if (updateTerrainCursor(event->position())) {
+            terrainStroke(terrainCursor_, false, event->modifiers() & Qt::ShiftModifier);
+        }
+        update();
+        event->accept();
+        return;
+    }
+    if (terrainStroke && event->buttons() == Qt::NoButton) {
+        updateTerrainCursor(event->position());
+        update();
     }
     if (dragAxis_ >= 0) {
         if (!(event->buttons() & Qt::LeftButton)) {
@@ -939,6 +992,15 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && terrainDragging_) {
+        terrainDragging_ = false;
+        if (terrainReleased) {
+            terrainReleased();
+        }
+        update();
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton && dragAxis_ >= 0) {
         dragAxis_ = -1;
         dragPoses_.clear();
