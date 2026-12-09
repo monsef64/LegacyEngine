@@ -1126,3 +1126,25 @@ colliders; no collider is created automatically.
 Static inspection, formatting and diff checks only. No builds, tests or smoke
 checks ran. Next: terrain edge handles in the viewport, terrain layer material
 editing, and full validation of this batch.
+
+### Part 7, second batch: terrain layer materials and viewport edge handles
+
+The Terrain tab now includes a **Material layers** group. Four layers can be
+selected and edited independently: a material asset (`.mat`), a direct albedo
+texture, a direct normal map, normal strength, tint and tiles per reference
+span. A material asset supplies albedo and normal maps; the direct map fields
+apply when no material is selected, and tint, strength and tiling multiply the
+material settings. Asset choices are restricted to files inside the project's
+Assets folder, validated with the engine's material/texture path rules, and
+committed to scene Undo together with the layer edit. Editing a layer drops the
+renderer's cached texture and material leases so the next frame reloads them.
+
+The viewport draws the selected terrain's four perimeter rows as cyan lines
+with a circular handle at each edge midpoint. Dragging a handle moves only that
+perimeter row from its existing geometry; interior samples and the other edges
+stay fixed, and inward travel stops at the adjacent row to avoid folded cells.
+Each gesture re-evaluates from a snapshot taken at press, so shrinking and then
+expanding an edge in one drag does not permanently delete foliage. Press and
+release each commit one Undo entry, and the panel's edge spin boxes refresh
+after the gesture. Edge handles take priority over the terrain brush when the
+pointer is within nine pixels of a handle; Alt+left remains camera orbit.

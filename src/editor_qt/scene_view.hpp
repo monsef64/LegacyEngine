@@ -91,6 +91,11 @@ class QtSceneView final : public QOpenGLWidget {
     std::function<void(Vec3, bool, bool)> terrainStroke; // hit, press, erase
     std::function<void()> terrainReleased;
     std::function<std::vector<Vec3>(Vec3)> terrainRing;
+    // Optional terrain perimeter-edge handles. The view projects the four
+    // perimeter rows and drags one edge at a time; the host commits Undo at
+    // the start and end of the gesture and refreshes its own panels.
+    std::function<void()> terrainEdgeCommit;
+    std::function<void()> terrainEdgeFinished;
 
   protected:
     void initializeGL() override;
@@ -165,6 +170,20 @@ class QtSceneView final : public QOpenGLWidget {
     bool ready_ = false;
     bool terrainDragging_ = false, terrainCursorValid_ = false;
     Vec3 terrainCursor_{};
+    bool terrainEdgeDragging_ = false;
+    int terrainEdgeSide_ = -1, terrainEdgeHover_ = -1;
+    float terrainEdgeInitial_ = 0, terrainEdgeAxisScale_ = 1;
+    Vec3 terrainEdgeAxis_{}, terrainEdgeOrigin_{};
+    std::shared_ptr<Terrains::Data> terrainEdgeSnapshot_;
+    std::array<QPolygonF, 4> terrainEdgeLines_{};
+    std::array<QPointF, 4> terrainEdgeHandles_{};
+    std::array<Vec3, 4> terrainEdgeWorld_{};
+    std::array<bool, 4> terrainEdgeVisible_{};
+    bool buildTerrainEdges();
+    int terrainEdgeAt(QPointF position) const;
+    void beginTerrainEdgeDrag(int side);
+    void updateTerrainEdgeDrag(QPointF position);
+    void finishTerrainEdgeDrag();
     bool updateTerrainCursor(QPointF position);
     void cleanup();
     void fail(const QString& message);

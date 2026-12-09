@@ -2,12 +2,14 @@
 #include "assets/assets.hpp"
 #include "core/components.hpp"
 #include "materials/material.hpp"
+#include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
 #include "prefabs/prefab.hpp"
 #include "terrain/terrain_brushes.hpp"
 #include "terrain/terrain_io.hpp"
 #include "terrain/terrain_tools.hpp"
 #include <QCheckBox>
+#include <QColor>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -56,6 +58,15 @@ class QtTerrainPanel final : public QWidget {
     QDoubleSpinBox* importOffset_ = nullptr;
     QComboBox* flatResolution_ = nullptr;
     QDoubleSpinBox* flatSize_ = nullptr;
+
+    struct LayerWidgets {
+        QComboBox* list = nullptr;
+        QPushButton *material = nullptr, *albedo = nullptr, *normal = nullptr, *tint = nullptr;
+        QLabel *materialLabel = nullptr, *albedoLabel = nullptr, *normalLabel = nullptr;
+        QDoubleSpinBox *strength = nullptr, *tiling = nullptr;
+    };
+    LayerWidgets layers_;
+    int layerEdit_ = 0;
 
     struct FoliageWidgets {
         QComboBox* list = nullptr;
@@ -183,6 +194,36 @@ class QtTerrainPanel final : public QWidget {
             "Release commits one undo step and updates collision.");
         terrainLayout->addWidget(brushHint);
 
+        auto* layerBox = new QGroupBox("Material layers");
+        auto* layerForm = new QFormLayout(layerBox);
+        layers_.list = new QComboBox;
+        layers_.list->addItems({"Layer 1", "Layer 2", "Layer 3", "Layer 4"});
+        layerForm->addRow("Layer", layers_.list);
+        layers_.material = new QPushButton("Material asset…");
+        layers_.materialLabel = new QLabel("(none)");
+        layers_.materialLabel->setTextFormat(Qt::PlainText);
+        layerForm->addRow(layers_.material, layers_.materialLabel);
+        layers_.albedo = new QPushButton("Albedo texture…");
+        layers_.albedoLabel = new QLabel("(none)");
+        layers_.albedoLabel->setTextFormat(Qt::PlainText);
+        layerForm->addRow(layers_.albedo, layers_.albedoLabel);
+        layers_.normal = new QPushButton("Normal map…");
+        layers_.normalLabel = new QLabel("(none)");
+        layers_.normalLabel->setTextFormat(Qt::PlainText);
+        layerForm->addRow(layers_.normal, layers_.normalLabel);
+        layers_.strength = spin(layerBox, 0, 4, .05, 2);
+        layerForm->addRow("Normal strength", layers_.strength);
+        layers_.tiling = spin(layerBox, .1, 1000, .1, 1);
+        layerForm->addRow("Tiles per reference span", layers_.tiling);
+        layers_.tint = new QPushButton("Tint…");
+        layerForm->addRow(layers_.tint);
+        auto* layerHint = label(layerBox);
+        layerHint->setText("A material asset supplies albedo and normal maps; the direct map "
+                           "fields apply when no material is selected. Tint, strength and "
+                           "tiling multiply the material settings.");
+        layerForm->addRow(layerHint);
+        terrainLayout->addWidget(layerBox);
+
         auto* settings = new QGroupBox("Terrain asset");
         auto* settingsForm = new QFormLayout(settings);
         size_ = spin(settings, 1, 10000, 1, 1);
@@ -285,6 +326,46 @@ class QtTerrainPanel final : public QWidget {
             layerIndex_ = index;
         });
         connect(brushEnabled_, &QCheckBox::toggled, this, [this] { accumulator_ = 0; });
+        connect(
+            layers_.list, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
+                layerEdit_ = index;
+                refreshLayers();
+            });
+        connect(layers_.material, &QPushButton::clicked, this, [this] { chooseLayerAsset(0); });
+        connect(layers_.albedo, &QPushButton::clicked, this, [this] { chooseLayerAsset(1); });
+        connect(layers_.normal, &QPushButton::clicked, this, [this] { chooseLayerAsset(2); });
+        connect(layers_.strength, &QDoubleSpinBox::editingFinished, this, [this] {
+            editLayer(
+                [this](Terrains::Layer& layer) { layer.normalStrength = value(layers_.strength); });
+        });
+        connect(layers_.tiling, &QDoubleSpinBox::editingFinished, this, [this] {
+            editLayer([this](Terrains::Layer& layer) { layer.tiling = value(layers_.tiling); });
+        });
+        connect(layers_.tint, &QPushButton::clicked, this, [this] {
+            auto& world = world_();
+            const auto entity = selected_();
+            if (!world.alive(entity) || !world.has<Terrain>(entity)) {
+                return;
+            }
+            auto& terrain = world.get<Terrain>(entity);
+            if (!terrain.data) {
+                return;
+            }
+            const auto& current = terrain.data->layers[size_t(layerEdit_)].color;
+            const QColor initial =
+                QColorDialog::getColor(QColor::fromRgbF(std::clamp(current.x, 0.f, 1.f),
+                                                        std::clamp(current.y, 0.f, 1.f),
+                                                        std::clamp(current.z, 0.f, 1.f)),
+                                       this,
+                                       "Layer tint");
+            if (!initial.isValid()) {
+                return;
+            }
+            editLayer([initial](Terrains::Layer& layer) {
+                layer.color = {
+                    float(initial.redF()), float(initial.greenF()), float(initial.blueF())};
+            });
+        });
 
         connect(applySize, &QPushButton::clicked, this, [this] {
             auto& world = world_();
@@ -706,6 +787,86 @@ class QtTerrainPanel final : public QWidget {
         widgets.maxScale->setValue(prototype.maxScale);
         widgets.distance->setValue(prototype.distance);
     }
+    void refreshLayers() {
+        auto& world = world_();
+        const auto entity = selected_();
+        const bool valid =
+            world.alive(entity) && world.has<Terrain>(entity) && world.get<Terrain>(entity).data;
+        if (!valid) {
+            layers_.materialLabel->setText("(none)");
+            layers_.albedoLabel->setText("(none)");
+            layers_.normalLabel->setText("(none)");
+            return;
+        }
+        const auto& layer = world.get<Terrain>(entity).data->layers[size_t(layerEdit_)];
+        const QSignalBlocker a(layers_.list), b(layers_.strength), c(layers_.tiling);
+        layers_.list->setCurrentIndex(layerEdit_);
+        layers_.materialLabel->setText(
+            layer.material.empty() ? "(none)" : QString::fromStdString(layer.material));
+        layers_.albedoLabel->setText(layer.texture.empty() ? "(none)"
+                                                           : QString::fromStdString(layer.texture));
+        layers_.normalLabel->setText(
+            layer.normalMap.empty() ? "(none)" : QString::fromStdString(layer.normalMap));
+        layers_.strength->setValue(layer.normalStrength);
+        layers_.tiling->setValue(layer.tiling);
+    }
+    void editLayer(const std::function<void(Terrains::Layer&)>& apply) {
+        auto& world = world_();
+        const auto entity = selected_();
+        if (!world.alive(entity) || !world.has<Terrain>(entity)) {
+            return;
+        }
+        auto& terrain = world.get<Terrain>(entity);
+        if (!terrain.data) {
+            return;
+        }
+        commit_();
+        Terrains::writable(terrain);
+        apply(terrain.data->layers[size_t(layerEdit_)]);
+        terrain.data->revision = Terrains::nextRevision();
+        commit_();
+        changed_();
+        refreshLayers();
+    }
+    void chooseLayerAsset(int field) {
+        const auto chosen = QFileDialog::getOpenFileName(
+            this,
+            field == 0   ? "Choose material asset"
+            : field == 1 ? "Choose albedo texture"
+                         : "Choose normal map",
+            QString::fromStdString(assetRoot_.u8string()),
+            field == 0 ? "Material (*.mat)"
+                       : "Texture (*.png *.jpg *.jpeg *.bmp *.tga *.hdr *.lehdr *.letex)");
+        if (chosen.isEmpty()) {
+            return;
+        }
+        const auto relative =
+            std::filesystem::weakly_canonical(std::filesystem::u8path(chosen.toStdString()))
+                .lexically_relative(std::filesystem::weakly_canonical(assetRoot_));
+        if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
+            status_->setText("Choose an asset inside this project's Assets folder");
+            return;
+        }
+        const auto path = relative.generic_string();
+        const bool valid = field == 0 ? materialAsset(path) : materialTexturePath(path);
+        if (!valid) {
+            status_->setText(field == 0 ? "Unsupported material asset"
+                                        : "Unsupported texture format");
+            return;
+        }
+        editLayer([field, path](Terrains::Layer& layer) {
+            if (field == 0) {
+                layer.material = path;
+            } else if (field == 1) {
+                layer.texture = path;
+                layer.textureLease = {};
+            } else {
+                layer.normalMap = path;
+            }
+            layer.materialLease.reset();
+        });
+        status_->setText("Layer material updated; changes are saved with the .terrain asset.");
+    }
 
   public:
     QtTerrainPanel(QWidget* parent,
@@ -760,6 +921,7 @@ class QtTerrainPanel final : public QWidget {
         }
         rebuildFoliage(false);
         rebuildFoliage(true);
+        refreshLayers();
         status_->setText("Terrain tools apply to the selected object. Strokes are recorded in "
                          "scene Undo; the .terrain asset is saved explicitly.");
     }
