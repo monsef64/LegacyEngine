@@ -115,21 +115,17 @@ build. Review Qt deployment, platform plugins and licensing before distribution.
 
 ## Remaining migration work — not complete
 
-- Production release/default-editor integration and dirty tracking for future
-  asset/terrain/animation/script authoring tools (tracked with those migrations).
-- Specialized Inspector widgets, skinned/deformed and alpha-cutout-aware picking,
-  and full interactive viewport/driver validation.
-- Terrain painting/sculpting/edge tools, river editing and foliage authoring.
-- Material/model/texture/skybox viewers and import/conversion controls.
-- Animation timeline/controller graph, script editor/debugging and runtime tools.
-- Physics/audio/scripting simulation and Play/Pause/Stop; component settings are
-  editable but their runtime systems are not orchestrated by the Qt shell yet.
-- Navigation, lightmap and occlusion bake windows; asset Trash/rename/conflict UI;
-  native Qt export UI and its worker lifecycle.
-- Runtime camera post-effect selection, animation/particle simulation and
-  comprehensive context-recreation/driver validation.
-- Full Aero styling, Qt deployment packages, accessibility/keyboard audits and
-  performance comparisons against the existing ImGui editor.
+- Production release/default-editor integration: the Qt editor is still the
+  opt-in `LEGACY_BUILD_QT_EDITOR` target beside the ImGui editor, which stays
+  the default until the release integration lands.
+- The legacy theme catalogue and custom `.toml` themes (the Qt editor has its
+  own three styles in **Editor preferences**).
+- The selected-camera picture-in-picture preview in the viewport.
+- Full interactive viewport/driver validation across GPUs, context recreation
+  and remote desktops.
+- Qt deployment packages for Windows and macOS (only the Linux Qt test package
+  exists), accessibility/keyboard audits and performance comparisons against
+  the ImGui editor.
 
 Keep shipping targets intact until these items are migrated and validated.
 
@@ -1499,3 +1495,57 @@ Still ImGui-only: the legacy theme catalogue (the Qt editor has its own three
 styles in **Editor preferences**). Discord RPC is already available to scripts
 during Qt Play through the shared Luau runtime; only the settings dialog
 differs (it is modal instead of a window).
+
+## Parity follow-up: gizmo icons, debug overlays, Help, FPS, orientation widget
+
+- **Component gizmo icons.** The viewport draws the legacy component icons
+  (`data/editor/gizmos`) for lights, cameras, colliders, audio, particles,
+  raycast and other components, inheriting the parent's icon when an object has
+  none, sorted by depth and dimmed on inactive objects. **Editor preferences**
+  has *Component icons*, *Component icons in Game view*, *Icon size* and
+  *Icon opacity*.
+- **Debug overlays.** **View → Always show colliders** draws every collider
+  faintly while editing; the selected object's vehicle, collider, decal
+  projector, raycast, audio and camera shapes are drawn as well. **View → Show
+  Game colliders** draws all colliders during Play. *Raycast line thickness*
+  is a saved preference.
+- **Help and FPS.** The **Help** menu opens the documentation and the Luau
+  script reference (built manual beside the executable, engine data or GitHub)
+  and an **About** box with the engine version. **View → Show FPS** adds a
+  frame-rate readout to the status bar.
+- **Orientation widget.** The top-right corner of the viewport shows the six
+  axis ends; click one to snap the editor camera to that axis, click the centre
+  to toggle orthographic view, drag to orbit.
+
+## Parity follow-up: particle preview, navmesh display, autocomplete, prefab mode
+
+**Particle preview.** Selecting an object with a `ParticleSystem` shows a
+**Particle preview** panel in the viewport's bottom-right corner with
+Play/Pause/Resume, Stop, Restart, a playback-speed control, the elapsed time
+and the live/max particle counts. While Play is not running, the editor steps
+the selected emitter at that speed (a system with *play on awake* starts by
+itself); other emitters stay cleared, as in the legacy editor. Playback state
+is runtime data: previewing never marks the document dirty. The preview has no
+physics scene, so previewed particles do not collide; they do during Play.
+
+**Navmesh display.** **View → Show navmesh** draws the level's baked
+navigation mesh (world-space line edges) over the scene while editing; it is
+switched on automatically after a bake, like the legacy Navigation window's
+*Show navmesh in Scene*.
+
+**Script autocomplete.** The Luau script editor completes what is typed: the
+engine API (globals, callbacks and types from `data/luau-api.json`), members
+after `.` or `:` from the Luau type definitions, the exported types and
+functions of the project's own scripts and the variables in the open file.
+Choose with **↑/↓**, accept with **Enter** or **Tab**, close with **Esc**.
+
+**Prefab mode.** The context menu of a `.prefab` asset has **Edit prefab…**.
+The level is parked and the Hierarchy, Scene, Inspector, Undo and Create menu
+edit the prefab alone; the window title reads `Prefab: <asset>`. Objects
+created, pasted or placed while editing join the prefab's root. **Save
+(Ctrl+S)** becomes **Save prefab**: it writes the asset and refreshes its
+instances in the parked level (save the level to keep those updates). **File →
+Exit prefab mode** returns to the level with its selection, camera and Undo
+history; unsaved prefab edits are confirmed first. Project files, other
+scenes, Play, baking and export wait until prefab mode ends, as in the legacy
+editor.
