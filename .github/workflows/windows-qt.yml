@@ -57,7 +57,7 @@ jobs:
       - name: Package Qt editor for testing
         run: |
           set -euo pipefail
-          python tools/ci/report_failure.py bash tools/ci/package_windows_qt.sh
+          bash tools/ci/package_windows_qt.sh
 
       - name: Create downloadable archive
         shell: pwsh
