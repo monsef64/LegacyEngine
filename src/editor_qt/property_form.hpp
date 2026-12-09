@@ -79,6 +79,10 @@ class QtPropertyForm final : public QScrollArea {
             return;
         }
         auto label = QString::fromStdString(key);
+        if ((component_ == "River" || component_ == "Water") && key == "editCurve") {
+            label = "Edit curve in viewport (drag points, Shift-click inserts, "
+                    "right-click deletes)";
+        }
         if (component_ == "CameraEffects") {
             for (const auto& spec : CameraFx::boolFields) {
                 if (key == spec.name) {

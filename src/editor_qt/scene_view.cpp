@@ -6,6 +6,7 @@
 #include "core/hierarchy.hpp"
 #include "editor/scene_picking.hpp"
 #include "editor_qt/play_mode.hpp"
+#include "effects/environment.hpp"
 #include "rendering/graphics_context.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/shader_data.hpp"
@@ -323,6 +324,13 @@ void QtSceneView::selectRectangle(QRectF rectangle, Qt::KeyboardModifiers modifi
     selectHits(hits, modifiers);
 }
 void QtSceneView::cancelManipulation() {
+    if (riverDragging_) {
+        riverDragging_ = false;
+        riverPoint_ = -1;
+        if (riverCommit) {
+            riverCommit();
+        }
+    }
     if (terrainEdgeDragging_) {
         finishTerrainEdgeDrag();
     }
@@ -524,6 +532,52 @@ void QtSceneView::finishTerrainEdgeDrag() {
     if (terrainEdgeFinished) {
         terrainEdgeFinished();
     }
+}
+void QtSceneView::drawRiverOverlay(QPainter& painter) {
+    riverPoints_.clear();
+    const auto* river = world_.tryGet<River>(selected_);
+    const auto* transform = world_.tryGet<Transform>(selected_);
+    if (!river || !transform || !river->editCurve || !Environment::valid(*river)) {
+        return;
+    }
+    auto worldPoint = [&](Vec3 local) {
+        return transform->position + rotateVector(transform->rotation, local * transform->scale);
+    };
+    QPolygonF curve;
+    for (int i = 0; i <= 128; ++i) {
+        QPointF screen;
+        if (project(worldPoint(Environment::curve(*river, float(i) / 128.f)), screen)) {
+            curve.append(screen);
+        }
+    }
+    if (curve.size() > 1) {
+        painter.setPen(QPen(QColor(55, 210, 245, 230), 2));
+        painter.drawPolyline(curve);
+    }
+    for (const auto& local : river->points) {
+        QPointF screen;
+        if (project(worldPoint(local), screen)) {
+            riverPoints_.append(screen);
+        }
+    }
+    painter.setPen(QPen(QColor(20, 30, 40, 220), 1));
+    painter.setBrush(QColor(120, 220, 255));
+    for (const auto& point : riverPoints_) {
+        painter.drawEllipse(point, 5, 5);
+    }
+}
+bool QtSceneView::riverPointAt(QPointF position, int& index) const {
+    index = -1;
+    float nearest = 12.f * 12.f;
+    for (int i = 0; i < riverPoints_.size(); ++i) {
+        const auto delta = position - riverPoints_[i];
+        const float distance = screenDot(delta, delta);
+        if (distance < nearest) {
+            nearest = distance;
+            index = i;
+        }
+    }
+    return index >= 0;
 }
 void QtSceneView::pick(QPointF position, Qt::KeyboardModifiers modifiers) {
     if (!ready_ || !backend_) {
@@ -773,6 +827,7 @@ void QtSceneView::drawOverlay() {
             painter.drawEllipse(terrainEdgeHandles_[side], active ? 6 : 4, active ? 6 : 4);
         }
     }
+    drawRiverOverlay(painter);
     if (marquee_ && dragged_) {
         painter.setPen(QPen(QColor(125, 195, 255), 1, Qt::DashLine));
         painter.setBrush(QColor(80, 150, 230, 35));
@@ -903,6 +958,78 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
         feedPlayButton(event->button(), true);
         event->accept();
         return;
+    }
+    if (event->button() == Qt::RightButton && !(event->modifiers() & Qt::AltModifier)) {
+        int index = -1;
+        if (riverPointAt(event->position(), index)) {
+            auto* river = world_.tryGet<River>(selected_);
+            if (river && river->points.size() > 2) {
+                if (riverCommit) {
+                    riverCommit();
+                }
+                river->points.erase(river->points.begin() + index);
+                if (riverChanged) {
+                    riverChanged();
+                }
+                update();
+            }
+            event->accept();
+            return;
+        }
+    }
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier) &&
+        !(event->modifiers() & Qt::AltModifier)) {
+        auto* river = world_.tryGet<River>(selected_);
+        auto* transform = world_.tryGet<Transform>(selected_);
+        int index = -1;
+        if (river && transform && river->editCurve && riverPointAt(event->position(), index) &&
+            river->points.size() < 64) {
+            const Vec3 anchor =
+                transform->position +
+                rotateVector(transform->rotation, river->points[size_t(index)] * transform->scale);
+            Vec3 hit;
+            if (planePoint(
+                    event->position(), anchor, normalize(camera_.position() - anchor), hit)) {
+                const Quat inverse{-transform->rotation.x,
+                                   -transform->rotation.y,
+                                   -transform->rotation.z,
+                                   transform->rotation.w};
+                auto local = rotateVector(inverse, hit - transform->position);
+                local = {local.x / transform->scale.x,
+                         local.y / transform->scale.y,
+                         local.z / transform->scale.z};
+                if (Environment::finite(local)) {
+                    if (riverCommit) {
+                        riverCommit();
+                    }
+                    river->points.insert(river->points.begin() + index + 1, local);
+                    if (riverChanged) {
+                        riverChanged();
+                    }
+                    update();
+                }
+            }
+            event->accept();
+            return;
+        }
+    }
+    if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier)) {
+        int index = -1;
+        auto* river = world_.tryGet<River>(selected_);
+        auto* transform = world_.tryGet<Transform>(selected_);
+        if (river && transform && river->editCurve && riverPointAt(event->position(), index)) {
+            riverDragging_ = true;
+            riverPoint_ = index;
+            riverAnchor_ =
+                transform->position +
+                rotateVector(transform->rotation, river->points[size_t(index)] * transform->scale);
+            riverNormal_ = normalize(camera_.position() - riverAnchor_);
+            if (riverCommit) {
+                riverCommit();
+            }
+            event->accept();
+            return;
+        }
     }
     if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
         !terrainEdgeDragging_) {
@@ -1056,6 +1183,31 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     previous_ = event->position();
     if (screenDot(previous_ - press_, previous_ - press_) > 16) {
         dragged_ = true;
+    }
+    if (riverDragging_) {
+        auto* river = world_.tryGet<River>(selected_);
+        auto* transform = world_.tryGet<Transform>(selected_);
+        Vec3 hit;
+        if (river && transform && riverPoint_ >= 0 &&
+            planePoint(event->position(), riverAnchor_, riverNormal_, hit)) {
+            const Quat inverse{-transform->rotation.x,
+                               -transform->rotation.y,
+                               -transform->rotation.z,
+                               transform->rotation.w};
+            auto local = rotateVector(inverse, hit - transform->position);
+            local = {local.x / transform->scale.x,
+                     local.y / transform->scale.y,
+                     local.z / transform->scale.z};
+            if (Environment::finite(local)) {
+                river->points[size_t(riverPoint_)] = local;
+                if (riverChanged) {
+                    riverChanged();
+                }
+            }
+        }
+        update();
+        event->accept();
+        return;
     }
     if (terrainEdgeDragging_) {
         updateTerrainEdgeDrag(event->position());
@@ -1229,6 +1381,16 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
 void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
     if (playCaptured_ && play_) {
         feedPlayButton(event->button(), false);
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && riverDragging_) {
+        riverDragging_ = false;
+        riverPoint_ = -1;
+        if (riverCommit) {
+            riverCommit();
+        }
+        update();
         event->accept();
         return;
     }

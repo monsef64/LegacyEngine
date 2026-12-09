@@ -106,6 +106,10 @@ class QtSceneView final : public QOpenGLWidget {
     // game camera instead of the editor orbit camera and authoring overlays are
     // suppressed. The host owns cursor capture through setPlayMode().
     std::function<bool(Mat4&, Vec3&, const CameraEffects**, std::uint64_t&)> playCamera;
+    // River curve editing. The host commits Undo at the start and end of a
+    // gesture and marks the document dirty while a point moves.
+    std::function<void()> riverCommit;
+    std::function<void()> riverChanged;
     void setPlayMode(QtPlayMode* play) {
         play_ = play;
     }
@@ -199,6 +203,12 @@ class QtSceneView final : public QOpenGLWidget {
     std::array<Vec3, 4> terrainEdgeWorld_{};
     std::array<bool, 4> terrainEdgeVisible_{};
     QtPlayMode* play_ = nullptr;
+    bool riverDragging_ = false;
+    int riverPoint_ = -1;
+    Vec3 riverAnchor_{}, riverNormal_{};
+    QVector<QPointF> riverPoints_;
+    void drawRiverOverlay(QPainter& painter);
+    bool riverPointAt(QPointF position, int& index) const;
     bool playCaptured_ = false, playFrame_ = false;
     QPointF playLast_{};
     void feedPlayButton(Qt::MouseButton button, bool down);

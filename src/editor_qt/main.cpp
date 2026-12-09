@@ -1849,6 +1849,12 @@ class QtEditor final : public QMainWindow {
         };
         scene_->terrainReleased = [this] { terrainPanel_->release(); };
         scene_->terrainRing = [this](Vec3 hit) { return terrainPanel_->ring(hit); };
+        scene_->riverCommit = [this] {
+            if (history_) {
+                history_->commit(world_, selected_);
+            }
+        };
+        scene_->riverChanged = [this] { terrainEdited(); };
         scene_->terrainEdgeCommit = [this] {
             if (history_) {
                 history_->commit(world_, selected_);
