@@ -26,6 +26,16 @@ def run(*command):
                                    errors='replace').strip()
 
 
+# This is a native Windows Python inside an MSYS2 shell: /ucrt64 and the other
+# MSYS roots exist only for MSYS programs, so every such path is converted.
+def windows_path(msys_path):
+    return Path(run('cygpath', '-w', msys_path))
+
+
+def msys_path(path):
+    return run('cygpath', '-u', str(path))
+
+
 deploy = next((shutil.which(name) for name in
                ('windeployqt-qt6', 'windeployqt6', 'windeployqt') if shutil.which(name)), None)
 if not deploy:
@@ -36,13 +46,12 @@ subprocess.run([deploy, '--release', '--no-translations', '--no-system-d3d-compi
                 '--no-compiler-runtime', str(root / 'LegacyEngineQt.exe')], check=True)
 
 # The MinGW environment MSYS2 activated for this job owns the Qt runtime.
-prefix = Path(os.environ.get('MSYSTEM_PREFIX', '/ucrt64'))
-license_root = prefix / 'share/licenses'
+license_root = windows_path(os.environ.get('MSYSTEM_PREFIX', '/ucrt64') + '/share/licenses')
 copied = {}
 queue = sorted(root.glob('*.exe')) + sorted(root.rglob('*.dll'))
 while queue:
     binary = queue.pop()
-    listing = run('ldd', str(binary))
+    listing = run('ldd', msys_path(binary))
     if 'not found' in listing:
         raise RuntimeError(f'Unresolved runtime dependency for {binary}:\n{listing}')
     for line in listing.splitlines():
@@ -55,19 +64,19 @@ while queue:
         key = name.lower()
         if key in copied:
             continue
-        source = Path(location)
-        copied[key] = source
+        source = windows_path(location)
+        copied[key] = location  # The MSYS form, for pacman below.
         destination = root / name
         if source.resolve() != destination.resolve():
             shutil.copy2(source, destination)
         queue.append(destination)
 
 notices_packages = set()
-for source in copied.values():
-    owner = subprocess.run(['pacman', '-Qo', str(source)], text=True, encoding='utf-8',
+for location in copied.values():
+    owner = subprocess.run(['pacman', '-Qo', location], text=True, encoding='utf-8',
                            errors='replace', stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     if owner.returncode != 0:
-        raise RuntimeError(f'No package owns the bundled library {source}')
+        raise RuntimeError(f'No package owns the bundled library {location}')
     # "<path> is owned by <package> <version>"
     fields = owner.stdout.strip().rsplit(' is owned by ', 1)[-1].split()
     package = fields[0]
