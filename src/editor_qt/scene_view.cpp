@@ -4,6 +4,7 @@
 // clang-format on
 #include "editor_qt/scene_view.hpp"
 #include "core/hierarchy.hpp"
+#include "editor/rotation_editor.hpp"
 #include "editor/scene_picking.hpp"
 #include "editor_qt/play_mode.hpp"
 #include "effects/environment.hpp"
@@ -16,6 +17,7 @@
 #include <QCoreApplication>
 #include <QCursor>
 #include <QFocusEvent>
+#include <QFontMetrics>
 #include <QKeyEvent>
 #include <QLinearGradient>
 #include <QMouseEvent>
@@ -324,6 +326,9 @@ void QtSceneView::selectRectangle(QRectF rectangle, Qt::KeyboardModifiers modifi
     selectHits(hits, modifiers);
 }
 void QtSceneView::cancelManipulation() {
+    if (lightDragging_) {
+        finishLightDrag();
+    }
     if (riverDragging_) {
         riverDragging_ = false;
         riverPoint_ = -1;
@@ -565,6 +570,138 @@ void QtSceneView::drawRiverOverlay(QPainter& painter) {
     for (const auto& point : riverPoints_) {
         painter.drawEllipse(point, 5, 5);
     }
+}
+void QtSceneView::drawLightOverlay(QPainter& painter) {
+    lightHandles_.clear();
+    lightHandleAxes_.clear();
+    lightHandleOrigins_.clear();
+    lightHandleFactors_.clear();
+    lightHandleCone_.clear();
+    const auto* point = world_.tryGet<PointLight>(selected_);
+    const auto* spot = world_.tryGet<SpotLight>(selected_);
+    const auto* sun = world_.tryGet<DirectionalLight>(selected_);
+    const auto* transform = world_.tryGet<Transform>(selected_);
+    if ((!point && !spot && !sun) || !transform) {
+        return;
+    }
+    const float range = point ? point->range : spot ? spot->range : 2.f;
+    const auto forward = rotateVector(normalize(transform->rotation), {0, 0, -1});
+    const auto right = rotateVector(normalize(transform->rotation), {1, 0, 0});
+    const auto up = rotateVector(normalize(transform->rotation), {0, 1, 0});
+    const float tangent = spot ? std::tan(radians(spot->outerAngle)) : 0.f;
+    painter.setPen(QPen(QColor(255, 209, 80, 180), 1.5));
+    auto line = [&](Vec3 a, Vec3 b) {
+        QPointF from, to;
+        if (project(a, from) && project(b, to)) {
+            painter.drawLine(from, to);
+        }
+    };
+    auto ring = [&](Vec3 center, Vec3 x, Vec3 y, float radius) {
+        QPointF previous;
+        bool last = false;
+        for (int i = 0; i <= 32; ++i) {
+            const float angle = float(i) / 32.f * 6.2831853f;
+            QPointF screen;
+            if (project(center + (x * std::cos(angle) + y * std::sin(angle)) * radius, screen)) {
+                if (last) {
+                    painter.drawLine(previous, screen);
+                }
+                previous = screen;
+                last = true;
+            } else {
+                last = false;
+            }
+        }
+    };
+    if (point) {
+        ring(transform->position, right, up, range);
+        ring(transform->position, right, forward, range);
+        ring(transform->position, up, forward, range);
+    } else if (spot) {
+        const auto center = transform->position + forward * range;
+        ring(center, right, up, tangent * range);
+        line(transform->position, center + up * (tangent * range));
+        line(transform->position, center - up * (tangent * range));
+        line(transform->position, center + right * (tangent * range));
+        line(transform->position, center - right * (tangent * range));
+    } else {
+        line(transform->position, transform->position + forward * 2);
+    }
+    const int count = sun ? 1 : spot ? 2 : 6;
+    for (int i = 0; i < count; ++i) {
+        Vec3 axis = right, origin = transform->position;
+        float factor = 1, value = range;
+        if (sun) {
+            axis = forward;
+            value = 2;
+        } else if (spot) {
+            if (i == 0) {
+                axis = forward + up * tangent;
+                factor = std::sqrt(dot(axis, axis));
+                axis = axis * (1 / factor);
+                value *= factor;
+            } else {
+                origin = origin + forward * range;
+                value = tangent * range;
+            }
+        } else {
+            const Vec3 axes[]{right, up, forward, right * -1.f, up * -1.f, forward * -1.f};
+            axis = axes[i];
+        }
+        QPointF screen;
+        if (!project(origin + axis * value, screen)) {
+            continue;
+        }
+        lightHandles_.append(screen);
+        lightHandleAxes_.push_back(axis);
+        lightHandleOrigins_.push_back(origin);
+        lightHandleFactors_.push_back(factor);
+        lightHandleCone_.push_back(spot && i == 1 ? 1 : 0);
+    }
+    const int hovered = lightDragging_ ? lightDrag_ : lightHandleAt(mapFromGlobal(QCursor::pos()));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(255, 209, 80));
+    for (qsizetype i = 0; i < lightHandles_.size(); ++i) {
+        const qreal radius = hovered == i ? 6 : 4;
+        painter.drawEllipse(lightHandles_[i], radius, radius);
+    }
+    painter.setBrush(Qt::NoBrush);
+    // While dragging the list is rebuilt every frame, so keep the index in range.
+    if (hovered >= 0 && hovered < qsizetype(lightHandleCone_.size())) {
+        const QString hint = sun                                 ? "Drag to aim at world geometry"
+                             : lightHandleCone_[size_t(hovered)] ? "Drag cone radius"
+                                                                 : "Drag light range";
+        const QRectF box(lightHandles_[hovered] + QPointF(14, -26),
+                         QSizeF(painter.fontMetrics().horizontalAdvance(hint) + 12, 20));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(20, 30, 40, 215));
+        painter.drawRoundedRect(box, 4, 4);
+        painter.setPen(Qt::white);
+        painter.drawText(box, Qt::AlignCenter, hint);
+        painter.setBrush(Qt::NoBrush);
+    }
+}
+
+int QtSceneView::lightHandleAt(QPointF position) const {
+    qsizetype index = -1;
+    float nearest = 9.f * 9.f;
+    for (qsizetype i = 0; i < lightHandles_.size(); ++i) {
+        const auto delta = position - lightHandles_[i];
+        const float distance = screenDot(delta, delta);
+        if (distance < nearest) {
+            nearest = distance;
+            index = i;
+        }
+    }
+    return int(index);
+}
+void QtSceneView::finishLightDrag() {
+    lightDragging_ = false;
+    lightDrag_ = -1;
+    if (manipulationFinished) {
+        manipulationFinished(true);
+    }
+    update();
 }
 bool QtSceneView::riverPointAt(QPointF position, int& index) const {
     index = -1;
@@ -828,6 +965,7 @@ void QtSceneView::drawOverlay() {
         }
     }
     drawRiverOverlay(painter);
+    drawLightOverlay(painter);
     if (marquee_ && dragged_) {
         painter.setPen(QPen(QColor(125, 195, 255), 1, Qt::DashLine));
         painter.setBrush(QColor(80, 150, 230, 35));
@@ -958,6 +1096,23 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
         feedPlayButton(event->button(), true);
         event->accept();
         return;
+    }
+    if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier)) {
+        const int index = lightHandleAt(event->position());
+        if (index >= 0) {
+            lightDragging_ = true;
+            lightDrag_ = index;
+            lightDragCone_ = lightHandleCone_[size_t(index)] != 0;
+            lightDragOrigin_ = lightHandleOrigins_[size_t(index)];
+            lightDragAxis_ = lightHandleAxes_[size_t(index)];
+            lightDragFactor_ = lightHandleFactors_[size_t(index)];
+            if (manipulationStarted) {
+                manipulationStarted();
+            }
+            update();
+            event->accept();
+            return;
+        }
     }
     if (event->button() == Qt::RightButton && !(event->modifiers() & Qt::AltModifier)) {
         int index = -1;
@@ -1184,6 +1339,64 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     if (screenDot(previous_ - press_, previous_ - press_) > 16) {
         dragged_ = true;
     }
+    if (!(event->buttons() & Qt::LeftButton)) {
+        const int hovered = lightHandleAt(event->position());
+        if (hovered != lightHover_) {
+            lightHover_ = hovered;
+            update();
+        }
+    }
+    if (lightDragging_) {
+        const auto ray = camera_.rayThrough(float(event->position().x()) / std::max(1, width()),
+                                            float(event->position().y()) / std::max(1, height()),
+                                            float(width()) / std::max(1, height()));
+        bool changed = false;
+        auto* transform = world_.tryGet<Transform>(selected_);
+        if (world_.has<DirectionalLight>(selected_)) {
+            float distance = 10000;
+            AssetManager assets;
+            assets.root = assetRoot_;
+            if (transform && ScenePicking::pick(world_, assets, ray, distance, {}, 2) != Entity{}) {
+                const auto delta = ray.origin + ray.direction * distance - transform->position;
+                if (dot(delta, delta) > 1e-8f) {
+                    const auto d = normalize(delta);
+                    transform->rotation =
+                        rotationFromEuler({std::asin(std::clamp(d.y, -1.f, 1.f)) * 180 / kPi,
+                                           std::atan2(-d.x, -d.z) * 180 / kPi,
+                                           0});
+                    changed = true;
+                }
+            }
+        } else {
+            // Closest point between the mouse ray and the handle's drag line.
+            const auto delta = lightDragOrigin_ - ray.origin;
+            const float parallel = dot(lightDragAxis_, ray.direction);
+            const float denom = 1 - parallel * parallel;
+            if (denom > 1e-5f) {
+                const float parameter =
+                    (parallel * dot(delta, ray.direction) - dot(delta, lightDragAxis_)) / denom;
+                if (auto* spot = world_.tryGet<SpotLight>(selected_); spot && lightDragCone_) {
+                    spot->outerAngle =
+                        std::clamp(std::atan2(std::max(0.f, parameter), spot->range) * 180 / kPi,
+                                   spot->innerAngle + .01f,
+                                   85.f);
+                    changed = true;
+                } else if (auto* light = world_.tryGet<PointLight>(selected_)) {
+                    light->range = std::clamp(parameter / lightDragFactor_, .1f, 10000.f);
+                    changed = true;
+                } else if (auto* light = world_.tryGet<SpotLight>(selected_)) {
+                    light->range = std::clamp(parameter / lightDragFactor_, .1f, 10000.f);
+                    changed = true;
+                }
+            }
+        }
+        if (changed && manipulationPreview) {
+            manipulationPreview();
+        }
+        update();
+        event->accept();
+        return;
+    }
     if (riverDragging_) {
         auto* river = world_.tryGet<River>(selected_);
         auto* transform = world_.tryGet<Transform>(selected_);
@@ -1381,6 +1594,11 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
 void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
     if (playCaptured_ && play_) {
         feedPlayButton(event->button(), false);
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && lightDragging_) {
+        finishLightDrag();
         event->accept();
         return;
     }

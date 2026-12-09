@@ -2232,7 +2232,10 @@ class QtEditor final : public QMainWindow {
                 dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
                 updateTitle();
             }
-            refreshInspector(false);
+            // Full refresh: light handle drags edit component values (range,
+            // cone angle), which the component draft must reload. A pending
+            // (unapplied) draft is preserved by QtComponentPanel::select().
+            refreshInspector();
         };
 
         auto* focus = tools->addAction("Focus selected");

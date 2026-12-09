@@ -1295,5 +1295,17 @@ Shift-click inserts a point after the nearest one, and right-click deletes a
 point (two points are always kept). Each gesture commits one Undo entry at
 press and one at release.
 
+**Light range handles.** Selecting a light draws the legacy editor's light
+handles in the viewport: a point light shows its range sphere as three rings
+with a range handle on every axis, a spot light shows the range sphere and the
+outer cone with a range handle and a cone-radius handle, and a sun shows a
+direction arrow with a single aim handle. Left-dragging a range handle edits
+the light's `range`, dragging the spot's cone handle edits `outerAngle` (never
+below `innerAngle` or above 85 degrees), and dragging the sun's handle aims the
+light at the geometry under the cursor. Handles grow when hovered and show a
+hint label. The gesture uses the same Undo and Inspector live-update path as
+the transform gizmo: one commit at press, one at release, and the Inspector's
+component draft reloads when the drag ends (an unapplied draft is kept).
+
 Still ImGui-only: the profiler/memory windows, editor themes, the separate game
 window, in-Play level transitions and Discord RPC.

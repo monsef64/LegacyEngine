@@ -39,7 +39,7 @@ class QtSceneView final : public QOpenGLWidget {
         return space_;
     }
     bool manipulating() const {
-        return dragAxis_ >= 0;
+        return dragAxis_ >= 0 || riverDragging_ || lightDragging_;
     }
     void setPreferences(const QtEditorPreferences& preferences) {
         cancelManipulation();
@@ -208,6 +208,19 @@ class QtSceneView final : public QOpenGLWidget {
     Vec3 riverAnchor_{}, riverNormal_{};
     QVector<QPointF> riverPoints_;
     void drawRiverOverlay(QPainter& painter);
+    void drawLightOverlay(QPainter& painter);
+    // Range handles for the selected light: the sun aims at geometry, the spot
+    // cone handle edits the outer angle, every other handle edits the range.
+    int lightHandleAt(QPointF position) const;
+    void finishLightDrag();
+    QVector<QPointF> lightHandles_;
+    std::vector<Vec3> lightHandleAxes_, lightHandleOrigins_;
+    std::vector<float> lightHandleFactors_;
+    std::vector<char> lightHandleCone_;
+    bool lightDragging_ = false, lightDragCone_ = false;
+    int lightDrag_ = -1, lightHover_ = -1;
+    Vec3 lightDragOrigin_{}, lightDragAxis_{};
+    float lightDragFactor_ = 1;
     bool riverPointAt(QPointF position, int& index) const;
     bool playCaptured_ = false, playFrame_ = false;
     QPointF playLast_{};
