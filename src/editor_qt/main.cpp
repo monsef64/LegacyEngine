@@ -1681,9 +1681,11 @@ class QtEditor final : public QMainWindow {
         auto* layout = new QVBoxLayout(&dialog);
         auto* enabled = new QCheckBox("Enable Discord Rich Presence for this project");
         enabled->setChecked(settings.enabled);
+        // The runtime reads the setting when Play starts, like the legacy window.
+        enabled->setEnabled(!play_.active());
         layout->addWidget(enabled);
         auto* note = new QLabel(
-            "Project opt-in, disabled by default. Requires the Discord desktop client. Saved for the player; Qt Play-mode integration is a later migration step. This dialog does not connect to Discord.");
+            "Project opt-in, disabled by default. Requires the Discord desktop client. Scripts set DiscordRPC fields and call refresh() during Play; activity clears when Play stops. The setting is read when Play starts, so it cannot change while Play is running.");
         note->setWordWrap(true);
         layout->addWidget(note);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
@@ -2184,7 +2186,7 @@ class QtEditor final : public QMainWindow {
         auto* consoleDock = dock("Console", "qtConsole", console_, Qt::BottomDockWidgetArea);
         scene_->reportError = [this](const QString& message) { log("Viewport: " + message); };
         // The renderer's nested light/skybox/surface scopes report through this.
-        FrameProfiler::activeProfiler = &profiler_;
+        activeProfiler = &profiler_;
         profilerDock_ = new QtProfilerDock(profiler_, this);
         profilerDock_->sample = [this](QtProfilerDock::Snapshot& snapshot) {
             sampleProfiler(snapshot);
