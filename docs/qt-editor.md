@@ -1192,6 +1192,11 @@ compiler diagnostics (row, column, message) from the engine's own Luau checker,
 and jumps to a diagnostic's line on double-click. **Check (F7)** re-runs the
 checker, **Save (Ctrl+S)** writes atomically through `QSaveFile`, and **Reload**
 discards local edits. Saved changes take effect the next time Play starts.
+The editor completes what you type: the engine API (globals, callbacks and
+types from `data/luau-api.json`), members after `.` or `:` from the Luau type
+definitions, the exported types and functions of the project's own scripts and
+the variables in the current file. Choose with **↑/↓** and accept with
+**Enter** or **Tab**; **Esc** closes the list.
 Scripts remain plain project assets, so the Assets dock, rename/move, reference
 scanning and Trash all keep working on them.
 

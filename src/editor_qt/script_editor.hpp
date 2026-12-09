@@ -1,4 +1,5 @@
 #pragma once
+#include "editor_qt/script_completion.hpp"
 #include "scripting/luau_runtime.hpp"
 #include <QColor>
 #include <QDialog>
@@ -46,6 +47,8 @@ class QtScriptEditor final : public QDialog {
         editor_->setFont(font);
         editor_->setTabStopDistance(4 * QFontMetricsF(font).horizontalAdvance(' '));
         editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
+        // Autocomplete: engine API, Luau definitions, project script exports.
+        new QtScriptCompletion::Completer(editor_, assetRoot_);
         diagnostics_ = new QListWidget;
         splitter->addWidget(editor_);
         splitter->addWidget(diagnostics_);
