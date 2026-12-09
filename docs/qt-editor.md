@@ -1178,10 +1178,10 @@ cursor is warped back when it approaches the window edge. Escape releases the
 cursor without leaving Play, and F5/F6/F7 still reach the menu shortcuts.
 Script `mouseLock` requests are honoured through the same capture path.
 
-Scope notes: the separate game window, in-Play level transitions, script mouse
-hover picking and the navigation system are not wired yet; those remain for the
-Play-mode follow-up batch. Static inspection, formatting and diff checks only —
-no builds, tests or smoke checks ran for this batch.
+Scope notes: in-Play level transitions, script mouse hover picking, the
+navigation system and the separate Game window arrived in later batches
+(described below). Static inspection, formatting and diff checks only — no
+builds, tests or smoke checks ran for this batch.
 
 ### Part 9: native Luau script editor
 
@@ -1274,6 +1274,18 @@ timeline/curve editor.
 posted to scripts every frame (centre of the view while the cursor is captured)
 along with the left button press/release edges, matching the legacy editor's
 `scriptMousePick` behaviour.
+
+**Separate Game window.** The **Game** menu has a checkable **Separate Game
+window** option (set it before Play, or switch while Play runs): Play then
+opens the game in its own window while the editor viewport keeps its editing
+controls and its editor camera. The detached window's view takes over the game
+camera, the gameplay cursor capture (click to capture, Esc releases, script
+`mouseLock` requests) and keyboard input; F5/F6/F7 still mean Play/Pause/Stop
+inside it, F11 or Alt+Enter toggles fullscreen, and closing the window stops
+Play instead of discarding the session (the legacy editor requested a quit
+there). The Profiler attributes the frame to whichever view renders the game.
+Clearing the option or stopping Play closes the window and returns Play to the
+editor viewport.
 
 **Asset icons.** The Assets dock now draws a fixed type glyph per extension —
 material, texture, prefab, model, animation, controller, script, level, terrain,
@@ -1424,6 +1436,7 @@ Stop cannot restore an old snapshot over the newly opened document.
 Sampling is read-only for the scene; it only toggles the two terrain flags and
 the diagnostic switch, exactly like the legacy window.
 
-Still ImGui-only: editor themes and the separate game window. Discord RPC is
-already available to scripts during Qt Play through the shared Luau runtime;
-only the settings dialog differs (it is modal instead of a window).
+Still ImGui-only: the legacy theme catalogue (the Qt editor has its own three
+styles in **Editor preferences**). Discord RPC is already available to scripts
+during Qt Play through the shared Luau runtime; only the settings dialog
+differs (it is modal instead of a window).

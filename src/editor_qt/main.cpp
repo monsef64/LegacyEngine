@@ -23,6 +23,7 @@
 #include "editor_qt/cubemap_dialog.hpp"
 #include "editor_qt/document_viewers.hpp"
 #include "editor_qt/game_export_dialog.hpp"
+#include "editor_qt/game_window.hpp"
 #include "editor_qt/input_settings_dialog.hpp"
 #include "editor_qt/levels_panel.hpp"
 #include "editor_qt/lightmapping_dialog.hpp"
@@ -117,6 +118,10 @@ class QtEditor final : public QMainWindow {
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
     QtSceneView* scene_ = nullptr;
+    // Detached Play window (Game -> Separate Game window); it exists only
+    // while Play runs and gameView_ renders the game camera in that case.
+    QtGameWindow* gameWindow_ = nullptr;
+    QtSceneView* gameView_ = nullptr;
     QTreeWidget* hierarchy_ = nullptr;
     QLineEdit* name_ = nullptr;
     QWidget* inspector_ = nullptr;
@@ -134,6 +139,7 @@ class QtEditor final : public QMainWindow {
     QTimer* playTimer_ = nullptr;
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
+    QAction* separateGameAction_ = nullptr;
     QString lastPlayError_;
     QPlainTextEdit* console_ = nullptr;
     QFileSystemModel* files_ = nullptr;
@@ -170,6 +176,9 @@ class QtEditor final : public QMainWindow {
             return;
         }
         lastPlayError_.clear();
+        if (separateGameAction_->isChecked()) {
+            openGameWindow();
+        }
         playClock_.start();
         playTimer_->start();
         playAction_->setEnabled(false);
@@ -186,6 +195,76 @@ class QtEditor final : public QMainWindow {
         play_.pause();
         pauseAction_->setText(play_.playing() ? "Pause" : "Resume");
         scene_->update();
+        if (gameView_) {
+            gameView_->update();
+        }
+    }
+    // The detached Game window takes over the game camera, gameplay input and
+    // the frame accounting; the editor viewport keeps its editing controls.
+    void openGameWindow() {
+        if (gameWindow_ || !scene_) {
+            return;
+        }
+        auto* window = new QtGameWindow(world_, this);
+        gameWindow_ = window;
+        gameView_ = window->view();
+        auto preferences = preferences_;
+        preferences.handles = false;
+        preferences.grid.visible = false;
+        gameView_->setPreferences(preferences);
+        gameView_->setAssetRoot(assetRoot_);
+        gameView_->setShadowSettings(rendering_.shadows);
+        gameView_->setPlayMode(&play_);
+        gameView_->playCamera = [this](Mat4& vp,
+                                       Vec3& eye,
+                                       const CameraEffects** effects,
+                                       std::uint64_t& key) {
+            return playCamera(vp, eye, effects, key);
+        };
+        gameView_->reportError = [this](const QString& error) { log("Game window: " + error); };
+        gameView_->profiler = &profiler_;
+        gameView_->framePainted = scene_->framePainted;
+        scene_->profiler = nullptr;
+        scene_->framePainted = nullptr;
+        scene_->setPlayMode(nullptr);
+        window->closeRequested = [this] { stopPlay(); };
+        window->playKey = [this](int action) {
+            // The main window's menu shortcuts do not reach another window.
+            (action == 0 ? playAction_ : action == 1 ? pauseAction_ : stopAction_)->trigger();
+        };
+        window->show();
+        log("Play: the game runs in the separate Game window; the editor viewport keeps its "
+            "editing controls.");
+    }
+    void closeGameWindow() {
+        if (!gameWindow_) {
+            return;
+        }
+        gameView_->endPlayCapture();
+        gameView_->playCamera = {};
+        gameView_->setPlayMode(nullptr);
+        gameView_->profiler = nullptr;
+        gameView_->framePainted = nullptr;
+        gameView_ = nullptr;
+        auto* window = gameWindow_;
+        gameWindow_ = nullptr;
+        window->hide();
+        window->deleteLater(); // Never delete a widget from its own close event.
+        if (scene_) {
+            scene_->profiler = &profiler_;
+            scene_->framePainted = [this] { paintEnded_ = FrameProfiler::Clock::now(); };
+            scene_->setPlayMode(&play_);
+        }
+    }
+    // Chosen before Play or while it runs: the switch takes effect at once.
+    void toggleSeparateGame(bool enabled) {
+        if (play_.active()) {
+            if (enabled) {
+                openGameWindow();
+            } else {
+                closeGameWindow();
+            }
+        }
     }
     void stopPlay() {
         if (!play_.active()) {
@@ -194,6 +273,7 @@ class QtEditor final : public QMainWindow {
         if (profiler_.recording) {
             profiler_.end(); // Do not carry a half-open frame into the next session.
         }
+        closeGameWindow(); // While Play is still active, so the view releases the cursor.
         scene_->endPlayCapture();
         play_.stop(world_);
         playTimer_->stop();
@@ -222,6 +302,25 @@ class QtEditor final : public QMainWindow {
         play_.enterLevel(world_, transition);
         log(name.isEmpty() ? "Play: unloaded the current level."
                            : "Play: entered level '" + name + "'.");
+    }
+    // The active game camera for Play; false keeps the editor orbit camera.
+    bool
+    playCamera(Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
+        if (!play_.playing()) {
+            return false;
+        }
+        const auto entity = activeCamera(world_);
+        if (entity == Entity{} || !world_.has<Camera>(entity) ||
+            !world_.has<Transform>(entity)) {
+            return false;
+        }
+        const auto& camera = world_.get<Camera>(entity);
+        const auto pose = recoilCameraPose(world_, entity, world_.get<Transform>(entity));
+        vp = cameraMatrix(pose, camera);
+        eye = cameraEye(pose, camera);
+        *effects = world_.tryGet<CameraEffects>(entity);
+        key = (std::uint64_t(entity.generation) << 32) | entity.index;
+        return true;
     }
     void playFrame() {
         if (!play_.active()) {
@@ -273,6 +372,9 @@ class QtEditor final : public QMainWindow {
         // Whatever the nested scopes did not cover belongs to the game step.
         profiler_.checkpoint(ProfilePart::Game);
         scene_->update();
+        if (gameView_) {
+            gameView_->update();
+        }
     }
     // Process, GPU and memory figures for the Profiler dock.
     void sampleProfiler(QtProfilerDock::Snapshot& snapshot) {
@@ -708,7 +810,7 @@ class QtEditor final : public QMainWindow {
             if (!rendering_.error.empty()) {
                 log("Rendering settings: " + QString::fromStdString(rendering_.error));
             }
-            scene_->setShadowSettings(rendering_.shadows);
+            applyShadowSettings();
             if (openedProject) {
                 rememberProject(projectFile_);
             }
@@ -1640,12 +1742,24 @@ class QtEditor final : public QMainWindow {
         AssetManager assets;
         assets.root = assetRoot_;
         if (editQtRenderSettings(this, assets, rendering_)) {
-            scene_->setShadowSettings(rendering_.shadows);
+            applyShadowSettings();
             log("Saved rendering settings (separate from scene undo history).");
+        }
+    }
+    void applyShadowSettings() {
+        scene_->setShadowSettings(rendering_.shadows);
+        if (gameView_) {
+            gameView_->setShadowSettings(rendering_.shadows);
         }
     }
     void applyPreferences() {
         scene_->setPreferences(preferences_);
+        if (gameView_) {
+            auto preferences = preferences_;
+            preferences.handles = false;
+            preferences.grid.visible = false;
+            gameView_->setPreferences(preferences);
+        }
         if (preferences_.theme == 0) {
             qApp->setStyleSheet(glossyStyle_);
         } else if (preferences_.theme == 1) {
@@ -1920,7 +2034,7 @@ class QtEditor final : public QMainWindow {
         TextureQuality::project = 0;
         TextureQuality::compression = false;
         rendering_.applyBudget();
-        scene_->setShadowSettings(rendering_.shadows);
+        applyShadowSettings();
         history_ = std::make_unique<EditorHistory>(world_);
         savedSignature_ = projectContentState(world_, source_, scene_->camera());
         dirty_ = false;
@@ -2062,34 +2176,23 @@ class QtEditor final : public QMainWindow {
         });
         play_.setLogger([this](const std::string& text) { log(QString::fromUtf8(text.c_str())); });
         play_.setMouseLock([this](bool locked) {
-            if (!scene_) {
+            auto* view = gameView_ ? gameView_ : scene_;
+            if (!view) {
                 return false;
             }
             if (locked) {
-                scene_->beginPlayCapture();
+                view->beginPlayCapture();
             } else {
-                scene_->endPlayCapture();
+                view->endPlayCapture();
             }
             return true;
         });
         scene_->setPlayMode(&play_);
+        // The editor viewport shows the editor camera while the detached Game
+        // window renders the game.
         scene_->playCamera =
             [this](Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
-                if (!play_.playing()) {
-                    return false;
-                }
-                const auto entity = activeCamera(world_);
-                if (entity == Entity{} || !world_.has<Camera>(entity) ||
-                    !world_.has<Transform>(entity)) {
-                    return false;
-                }
-                const auto& camera = world_.get<Camera>(entity);
-                const auto pose = recoilCameraPose(world_, entity, world_.get<Transform>(entity));
-                vp = cameraMatrix(pose, camera);
-                eye = cameraEye(pose, camera);
-                *effects = world_.tryGet<CameraEffects>(entity);
-                key = (std::uint64_t(entity.generation) << 32) | entity.index;
-                return true;
+                return !gameView_ && playCamera(vp, eye, effects, key);
             };
         findChild<QDockWidget*>("qtInspector")->raise();
 
@@ -2387,6 +2490,14 @@ class QtEditor final : public QMainWindow {
         stopAction_->setShortcut(QKeySequence("F7"));
         pauseAction_->setEnabled(false);
         stopAction_->setEnabled(false);
+        game->addSeparator();
+        separateGameAction_ = game->addAction("Separate Game window");
+        separateGameAction_->setCheckable(true);
+        separateGameAction_->setToolTip(
+            "Play opens the game in its own window (F11 or Alt+Enter makes it fullscreen, "
+            "closing it stops Play) while the editor viewport keeps its editing controls. "
+            "Clear this to play in the editor viewport.");
+        connect(separateGameAction_, &QAction::toggled, this, &QtEditor::toggleSeparateGame);
         playTimer_ = new QTimer(this);
         playTimer_->setInterval(16);
         connect(playTimer_, &QTimer::timeout, this, [this] { playFrame(); });
@@ -2740,6 +2851,11 @@ class QtEditor final : public QMainWindow {
     }
     ~QtEditor() override {
         refreshing_ = true; // Ignore focus/selection signals during widget teardown.
+        // The detached Game window is a top-level child, not a dock: it holds a
+        // GL view over world_ and must go before the World member.
+        delete gameWindow_;
+        gameWindow_ = nullptr;
+        gameView_ = nullptr;
         scene_->manipulationStarted = {};
         scene_->manipulationPreview = {};
         scene_->manipulationFinished = {};
