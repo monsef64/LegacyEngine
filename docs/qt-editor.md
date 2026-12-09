@@ -1224,3 +1224,29 @@ overwritten: the engine builds into a private sibling directory.
 
 Lightmapping, occlusion and navmesh baking, the profiler and the river editor
 are still ImGui-only and remain for the next batches.
+
+### Part 11, second batch: native lightmapping and occlusion baking
+
+**View → Lighting (bake)…** opens the native lightmapping dialog. It gathers the
+same eligible receivers as the legacy Lighting window (static meshes and
+terrains, excluding animated, character-driven, camera and dynamic-rigid-body
+objects and their animated parents) and the same static light sources
+(Directional/Point/Spot with Mode Static, enabled, positive intensity). Quality
+selects 8/16/32 texels per metre and the matching 256/512/1024 atlas, and the
+dialog exposes shadow ray bias and soft shadow samples. The bake runs on the
+shared worker pool with a progress bar and a Cancel button. The result is
+published only if the project root, asset revision, scene signature and static
+state are all unchanged; otherwise the bake is discarded with an explanation
+instead of being applied to a scene that moved. Publishing writes the atlas
+assignments to meshes/terrains and the manifest path to the participating
+lights, wrapped in two Undo commits.
+
+**View → Occlusion culling…** opens the native occlusion dialog. It loads the
+level's bake from `Settings/Occlusion_<hash>.json` into the production
+renderer's occlusion state, lets you enable or disable culling, bakes static
+opaque triangles (models plus the built-in plane/box/sphere/capsule/cone
+geometry; editor lines and unknown geometry never occlude), saves the document
+back, and clears the bake and its file. Bakes are shared with the legacy editor
+through the same file format and hash.
+
+Navmesh baking, the profiler and the river editor are still ImGui-only.
