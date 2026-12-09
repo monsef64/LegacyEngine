@@ -1,4 +1,5 @@
 #pragma once
+#include "editor_qt/qt_themes.hpp"
 #include "scene/editor_grid.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -19,15 +20,31 @@
 struct QtEditorPreferences {
     GridSettings grid;
     bool instancing = true, handles = true;
+    // theme: 0 glossy light, 1 dark, 2 system style, then QtThemes::builtin().
+    // A custom theme is remembered by path and wins over theme.
     int autosaveSeconds = 120, theme = 0;
+    std::string customTheme;
     float zoom = 1, handleSize = 36, handleOpacity = .9f;
+    // Component gizmo icons (legacy "Show icons in Level / in Game").
+    bool icons = true, iconsInGame = false;
+    float iconSize = 36, iconOpacity = .9f;
+    // Picture-in-picture view of the selected camera (legacy camera preview).
+    bool cameraPreview = true;
+    // Collider overlays: every object's collider while editing, and all
+    // colliders during Play. gameColliders is a session toggle, not saved.
+    bool allColliders = false, gameColliders = false;
+    float raycastThickness = 2;
     void load() {
         QSettings s;
         s.beginGroup("editor");
         autosaveSeconds = std::clamp(s.value("autosaveSeconds", 120).toInt(), 0, 3600);
-        theme = std::clamp(s.value("theme", 0).toInt(), 0, 2);
+        theme = std::clamp(s.value("theme", 0).toInt(), 0, 2 + int(QtThemes::builtin().size()));
+        customTheme = s.value("customTheme").toString().toStdString();
         instancing = s.value("instancing", true).toBool();
         handles = s.value("handles", true).toBool();
+        icons = s.value("icons", true).toBool();
+        iconsInGame = s.value("iconsInGame", false).toBool();
+        cameraPreview = s.value("cameraPreview", true).toBool();
         auto finite = [&](const char* key, float fallback, float low, float high) {
             const float value = s.value(key, fallback).toFloat();
             return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
@@ -35,6 +52,10 @@ struct QtEditorPreferences {
         zoom = finite("zoom", 1, .1f, 5);
         handleSize = finite("handleSize", 36, 8, 128);
         handleOpacity = finite("handleOpacity", .9f, 0, 1);
+        iconSize = finite("iconSize", 36, 8, 128);
+        iconOpacity = finite("iconOpacity", .9f, 0, 1);
+        allColliders = s.value("allColliders", false).toBool();
+        raycastThickness = finite("raycastThickness", 2, 1, 8);
         grid.visible = s.value("gridVisible", true).toBool();
         grid.cells = std::clamp(s.value("gridCells", 64).toInt(), 2, 512);
         grid.plane = std::clamp(s.value("gridPlane", 0).toInt(), 0, 2);
@@ -50,11 +71,19 @@ struct QtEditorPreferences {
         s.beginGroup("editor");
         s.setValue("autosaveSeconds", autosaveSeconds);
         s.setValue("theme", theme);
+        s.setValue("customTheme", QString::fromStdString(customTheme));
         s.setValue("instancing", instancing);
         s.setValue("handles", handles);
         s.setValue("zoom", zoom);
         s.setValue("handleSize", handleSize);
         s.setValue("handleOpacity", handleOpacity);
+        s.setValue("icons", icons);
+        s.setValue("iconsInGame", iconsInGame);
+        s.setValue("cameraPreview", cameraPreview);
+        s.setValue("iconSize", iconSize);
+        s.setValue("iconOpacity", iconOpacity);
+        s.setValue("allColliders", allColliders);
+        s.setValue("raycastThickness", raycastThickness);
         s.setValue("gridVisible", grid.visible);
         s.setValue("gridCells", grid.cells);
         s.setValue("gridPlane", grid.plane);
@@ -71,14 +100,38 @@ struct QtEditorPreferences {
         }
     }
 };
-inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
+inline bool editQtPreferences(QWidget* parent,
+                              QtEditorPreferences& current,
+                              const std::vector<std::filesystem::path>& themeFolders = {}) {
     QDialog dialog(parent);
     dialog.setWindowTitle("Qt editor preferences");
     auto* form = new QFormLayout(&dialog);
     auto* theme = new QComboBox;
     theme->addItems({"Glossy light", "Dark", "System style"});
-    theme->setCurrentIndex(current.theme);
+    for (const auto& [name, colors] : QtThemes::builtin()) {
+        (void)colors;
+        theme->addItem(QString::fromUtf8(name));
+    }
+    // Custom .toml themes (legacy format) from the project and engine folders.
+    std::string themeErrors;
+    const auto custom = QtThemes::discover(themeFolders, themeErrors);
+    const int customStart = theme->count();
+    for (const auto& entry : custom) {
+        theme->addItem("Custom: " + QString::fromStdString(entry.label));
+    }
+    int selected = std::clamp(current.theme, 0, customStart - 1);
+    for (std::size_t i = 0; i < custom.size(); ++i) {
+        if (custom[i].path.string() == current.customTheme) {
+            selected = customStart + int(i);
+        }
+    }
+    theme->setCurrentIndex(selected);
     form->addRow("Theme", theme);
+    if (!themeErrors.empty()) {
+        auto* errors = new QLabel(QString::fromStdString(themeErrors));
+        errors->setWordWrap(true);
+        form->addRow("Theme files with errors", errors);
+    }
     auto checkbox = [&](const QString& name, bool value) {
         auto* field = new QCheckBox;
         field->setChecked(value);
@@ -98,6 +151,13 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
     auto* handles = checkbox("Transform handles", current.handles);
     auto* size = number("Handle size", current.handleSize, 8, 128, 0);
     auto* opacity = number("Handle opacity", current.handleOpacity, 0, 1, 2);
+    auto* icons = checkbox("Component icons", current.icons);
+    auto* iconsInGame = checkbox("Component icons in Game view", current.iconsInGame);
+    auto* cameraPreview = checkbox("Camera preview of the selected camera", current.cameraPreview);
+    auto* iconSize = number("Icon size", current.iconSize, 8, 128, 0);
+    auto* iconOpacity = number("Icon opacity", current.iconOpacity, 0, 1, 2);
+    auto* colliders = checkbox("Always show colliders", current.allColliders);
+    auto* raycast = number("Raycast line thickness (px)", current.raycastThickness, 1, 8, 1);
     auto* zoom = number("Scroll zoom speed", current.zoom, .1, 5, 2);
     auto* visible = checkbox("Scene grid", current.grid.visible);
     auto* plane = new QComboBox;
@@ -125,12 +185,24 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
         try {
             auto next = current;
+            next.customTheme.clear();
             next.theme = theme->currentIndex();
+            if (next.theme >= customStart) {
+                next.customTheme = custom[size_t(next.theme - customStart)].path.string();
+                next.theme = 1; // Fallback while the file is unavailable.
+            }
             next.autosaveSeconds = int(autosave->value());
             next.instancing = instancing->isChecked();
             next.handles = handles->isChecked();
             next.handleSize = float(size->value());
             next.handleOpacity = float(opacity->value());
+            next.icons = icons->isChecked();
+            next.iconsInGame = iconsInGame->isChecked();
+            next.cameraPreview = cameraPreview->isChecked();
+            next.iconSize = float(iconSize->value());
+            next.iconOpacity = float(iconOpacity->value());
+            next.allColliders = colliders->isChecked();
+            next.raycastThickness = float(raycast->value());
             next.zoom = float(zoom->value());
             next.grid.visible = visible->isChecked();
             next.grid.plane = plane->currentIndex();

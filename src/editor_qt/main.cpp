@@ -1,12 +1,20 @@
 // Experimental Qt editor migration: explicit native document operations.
+// GLAD must precede Qt's platform OpenGL headers in this translation unit.
+// clang-format off
+#include <glad/gl.h>
+// clang-format on
+#include "core/resource_budget.hpp"
+#include "core/streaming_budget.hpp"
 #include "editor/editor_history.hpp"
 #include "editor/fix_project.hpp"
 #include "editor/object_forest.hpp"
 #include "editor_qt/animation_asset_dialog.hpp"
+#include "editor_qt/animation_editor_dialog.hpp"
 #include "editor_qt/animator_dialog.hpp"
 #include "editor_qt/asset_creation.hpp"
 #include "editor_qt/asset_dependencies.hpp"
 #include "editor_qt/asset_file_move.hpp"
+#include "editor_qt/asset_icons.hpp"
 #include "editor_qt/asset_import_dialog.hpp"
 #include "editor_qt/asset_remap.hpp"
 #include "editor_qt/asset_trash.hpp"
@@ -15,19 +23,31 @@
 #include "editor_qt/cubemap_dialog.hpp"
 #include "editor_qt/document_viewers.hpp"
 #include "editor_qt/game_export_dialog.hpp"
+#include "editor_qt/game_window.hpp"
 #include "editor_qt/input_settings_dialog.hpp"
 #include "editor_qt/levels_panel.hpp"
+#include "editor_qt/lightmapping_dialog.hpp"
 #include "editor_qt/model_conversion_dialog.hpp"
 #include "editor_qt/model_import_settings_dialog.hpp"
+#include "editor_qt/navigation_dialog.hpp"
+#include "editor_qt/occlusion_dialog.hpp"
+#include "editor_qt/particle_panel.hpp"
 #include "editor_qt/play_mode.hpp"
+#include "editor_qt/profiler_dock.hpp"
 #include "editor_qt/registry_settings_dialog.hpp"
 #include "editor_qt/render_settings_dialog.hpp"
 #include "editor_qt/scene_view.hpp"
 #include "editor_qt/script_editor.hpp"
 #include "editor_qt/terrain_panel.hpp"
+#include "engine_version.hpp"
 #include "levels/level_system.hpp"
 #include "materials/material_io.hpp"
+#include "memory/budget.hpp"
+#include "memory/level_root.hpp"
 #include "models/model_asset.hpp"
+#include "navigation/navigation.hpp"
+#include "particles/particle_update.hpp"
+#include "platform/process_usage.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/discord_settings.hpp"
 #include "project/project_backup.hpp"
@@ -35,11 +55,14 @@
 #include "project/project_document.hpp"
 #include "project/project_io.hpp"
 #include "scene/scene_camera.hpp"
+#include "terrain/terrain_renderer.hpp"
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
@@ -60,6 +83,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QOpenGLContext>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QQuaternion>
@@ -73,8 +97,10 @@
 #include <QToolBar>
 #include <QTreeView>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QVector3D>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -92,11 +118,16 @@ class QtEditor final : public QMainWindow {
     RenderingSettings rendering_;
     QtEditorPreferences preferences_;
     QString glossyStyle_;
+    std::string themeErrors_;
     QElapsedTimer autosaveClock_;
     std::string source_, savedSignature_;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
     QtSceneView* scene_ = nullptr;
+    // Detached Play window (Game -> Separate Game window); it exists only
+    // while Play runs and gameView_ renders the game camera in that case.
+    QtGameWindow* gameWindow_ = nullptr;
+    QtSceneView* gameView_ = nullptr;
     QTreeWidget* hierarchy_ = nullptr;
     QLineEdit* name_ = nullptr;
     QWidget* inspector_ = nullptr;
@@ -104,9 +135,38 @@ class QtEditor final : public QMainWindow {
     QtLevelsPanel* levels_ = nullptr;
     QtTerrainPanel* terrainPanel_ = nullptr;
     QtPlayMode play_;
+    Navigation::System navigation_;
+    FrameProfiler profiler_;
+    QtProfilerDock* profilerDock_ = nullptr;
+    ProcessUsage processUsage_;
+    // Profiler frame boundaries: the Play timer opens frames, paints attribute
+    // the render and everything after a paint until the next tick is the wait.
+    FrameProfiler::Clock::time_point paintEnded_{}, playTick_{};
     QTimer* playTimer_ = nullptr;
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
+    QAction* separateGameAction_ = nullptr;
+    QAction* showNavmesh_ = nullptr;
+    // Prefab mode (the legacy "Prefab Window"): prefabLevel_ parks the level
+    // while world_ holds only the prefab being edited.
+    std::unique_ptr<World> prefabLevel_;
+    std::string editingPrefab_, prefabSavedSignature_;
+    Entity prefabLevelSelection_{};
+    std::vector<Entity> prefabLevelSelectionBatch_;
+    OrbitCamera prefabLevelCamera_;
+    std::unique_ptr<EditorHistory> prefabHistory_;
+    QAction *saveAction_ = nullptr, *exitPrefabAction_ = nullptr;
+    std::vector<QAction*> projectActions_; // Unavailable while editing a prefab.
+    // Preview transport for the selected particle emitter; previewTimer_ steps
+    // that system while Play is not running (the legacy "Particle Effect" panel).
+    QtParticlePanel* particlePanel_ = nullptr;
+    QTimer* previewTimer_ = nullptr;
+    QElapsedTimer previewClock_;
+    // View -> Show FPS: frame rate of the viewport repaints in the status bar.
+    QLabel* fpsLabel_ = nullptr;
+    QTimer* fpsTimer_ = nullptr;
+    std::uint64_t fpsFrames_ = 0;
+    QElapsedTimer fpsClock_;
     QString lastPlayError_;
     QPlainTextEdit* console_ = nullptr;
     QFileSystemModel* files_ = nullptr;
@@ -126,16 +186,49 @@ class QtEditor final : public QMainWindow {
         console_->appendPlainText(text);
         statusBar()->showMessage(text, 6000);
     }
+    void openLink(const QUrl& link) {
+        if (!QDesktopServices::openUrl(link)) {
+            log("Cannot open link: " + link.toString());
+        }
+    }
+    // The built manual next to the executable or the engine data, then the
+    // documentation sources on GitHub, like the legacy Help menu.
+    void openManual(const QString& page, const QString& source) {
+        const auto executable =
+            std::filesystem::u8path(QCoreApplication::applicationDirPath().toStdString());
+        const std::array<std::filesystem::path, 5> roots{executable / "docs",
+                                                         engineDataRoot / "docs",
+                                                         executable / "../share/legacyengine/docs",
+                                                         std::filesystem::current_path() /
+                                                             "build/docs",
+                                                         std::filesystem::current_path() / "docs"};
+        const auto pagePath = std::filesystem::path(page.toStdU16String());
+        for (const auto& root : roots) {
+            if (std::filesystem::is_regular_file(root / pagePath)) {
+                openLink(
+                    QUrl::fromLocalFile(QString::fromStdU16String((root / pagePath).u16string())));
+                return;
+            }
+        }
+        openLink(QUrl("https://github.com/monsef64/LegacyEngine/blob/main/docs/" + source));
+    }
+    // Dirty state of the document being edited: the level, or the prefab in
+    // prefab mode.
+    bool documentDirty() {
+        return editingPrefab_.empty()
+                   ? projectContentState(world_, source_, scene_->camera()) != savedSignature_
+                   : sceneSignature(world_) != prefabSavedSignature_;
+    }
     void edited() {
         if (history_) {
             history_->commit(world_, selected_);
         }
-        dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+        dirty_ = documentDirty();
         updateTitle();
         scene_->update();
     }
     void startPlay() {
-        if (play_.active()) {
+        if (play_.active() || !requireEditScene("Play")) {
             return;
         }
         if (!play_.start(world_)) {
@@ -143,6 +236,10 @@ class QtEditor final : public QMainWindow {
             return;
         }
         lastPlayError_.clear();
+        updateParticlePreview(); // Stops the edit-time particle preview.
+        if (separateGameAction_->isChecked()) {
+            openGameWindow();
+        }
         playClock_.start();
         playTimer_->start();
         playAction_->setEnabled(false);
@@ -159,11 +256,84 @@ class QtEditor final : public QMainWindow {
         play_.pause();
         pauseAction_->setText(play_.playing() ? "Pause" : "Resume");
         scene_->update();
+        if (gameView_) {
+            gameView_->update();
+        }
+    }
+    // The detached Game window takes over the game camera, gameplay input and
+    // the frame accounting; the editor viewport keeps its editing controls.
+    void openGameWindow() {
+        if (gameWindow_ || !scene_) {
+            return;
+        }
+        auto* window = new QtGameWindow(world_, this);
+        gameWindow_ = window;
+        gameView_ = window->view();
+        auto preferences = preferences_;
+        preferences.handles = false;
+        preferences.grid.visible = false;
+        preferences.icons = false; // The Game view keeps only the Game-view icons.
+        gameView_->setPreferences(preferences);
+        gameView_->setAssetRoot(assetRoot_);
+        gameView_->setShadowSettings(rendering_.shadows);
+        gameView_->setPlayMode(&play_);
+        gameView_->playCamera =
+            [this](Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
+                return playCamera(vp, eye, effects, key);
+            };
+        gameView_->reportError = [this](const QString& error) { log("Game window: " + error); };
+        gameView_->profiler = &profiler_;
+        gameView_->framePainted = scene_->framePainted;
+        scene_->profiler = nullptr;
+        scene_->framePainted = nullptr;
+        scene_->setPlayMode(nullptr);
+        window->closeRequested = [this] { stopPlay(); };
+        window->playKey = [this](int action) {
+            // The main window's menu shortcuts do not reach another window.
+            (action == 0 ? playAction_ : action == 1 ? pauseAction_ : stopAction_)->trigger();
+        };
+        window->show();
+        log("Play: the game runs in the separate Game window; the editor viewport keeps its "
+            "editing controls.");
+    }
+    void closeGameWindow() {
+        if (!gameWindow_) {
+            return;
+        }
+        gameView_->endPlayCapture();
+        gameView_->playCamera = {};
+        gameView_->setPlayMode(nullptr);
+        gameView_->profiler = nullptr;
+        gameView_->framePainted = nullptr;
+        gameView_ = nullptr;
+        auto* window = gameWindow_;
+        gameWindow_ = nullptr;
+        window->hide();
+        window->deleteLater(); // Never delete a widget from its own close event.
+        if (scene_) {
+            scene_->profiler = &profiler_;
+            scene_->framePainted = [this] { paintEnded_ = FrameProfiler::Clock::now(); };
+            scene_->setPlayMode(&play_);
+        }
+    }
+    // Chosen before Play or while it runs: the switch takes effect at once.
+    void toggleSeparateGame(bool enabled) {
+        if (play_.active()) {
+            if (enabled) {
+                openGameWindow();
+            } else {
+                closeGameWindow();
+            }
+        }
     }
     void stopPlay() {
         if (!play_.active()) {
             return;
         }
+        if (profiler_.recording) {
+            profiler_.end(); // Do not carry a half-open frame into the next session.
+        }
+        closeGameWindow(); // While Play is still active, so the view releases the cursor.
         scene_->endPlayCapture();
         play_.stop(world_);
         playTimer_->stop();
@@ -172,12 +342,69 @@ class QtEditor final : public QMainWindow {
         stopAction_->setEnabled(false);
         pauseAction_->setText("Pause");
         log("Play: stopped; the scene was restored from the Play snapshot.");
+        updateParticlePreview();
         scene_->update();
+    }
+    // A script requested a level change (loadLevel, unloadLevel, next or
+    // previous). The prepared level replaces the Play scene; Stop still restores
+    // the editor's snapshot and the transition is never written to disk.
+    void enterPlayLevel(LevelSystem::Transition&& transition) {
+        const QString name = QString::fromStdString(transition.name);
+        scene_->cancelManipulation();
+        selected_ = {};
+        selection_.clear();
+        world_.adopt(std::move(transition.level->world));
+        history_ = std::make_unique<EditorHistory>(world_);
+        updateTitle();
+        scene_->setSelection({}, {});
+        if (!components_->hasPendingDraft()) {
+            refreshInspector();
+        }
+        play_.enterLevel(world_, transition);
+        log(name.isEmpty() ? "Play: unloaded the current level."
+                           : "Play: entered level '" + name + "'.");
+    }
+    // The active game camera for Play; false keeps the editor orbit camera.
+    bool playCamera(Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
+        if (!play_.playing()) {
+            return false;
+        }
+        const auto entity = activeCamera(world_);
+        if (entity == Entity{} || !world_.has<Camera>(entity) || !world_.has<Transform>(entity)) {
+            return false;
+        }
+        const auto& camera = world_.get<Camera>(entity);
+        const auto pose = recoilCameraPose(world_, entity, world_.get<Transform>(entity));
+        vp = cameraMatrix(pose, camera);
+        eye = cameraEye(pose, camera);
+        *effects = world_.tryGet<CameraEffects>(entity);
+        key = (std::uint64_t(entity.generation) << 32) | entity.index;
+        return true;
     }
     void playFrame() {
         if (!play_.active()) {
             playTimer_->stop();
             return;
+        }
+        if (profiler_.recording) {
+            // Everything since the last paint (or tick) was waiting for this frame.
+            const auto reference = paintEnded_ > playTick_ ? paintEnded_ : playTick_;
+            profiler_.add(
+                ProfilePart::Present,
+                std::chrono::duration<double, std::milli>(FrameProfiler::Clock::now() - reference)
+                    .count());
+            profiler_.end();
+        }
+        playTick_ = FrameProfiler::Clock::now();
+        profiler_.begin(true);
+        if (auto transition = play_.pollLevel()) {
+            enterPlayLevel(std::move(*transition));
+            // The new level's first frame must not inherit the load time.
+            playClock_.start();
+        }
+        if (auto failure = play_.takeLevelFailure()) {
+            log("Play: level '" + QString::fromStdString(failure->name) +
+                "' did not load: " + QString::fromUtf8(failure->error.c_str()));
         }
         if (play_.error() != lastPlayError_.toStdString()) {
             lastPlayError_ = QString::fromUtf8(play_.error().c_str());
@@ -185,34 +412,158 @@ class QtEditor final : public QMainWindow {
                 log(lastPlayError_);
             }
         }
+        profiler_.checkpoint(ProfilePart::Events);
         const float seconds = playClock_.isValid() ? float(playClock_.nsecsElapsed()) / 1e9f : 0.f;
         playClock_.start();
+        const bool mousePressed = play_.input().mousePressed[1];
+        const bool mouseReleased = play_.input().mouseReleased[1];
+        const bool captured = scene_->playCursorCaptured();
         play_.step(world_, seconds);
+        if (play_.playing()) {
+            // Scripts receive the entity under the gameplay cursor (centre of the
+            // view while captured) and the left button edges for that frame.
+            const float u = captured ? .5f : -1.f, v = captured ? .5f : -1.f;
+            play_.scripting().postMouse(scriptMousePick(world_, play_.physics(), u, v, captured),
+                                        mousePressed,
+                                        mouseReleased);
+            navigation_.update(world_, seconds);
+        }
+        // Whatever the nested scopes did not cover belongs to the game step.
+        profiler_.checkpoint(ProfilePart::Game);
         scene_->update();
+        if (gameView_) {
+            gameView_->update();
+        }
+    }
+    // Process, GPU and memory figures for the Profiler dock.
+    void sampleProfiler(QtProfilerDock::Snapshot& snapshot) {
+        processUsage_.sample();
+        snapshot.cpuAvailable = processUsage_.cpuAvailable;
+        snapshot.cpuPercent = processUsage_.cpuPercent;
+        snapshot.memoryAvailable = processUsage_.memoryAvailable;
+        snapshot.residentBytes = processUsage_.residentBytes;
+        scene_->withCurrentContext([&](Renderer&) {
+            auto* context = QOpenGLContext::currentContext();
+            if (context && context->hasExtension(QByteArrayLiteral("GL_NVX_gpu_memory_info"))) {
+                GLint total = 0, available = 0;
+                glGetIntegerv(0x9048, &total);     // TOTAL_AVAILABLE_MEMORY_NVX, KiB
+                glGetIntegerv(0x9049, &available); // CURRENT_AVAILABLE_VIDMEM_NVX, KiB
+                snapshot.vramTotalKiB = total;
+                snapshot.vramFreeKiB = available;
+            }
+            return true;
+        });
+        if (!scene_->rendererReady() || !history_) {
+            return;
+        }
+        const auto& renderer = scene_->renderer();
+        constexpr double mib = 1024.0 * 1024.0;
+        auto& lines = snapshot.memory;
+        lines << QString("Visual poses (last view): %1 updated, %2 reused")
+                     .arg(renderer.poseUpdates)
+                     .arg(renderer.poseReused);
+        lines << QString("Mesh BVH (last view): %1 sphere checks / %2 meshes; %3 groups rejected")
+                     .arg(qulonglong(renderer.visibilityStats.leaves))
+                     .arg(qulonglong(renderer.visibilityTotal))
+                     .arg(qulonglong(renderer.visibilityStats.rejected));
+        const auto caches = ResourceBudget::shared().total();
+        lines << QString("Shared caches CPU %1 MiB; GPU %2 MiB (uncapped)")
+                     .arg(caches.cpu / mib, 0, 'f', 1)
+                     .arg(caches.gpu / mib, 0, 'f', 1);
+        for (const auto& row : ResourceBudget::shared().breakdown()) {
+            lines << QString("   %1: CPU %2 MiB; GPU %3 MiB")
+                         .arg(QString::fromStdString(row.name))
+                         .arg(row.usage.cpu / mib, 0, 'f', 3)
+                         .arg(row.usage.gpu / mib, 0, 'f', 3);
+        }
+        const auto memory = renderer.memoryUsage();
+        lines
+            << QString("Scene component pools: %1 MiB").arg(world_.storageBytes() / mib, 0, 'f', 2);
+        lines << QString("Undo/redo pools + signatures: %1 MiB")
+                     .arg(history_->storageBytes() / mib, 0, 'f', 2);
+        lines << QString("Audio decoded PCM + voices: %1 MiB (%2 clips)")
+                     .arg(play_.audio().memoryBytes() / mib, 0, 'f', 2)
+                     .arg(qulonglong(play_.audio().cachedClipCount()));
+        lines << QString("Collider visualization vertices (CPU): %1 MiB")
+                     .arg(memory.colliderCpu / mib, 0, 'f', 2);
+        lines << QString("Mesh vertex buffers (GPU): %1 MiB (%2 meshes)")
+                     .arg(memory.meshGpu / mib, 0, 'f', 2)
+                     .arg(qulonglong(memory.meshCount));
+        lines << QString("Material textures (GPU estimate): %1 MiB")
+                     .arg(memory.textureGpu / mib, 0, 'f', 2);
+        lines << QString("Shadow atlas (GPU estimate): %1 MiB")
+                     .arg(memory.shadowGpu / mib, 0, 'f', 2);
+        lines << QString("Model runtime data (CPU estimate): %1 MiB (%2 records)")
+                     .arg(memory.modelRuntimeCpu / mib, 0, 'f', 2)
+                     .arg(qulonglong(memory.modelRecordCount));
+        const auto& budget = LowMemory::coreBudget();
+        lines << QString("Low-memory core (adopted allocations only): tracked %1 MiB; peak %2 MiB; "
+                         "no engine memory ceiling")
+                     .arg(budget.current() / mib, 0, 'f', 2)
+                     .arg(budget.peak() / mib, 0, 'f', 2);
+        const auto roots = LowMemory::LevelRoot::totals();
+        const auto& root = world_.levelMemory();
+        lines << QString("World level root: %1 MiB used / %2 MiB reserved; all roots %3, backing "
+                         "%4 MiB, lifetime peak %5 MiB")
+                     .arg(root.used() / mib, 0, 'f', 2)
+                     .arg(root.reserved() / mib, 0, 'f', 2)
+                     .arg(qulonglong(roots.roots))
+                     .arg(roots.reserved / mib, 0, 'f', 2)
+                     .arg(roots.peakReserved / mib, 0, 'f', 2);
+        const auto work = Streaming::shared().stats();
+        lines << QString("Streaming: %1 ops; %2 MiB; %3 ms; %4 deferred")
+                     .arg(work.operations)
+                     .arg(work.bytes / mib, 0, 'f', 2)
+                     .arg(
+                         std::chrono::duration<double, std::milli>(work.elapsed).count(), 0, 'f', 3)
+                     .arg(work.deferred);
+        const auto& stats = renderer.terrainCounters();
+        snapshot.terrain << QString("Nodes tested %1; subtree rejects %2; visible nodes %3")
+                                .arg(stats.tested)
+                                .arg(stats.culled)
+                                .arg(stats.visibleNodes);
+        snapshot.terrain
+            << QString("Instances %1; draws %2").arg(stats.instances).arg(stats.drawCalls);
+        if (stats.gpuTimeAvailable) {
+            snapshot.terrain
+                << QString("GPU %1 ms (asynchronous last results)").arg(stats.gpuMs, 0, 'f', 3);
+        }
     }
     void terrainEdited() {
-        dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+        dirty_ = documentDirty();
         updateTitle();
         scene_->update();
     }
     void updateTitle() {
-        setWindowTitle(
-            QString::fromStdString(file_.empty() ? "Untitled" : file_.filename().u8string()) +
-            (dirty_ ? " *" : "") +
-            (projectFile_.empty()
-                 ? QString{}
-                 : " — " + QString::fromStdString(projectFile_.stem().u8string())) +
-            " — LegacyEngine Qt (experimental)");
+        const bool prefab = !editingPrefab_.empty();
+        setWindowTitle((prefab ? "Prefab: " + QString::fromStdString(editingPrefab_)
+                               : QString::fromStdString(
+                                     file_.empty() ? "Untitled" : file_.filename().u8string())) +
+                       (dirty_ ? " *" : "") +
+                       (projectFile_.empty() || prefab
+                            ? QString{}
+                            : " — " + QString::fromStdString(projectFile_.stem().u8string())) +
+                       " — LegacyEngine Qt (experimental)");
         if (undo_) {
             undo_->setEnabled(history_ && history_->canUndo());
         }
         if (redo_) {
             redo_->setEnabled(history_ && history_->canRedo());
         }
+        // Level-wide commands wait until the level is back in the Scene.
+        for (auto* action : projectActions_) {
+            action->setEnabled(!prefab && (action != playAction_ || !play_.active()));
+        }
+        if (saveAction_) {
+            saveAction_->setText(prefab ? "Save prefab" : "Save scene");
+        }
+        if (exitPrefabAction_) {
+            exitPrefabAction_->setVisible(prefab);
+        }
     }
     bool confirmDiscard() {
         if (scene_) {
-            dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+            dirty_ = documentDirty();
         }
         if (components_ && !components_->confirmPending()) {
             return false;
@@ -222,8 +573,9 @@ class QtEditor final : public QMainWindow {
         }
         const auto choice =
             QMessageBox::question(this,
-                                  "Unsaved scene",
-                                  "Save scene changes before continuing?",
+                                  editingPrefab_.empty() ? "Unsaved scene" : "Unsaved prefab",
+                                  editingPrefab_.empty() ? "Save scene changes before continuing?"
+                                                         : "Save prefab changes before continuing?",
                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
                                   QMessageBox::Save);
         if (choice == QMessageBox::Save) {
@@ -239,7 +591,7 @@ class QtEditor final : public QMainWindow {
         try {
             if (history_ &&
                 (redo ? history_->redo(world_, selected_) : history_->undo(world_, selected_))) {
-                dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+                dirty_ = documentDirty();
                 updateTitle();
                 rebuildHierarchy();
             } else if (history_ && !history_->error.empty()) {
@@ -327,6 +679,9 @@ class QtEditor final : public QMainWindow {
             }
             selected_ = pasted.primary;
             selection_ = pasted.selection;
+            for (auto root : selection_) {
+                adoptIntoEditingPrefab(root);
+            }
             updateHierarchy(world_);
             edited();
             rebuildHierarchy();
@@ -427,6 +782,12 @@ class QtEditor final : public QMainWindow {
         }
     }
     bool openScene(QString requested = {}, bool discardConfirmed = false) {
+        if (play_.active()) {
+            stopPlay();
+        }
+        if (!exitPrefabMode(true)) {
+            return false;
+        }
         if (!discardConfirmed && !confirmDiscard()) {
             return false;
         }
@@ -527,7 +888,7 @@ class QtEditor final : public QMainWindow {
             if (!rendering_.error.empty()) {
                 log("Rendering settings: " + QString::fromStdString(rendering_.error));
             }
-            scene_->setShadowSettings(rendering_.shadows);
+            applyShadowSettings();
             if (openedProject) {
                 rememberProject(projectFile_);
             }
@@ -547,8 +908,18 @@ class QtEditor final : public QMainWindow {
         }
     }
     bool saveScene(bool saveAs, bool automatic = false) {
+        if (!editingPrefab_.empty()) {
+            return automatic ? false : savePrefab();
+        }
         if (automatic &&
             (file_.empty() || components_->hasPendingDraft() || scene_->manipulating())) {
+            return false;
+        }
+        if (play_.active()) {
+            // Autosave skips silently; a manual save explains why nothing was written.
+            if (!automatic) {
+                requireEditScene("saving");
+            }
             return false;
         }
         if (!automatic && components_ && !components_->confirmPending()) {
@@ -612,7 +983,62 @@ class QtEditor final : public QMainWindow {
             return false;
         }
     }
+    // The panel sits in the viewport's bottom-right corner, above the frame.
+    void placeParticlePanel() {
+        if (!particlePanel_ || !scene_) {
+            return;
+        }
+        particlePanel_->adjustSize();
+        particlePanel_->move(std::max(0, scene_->width() - particlePanel_->width() - 6),
+                             std::max(0, scene_->height() - particlePanel_->height() - 6));
+        particlePanel_->raise();
+    }
+    // Shown (and stepped) only while the selection is an emitter outside Play.
+    void updateParticlePreview() {
+        if (!particlePanel_ || !scene_) {
+            return;
+        }
+        const bool emitter =
+            !play_.active() && world_.alive(selected_) && world_.has<ParticleSystem>(selected_);
+        particlePanel_->setVisible(emitter);
+        if (!emitter) {
+            previewTimer_->stop();
+            return;
+        }
+        placeParticlePanel();
+        particlePanel_->refresh();
+        previewClock_.start();
+        previewTimer_->start();
+    }
+    void previewParticles() {
+        if (play_.active() || !scene_ || !world_.alive(selected_)) {
+            return;
+        }
+        auto* particles = world_.tryGet<ParticleSystem>(selected_);
+        if (!particles) {
+            updateParticlePreview();
+            return;
+        }
+        const float seconds =
+            previewClock_.isValid() ? float(previewClock_.nsecsElapsed()) / 1e9f : 0.f;
+        previewClock_.start();
+        // Only the selected emitter simulates; other systems are cleared, as in
+        // the legacy editor. The preview has no physics scene, so particles do
+        // not collide here (Play does).
+        Particles::update(world_, seconds, false, false, selected_, particlePanel_->speed());
+        particlePanel_->refresh();
+        if (particles->playing || particles->paused || !particles->particles.empty()) {
+            scene_->update();
+        }
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == scene_ && event->type() == QEvent::Resize) {
+            placeParticlePanel();
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
     void refreshInspector(bool reloadComponentDraft = true) {
+        updateParticlePreview();
         if (components_ && reloadComponentDraft) {
             components_->setAssetRoot(assetRoot_);
             if (!components_->select(selected_)) {
@@ -690,6 +1116,7 @@ class QtEditor final : public QMainWindow {
         world_.add(entity,
                    MeshRenderer{scene_->meshes().at(std::size_t(mesh)), {.58f, .76f, .91f}});
         selected_ = entity;
+        adoptIntoEditingPrefab(entity);
         edited();
         rebuildHierarchy();
     }
@@ -1280,7 +1707,8 @@ class QtEditor final : public QMainWindow {
                     QtMaterialDialog dialog(this, assetRoot_, path, false);
                     dialog.exec();
                 } else if (animationAsset(path)) {
-                    inspectQtAnimationClip(this, assets, path);
+                    QtAnimationEditorDialog editor(this, assets, path, &world_, selected_);
+                    editor.exec();
                 } else if (cubemapAsset(path)) {
                     QtCubemapDialog dialog(this, assets, path);
                     if (dialog.exec() == QDialog::Accepted) {
@@ -1371,6 +1799,9 @@ class QtEditor final : public QMainWindow {
                     log("No Qt editor migrated for this asset type yet.");
                     return;
                 }
+                for (auto createdEntity : created) {
+                    adoptIntoEditingPrefab(createdEntity);
+                }
             } catch (...) {
                 for (auto it = created.rbegin(); it != created.rend(); ++it) {
                     world_.destroy(*it);
@@ -1397,6 +1828,9 @@ class QtEditor final : public QMainWindow {
         settings.setValue("projects/recent", recent);
     }
     bool newProject() {
+        if (!exitPrefabMode(true)) {
+            return false;
+        }
         if (!confirmDiscard()) {
             return false;
         }
@@ -1451,13 +1885,45 @@ class QtEditor final : public QMainWindow {
         AssetManager assets;
         assets.root = assetRoot_;
         if (editQtRenderSettings(this, assets, rendering_)) {
-            scene_->setShadowSettings(rendering_.shadows);
+            applyShadowSettings();
             log("Saved rendering settings (separate from scene undo history).");
+        }
+    }
+    void applyShadowSettings() {
+        scene_->setShadowSettings(rendering_.shadows);
+        if (gameView_) {
+            gameView_->setShadowSettings(rendering_.shadows);
         }
     }
     void applyPreferences() {
         scene_->setPreferences(preferences_);
-        if (preferences_.theme == 0) {
+        if (gameView_) {
+            auto preferences = preferences_;
+            preferences.handles = false;
+            preferences.grid.visible = false;
+            preferences.icons = false;
+            gameView_->setPreferences(preferences);
+        }
+        // Custom .toml themes (legacy format) from the engine and working
+        // directories, then the built-in palettes.
+        std::string themeErrors;
+        const auto custom = QtThemes::discover(
+            {engineDataRoot / "Themes", std::filesystem::current_path() / "Themes"}, themeErrors);
+        if (!themeErrors.empty() && themeErrors != themeErrors_) {
+            themeErrors_ = themeErrors;
+            log(QString::fromStdString(themeErrors));
+        }
+        const auto found =
+            std::find_if(custom.begin(), custom.end(), [this](const QtThemes::Custom& entry) {
+                return entry.path.string() == preferences_.customTheme;
+            });
+        const auto& builtin = QtThemes::builtin();
+        if (found != custom.end()) {
+            qApp->setStyleSheet(QtThemes::styleSheet(found->colors));
+        } else if (preferences_.theme >= 3 && preferences_.theme < 3 + int(builtin.size())) {
+            qApp->setStyleSheet(
+                QtThemes::styleSheet(builtin[size_t(preferences_.theme - 3)].second));
+        } else if (preferences_.theme == 0) {
             qApp->setStyleSheet(glossyStyle_);
         } else if (preferences_.theme == 1) {
             qApp->setStyleSheet(
@@ -1467,7 +1933,10 @@ class QtEditor final : public QMainWindow {
         }
     }
     void editorPreferences() {
-        if (editQtPreferences(this, preferences_)) {
+        if (editQtPreferences(
+                this,
+                preferences_,
+                {engineDataRoot / "Themes", std::filesystem::current_path() / "Themes"})) {
             applyPreferences();
             autosaveClock_.restart();
             log("Saved Qt editor preferences.");
@@ -1492,9 +1961,11 @@ class QtEditor final : public QMainWindow {
         auto* layout = new QVBoxLayout(&dialog);
         auto* enabled = new QCheckBox("Enable Discord Rich Presence for this project");
         enabled->setChecked(settings.enabled);
+        // The runtime reads the setting when Play starts, like the legacy window.
+        enabled->setEnabled(!play_.active());
         layout->addWidget(enabled);
         auto* note = new QLabel(
-            "Project opt-in, disabled by default. Requires the Discord desktop client. Saved for the player; Qt Play-mode integration is a later migration step. This dialog does not connect to Discord.");
+            "Project opt-in, disabled by default. Requires the Discord desktop client. Scripts set DiscordRPC fields and call refresh() during Play; activity clears when Play stops. The setting is read when Play starts, so it cannot change while Play is running.");
         note->setWordWrap(true);
         layout->addWidget(note);
         auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
@@ -1511,6 +1982,152 @@ class QtEditor final : public QMainWindow {
             }
         });
         dialog.exec();
+    }
+    // Authoring writes the edit scene. While Play runs, `world_` is the runtime
+    // scene (possibly another level after a script-driven transition), so
+    // authoring operations refuse to run until Play is stopped.
+    bool requireEditScene(const char* action) {
+        if (play_.active()) {
+            log(QString("Stop Play before %1: the Play scene is not the edit scene.")
+                    .arg(QString::fromUtf8(action)));
+            return false;
+        }
+        if (!editingPrefab_.empty()) {
+            log(QString("Exit prefab mode before %1: the Scene shows the prefab, not the level.")
+                    .arg(QString::fromUtf8(action)));
+            return false;
+        }
+        return true;
+    }
+    // Prefab mode: the level is parked in prefabLevel_ and world_ holds only the
+    // prefab, so the Hierarchy, Scene, Inspector, Undo and Create all edit the
+    // prefab. Save (Ctrl+S) writes it and refreshes the parked level's instances.
+    void editPrefab(const std::string& relative) {
+        if (!editingPrefab_.empty()) {
+            log("Save or exit the current prefab first.");
+            return;
+        }
+        if (!requireEditScene("editing a prefab") || !components_ ||
+            !components_->confirmPending()) {
+            return;
+        }
+        try {
+            AssetManager assets;
+            assets.root = assetRoot_;
+            auto loaded = Prefabs::load(assets, relative, scene_->meshes());
+            const auto prefabRoot = Prefabs::root(*loaded); // Validated before parking the level.
+            scene_->cancelManipulation();
+            prefabLevel_ = world_.snapshot();
+            prefabLevelSelection_ = selected_;
+            prefabLevelSelectionBatch_ = selection_;
+            prefabLevelCamera_ = scene_->camera();
+            prefabHistory_ = std::move(history_);
+            world_.adopt(std::move(*loaded));
+            editingPrefab_ = relative; // From here exitPrefabMode() restores the level.
+            selected_ = prefabRoot;
+            selection_ = {selected_};
+            history_ = std::make_unique<EditorHistory>(world_, selected_);
+            editingPrefab_ = relative;
+            prefabSavedSignature_ = sceneSignature(world_);
+            auto camera = scene_->camera();
+            camera.focus(world_.get<Transform>(selected_).position, 3);
+            scene_->setCamera(camera);
+            dirty_ = false;
+            updateTitle();
+            rebuildHierarchy();
+            refreshInspector();
+            scene_->update();
+            log("Editing prefab " + QString::fromStdString(relative) +
+                ": Save (Ctrl+S) updates its instances in the level; File -> Exit prefab mode "
+                "returns to the level.");
+        } catch (const std::exception& error) {
+            if (!editingPrefab_.empty()) {
+                exitPrefabMode(false);
+            }
+            QMessageBox::warning(this, "Cannot edit prefab", QString::fromUtf8(error.what()));
+        }
+    }
+    bool savePrefab() {
+        if (editingPrefab_.empty() || !prefabLevel_) {
+            return false;
+        }
+        if (components_ && !components_->confirmPending()) {
+            return false;
+        }
+        try {
+            AssetManager assets;
+            assets.root = assetRoot_;
+            Prefabs::save(assets, editingPrefab_, world_, Prefabs::root(world_), scene_->meshes());
+            Prefabs::refresh(assets, editingPrefab_, *prefabLevel_, scene_->meshes());
+            prefabSavedSignature_ = sceneSignature(world_);
+            dirty_ = false;
+            updateTitle();
+            log("Saved prefab " + QString::fromStdString(editingPrefab_) +
+                " and updated its instances in the level (save the level to keep them).");
+            return true;
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Save prefab failed", QString::fromUtf8(error.what()));
+            return false;
+        }
+    }
+    // Restores the parked level. Unsaved prefab edits are confirmed first.
+    bool exitPrefabMode(bool confirmUnsaved) {
+        if (editingPrefab_.empty()) {
+            return true;
+        }
+        if (!prefabLevel_) {
+            return false;
+        }
+        if (components_ && !components_->confirmPending()) {
+            return false;
+        }
+        if (confirmUnsaved && documentDirty()) {
+            const auto choice = QMessageBox::question(
+                this,
+                "Unsaved prefab",
+                "Save prefab changes before leaving prefab mode?",
+                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+                QMessageBox::Save);
+            if (choice == QMessageBox::Cancel) {
+                return false;
+            }
+            if (choice == QMessageBox::Save && !savePrefab()) {
+                return false;
+            }
+        }
+        scene_->cancelManipulation();
+        world_.adopt(std::move(*prefabLevel_));
+        prefabLevel_.reset();
+        selected_ = prefabLevelSelection_;
+        selection_ = prefabLevelSelectionBatch_;
+        scene_->setCamera(prefabLevelCamera_);
+        history_ = std::move(prefabHistory_);
+        if (history_) {
+            history_->commit(world_, selected_); // Baseline: instances may have refreshed.
+        }
+        editingPrefab_.clear();
+        prefabSavedSignature_.clear();
+        dirty_ = documentDirty();
+        updateTitle();
+        rebuildHierarchy();
+        refreshInspector();
+        scene_->update();
+        return true;
+    }
+    // Objects created while editing a prefab join its root, so they are saved
+    // with it; top-level objects would make the prefab invalid (two roots).
+    void adoptIntoEditingPrefab(Entity entity) {
+        if (editingPrefab_.empty() || !world_.alive(entity) ||
+            getParent(world_, entity) != Entity{}) {
+            return;
+        }
+        try {
+            if (!::setParent(world_, entity, Prefabs::root(world_))) {
+                throw std::runtime_error("Cannot add the new object to the prefab root");
+            }
+        } catch (const std::exception& error) {
+            log(QString::fromUtf8(error.what()));
+        }
     }
     bool saveProject() {
         if (projectFile_.empty()) {
@@ -1535,6 +2152,9 @@ class QtEditor final : public QMainWindow {
         }
     }
     void saveProjectCopy() {
+        if (!requireEditScene("copying the project")) {
+            return;
+        }
         if (projectFile_.empty()) {
             QMessageBox::information(
                 this,
@@ -1689,6 +2309,12 @@ class QtEditor final : public QMainWindow {
         }
     }
     void closeProject() {
+        if (play_.active()) {
+            stopPlay();
+        }
+        if (!exitPrefabMode(true)) {
+            return;
+        }
         if (!confirmDiscard()) {
             return;
         }
@@ -1712,7 +2338,7 @@ class QtEditor final : public QMainWindow {
         TextureQuality::project = 0;
         TextureQuality::compression = false;
         rendering_.applyBudget();
-        scene_->setShadowSettings(rendering_.shadows);
+        applyShadowSettings();
         history_ = std::make_unique<EditorHistory>(world_);
         savedSignature_ = projectContentState(world_, source_, scene_->camera());
         dirty_ = false;
@@ -1825,6 +2451,12 @@ class QtEditor final : public QMainWindow {
         };
         scene_->terrainReleased = [this] { terrainPanel_->release(); };
         scene_->terrainRing = [this](Vec3 hit) { return terrainPanel_->ring(hit); };
+        scene_->riverCommit = [this] {
+            if (history_) {
+                history_->commit(world_, selected_);
+            }
+        };
+        scene_->riverChanged = [this] { terrainEdited(); };
         scene_->terrainEdgeCommit = [this] {
             if (history_) {
                 history_->commit(world_, selected_);
@@ -1838,40 +2470,38 @@ class QtEditor final : public QMainWindow {
             terrainPanel_->refresh();
         };
         play_.configure(world_, assetRoot_, scene_->meshes(), assetRoot_.parent_path());
+        play_.setLevelPreload([this](LevelSystem::Transition& prepared) {
+            return scene_->withCurrentContext([&](Renderer& renderer) {
+                if (!assetRoot_.empty()) {
+                    renderer.setAssetRoot(assetRoot_);
+                }
+                return renderer.preloadAssets(prepared.assets);
+            });
+        });
         play_.setLogger([this](const std::string& text) { log(QString::fromUtf8(text.c_str())); });
         play_.setMouseLock([this](bool locked) {
-            if (!scene_) {
+            auto* view = gameView_ ? gameView_ : scene_;
+            if (!view) {
                 return false;
             }
             if (locked) {
-                scene_->beginPlayCapture();
+                view->beginPlayCapture();
             } else {
-                scene_->endPlayCapture();
+                view->endPlayCapture();
             }
             return true;
         });
         scene_->setPlayMode(&play_);
+        // The editor viewport shows the editor camera while the detached Game
+        // window renders the game.
         scene_->playCamera =
             [this](Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
-                if (!play_.playing()) {
-                    return false;
-                }
-                const auto entity = activeCamera(world_);
-                if (entity == Entity{} || !world_.has<Camera>(entity) ||
-                    !world_.has<Transform>(entity)) {
-                    return false;
-                }
-                const auto& camera = world_.get<Camera>(entity);
-                const auto pose = recoilCameraPose(world_, entity, world_.get<Transform>(entity));
-                vp = cameraMatrix(pose, camera);
-                eye = cameraEye(pose, camera);
-                *effects = world_.tryGet<CameraEffects>(entity);
-                key = (std::uint64_t(entity.generation) << 32) | entity.index;
-                return true;
+                return !gameView_ && playCamera(vp, eye, effects, key);
             };
         findChild<QDockWidget*>("qtInspector")->raise();
 
         files_ = new QFileSystemModel(this);
+        files_->setIconProvider(new QtAssetIconProvider);
         files_->setReadOnly(true);
         files_->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
         assets_ = new QTreeView;
@@ -1941,6 +2571,9 @@ class QtEditor final : public QMainWindow {
             if (Prefabs::asset(relative) || modelAsset(relative)) {
                 menu.addAction("Place in scene", this, [this, index] { openAsset(index, true); });
             }
+            if (Prefabs::asset(relative)) {
+                menu.addAction("Edit prefab…", this, [this, relative] { editPrefab(relative); });
+            }
             if (materialAsset(relative)) {
                 menu.addAction(
                     "Assign to selected mesh", this, [this, index] { openAsset(index, true); });
@@ -1962,41 +2595,73 @@ class QtEditor final : public QMainWindow {
         console_->setMaximumBlockCount(1000);
         auto* consoleDock = dock("Console", "qtConsole", console_, Qt::BottomDockWidgetArea);
         scene_->reportError = [this](const QString& message) { log("Viewport: " + message); };
-        levels_ = new QtLevelsPanel([this] { return scene_->meshes(); });
+        // The renderer's nested light/skybox/surface scopes report through this.
+        activeProfiler = &profiler_;
+        profilerDock_ = new QtProfilerDock(profiler_, this);
+        profilerDock_->sample = [this](QtProfilerDock::Snapshot& snapshot) {
+            sampleProfiler(snapshot);
+        };
+        profilerDock_->cdlodEnabled->setChecked(Terrains::cdlodEnabled);
+        profilerDock_->cdlodTimers->setChecked(Terrains::cdlodTimers);
+        connect(profilerDock_->cdlodEnabled, &QCheckBox::toggled, this, [](bool enabled) {
+            Terrains::cdlodEnabled = enabled;
+        });
+        connect(profilerDock_->cdlodTimers, &QCheckBox::toggled, this, [](bool enabled) {
+            Terrains::cdlodTimers = enabled;
+        });
+        addDockWidget(Qt::BottomDockWidgetArea, profilerDock_);
+        profilerDock_->hide();
+        scene_->profiler = &profiler_;
+        scene_->framePainted = [this] { paintEnded_ = FrameProfiler::Clock::now(); };
+
         levels_->onOpen = [this](const QString& path) { openScene(path); };
         levels_->onMessage = [this](const QString& message) { log(message); };
         auto* levelsDock = dock("Levels", "qtLevels", levels_, Qt::LeftDockWidgetArea);
         tabifyDockWidget(findChild<QDockWidget*>("qtHierarchy"), levelsDock);
         findChild<QDockWidget*>("qtHierarchy")->raise();
         auto* file = menuBar()->addMenu("&File");
-        file->addAction("Projects...", this, [this] { showProjectLauncher(); });
-        file->addAction("New project...", this, [this] { newProject(); });
-        file->addAction("Open project...", this, [this] { openProject(); });
-        file->addAction("Project rendering settings...", this, [this] { projectSettings(); });
-        file->addAction(
-            "Project layers and collisions...", this, [this] { registrySettings(false); });
-        file->addAction("Project tags...", this, [this] { registrySettings(true); });
-        file->addAction("Project input bindings...", this, [this] { inputSettings(); });
-        file->addAction("Project Discord RPC...", this, [this] { discordSettings(); });
-        file->addAction("Save project and active scene", this, [this] { saveProject(); });
-        file->addAction("Save project copy as...", this, [this] { saveProjectCopy(); });
-        file->addAction("Backup project...", this, [this] { backupCurrentProject(); });
-        file->addAction("Fix project...", this, [this] { repairProject(); });
-        file->addAction("Close project", this, [this] { closeProject(); });
+        // Project files describe the level; these commands wait while the Scene
+        // holds a prefab (the legacy editor hides its Project menu then).
+        auto projectAction = [this](QMenu* menu, const QString& text, auto slot) {
+            auto* action = menu->addAction(text, this, slot);
+            projectActions_.push_back(action);
+            return action;
+        };
+        projectAction(file, "Projects...", [this] { showProjectLauncher(); });
+        projectAction(file, "New project...", [this] { newProject(); });
+        projectAction(file, "Open project...", [this] { openProject(); });
+        projectAction(file, "Project rendering settings...", [this] { projectSettings(); });
+        projectAction(
+            file, "Project layers and collisions...", [this] { registrySettings(false); });
+        projectAction(file, "Project tags...", [this] { registrySettings(true); });
+        projectAction(file, "Project input bindings...", [this] { inputSettings(); });
+        projectAction(file, "Project Discord RPC...", [this] { discordSettings(); });
+        projectAction(file, "Save project and active scene", [this] { saveProject(); });
+        projectAction(file, "Save project copy as...", [this] { saveProjectCopy(); });
+        projectAction(file, "Backup project...", [this] { backupCurrentProject(); });
+        projectAction(file, "Fix project...", [this] { repairProject(); });
+        projectAction(file, "Close project", [this] { closeProject(); });
         auto* preferencesMenu = menuBar()->addMenu("&Settings");
         preferencesMenu->addAction("Editor preferences...", this, [this] { editorPreferences(); });
         file->addSeparator();
         auto* open = file->addAction("Open scene...", this, [this] { openScene(); });
         open->setShortcut(QKeySequence::Open);
-        auto* save = file->addAction("Save scene", this, [this] { saveScene(false); });
-        save->setShortcut(QKeySequence::Save);
+        saveAction_ = file->addAction("Save scene", this, [this] { saveScene(false); });
+        saveAction_->setShortcut(QKeySequence::Save);
         auto* saveAs = file->addAction("Save scene as...", this, [this] { saveScene(true); });
         saveAs->setShortcut(QKeySequence::SaveAs);
+        exitPrefabAction_ =
+            file->addAction("Exit prefab mode", this, [this] { exitPrefabMode(true); });
+        exitPrefabAction_->setVisible(false);
+        // Level-wide commands (other scenes, Play, baking, project files) while
+        // the Scene holds a prefab: disabled until prefab mode ends.
+        projectActions_.push_back(saveAs);
+        projectActions_.push_back(open);
         auto* edit = menuBar()->addMenu("&Edit");
         undo_ = edit->addAction("Undo", this, [this] { undoRedo(false); });
         undo_->setShortcut(QKeySequence::Undo);
         redo_ = edit->addAction("Redo", this, [this] { undoRedo(true); });
-        redo_->setShortcut(QKeySequence::Redo);
+        redo_->setShortcuts({QKeySequence::Redo, QKeySequence("Ctrl+Shift+Z")});
         auto* copy = edit->addAction("Copy selected forest", this, [this] { copySelection(); });
         auto* paste = edit->addAction("Paste object forest", this, [this] { pasteSelection(); });
         // Keep standard text copy/paste in Inspector/JSON fields untouched.
@@ -2011,7 +2676,9 @@ class QtEditor final : public QMainWindow {
         auto* duplicate =
             edit->addAction("Duplicate selected forest", this, [this] { duplicateSelection(); });
         duplicate->setShortcut(QKeySequence("Ctrl+D"));
-        edit->addAction("Set parent / detach selection...", this, [this] { chooseParent(); });
+        auto* parent =
+            edit->addAction("Set parent / detach selection...", this, [this] { chooseParent(); });
+        parent->setShortcut(QKeySequence("Ctrl+P"));
 
         auto* assetMenu = menuBar()->addMenu("&Assets");
         auto* createAssets = assetMenu->addMenu("Create");
@@ -2052,6 +2719,9 @@ class QtEditor final : public QMainWindow {
         });
         file->addAction("Choose asset folder (read-only)...", this, [this] { chooseAssets(); });
         file->addAction("Export game…", this, [this] {
+            if (!requireEditScene("exporting the game")) {
+                return;
+            }
             if (assetRoot_.empty()) {
                 log("Open a scene first to establish its asset root.");
                 return;
@@ -2097,9 +2767,121 @@ class QtEditor final : public QMainWindow {
         for (auto* panel : findChildren<QDockWidget*>()) {
             view->addAction(panel->toggleViewAction());
         }
+        auto* showFps = view->addAction("Show FPS");
+        showFps->setCheckable(true);
+        showFps->setToolTip(
+            "Frame rate of the viewport in the status bar. The editor viewport repaints on "
+            "demand, so the figure is the game's frame rate while Play runs.");
+        fpsLabel_ = new QLabel;
+        fpsLabel_->hide();
+        statusBar()->addPermanentWidget(fpsLabel_);
+        fpsTimer_ = new QTimer(this);
+        fpsTimer_->setInterval(500);
+        fpsFrames_ = scene_->renderedFrames();
+        fpsClock_.start();
+        connect(fpsTimer_, &QTimer::timeout, this, [this] {
+            const auto frames = scene_->renderedFrames();
+            const double seconds = fpsClock_.restart() / 1000.;
+            const double rate = seconds > 0 ? double(frames - fpsFrames_) / seconds : 0.;
+            fpsFrames_ = frames;
+            fpsLabel_->setText(play_.active()
+                                   ? QString("FPS: %1").arg(rate, 0, 'f', 0)
+                                   : QString("FPS: %1 (editor repaints; Play shows the game rate)")
+                                         .arg(rate, 0, 'f', 0));
+        });
+        connect(showFps, &QAction::toggled, this, [this](bool shown) {
+            fpsLabel_->setVisible(shown);
+            if (shown) {
+                fpsFrames_ = scene_->renderedFrames();
+                fpsClock_.start();
+                fpsTimer_->start();
+            } else {
+                fpsTimer_->stop();
+            }
+        });
+        particlePanel_ = new QtParticlePanel(scene_);
+        particlePanel_->system = [this]() -> ParticleSystem* {
+            return world_.alive(selected_) ? world_.tryGet<ParticleSystem>(selected_) : nullptr;
+        };
+        scene_->installEventFilter(this);
+        previewTimer_ = new QTimer(this);
+        previewTimer_->setInterval(16);
+        connect(previewTimer_, &QTimer::timeout, this, [this] { previewParticles(); });
+        updateParticlePreview();
+        showNavmesh_ = view->addAction("Show navmesh");
+        showNavmesh_->setCheckable(true);
+        showNavmesh_->setToolTip(
+            "Draw the level's baked navigation mesh (world-space line edges) over the scene "
+            "while editing. It is shown automatically after a bake.");
+        scene_->navigationMesh = [this]() -> const MeshData* {
+            return showNavmesh_->isChecked() && navigation_.valid && editingPrefab_.empty()
+                       ? &navigation_.debugMesh
+                       : nullptr;
+        };
+        connect(showNavmesh_, &QAction::toggled, this, [this] { scene_->update(); });
+        auto* gameColliders = view->addAction("Show Game colliders");
+        gameColliders->setCheckable(true);
+        gameColliders->setChecked(preferences_.gameColliders);
+        gameColliders->setToolTip(
+            "Debug view while Play runs: every collider is drawn over the game view. "
+            "The selected object's collider, vehicle, raycast, decal, audio and camera "
+            "are drawn while editing; Editor preferences can show every collider.");
+        connect(gameColliders, &QAction::toggled, this, [this](bool enabled) {
+            preferences_.gameColliders = enabled;
+            applyPreferences();
+        });
         view->addAction("Reset layout", this, [this] { restoreState(defaultLayout_, 1); });
+        view->addAction("Navigation…", this, [this] {
+            if (!requireEditScene("baking a navmesh")) {
+                return;
+            }
+            if (assetRoot_.empty()) {
+                log("Open a scene first to bake a navmesh.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtNavigationDialog dialog(
+                this, world_, assets, scene_->meshes(), navigation_, file_.stem().string());
+            dialog.exec();
+            if (navigation_.valid) {
+                showNavmesh_->setChecked(true); // Like the legacy window after a bake.
+            }
+            scene_->update();
+        });
+        view->addAction("Occlusion culling…", this, [this] {
+            if (!requireEditScene("baking occlusion")) {
+                return;
+            }
+            if (assetRoot_.empty()) {
+                log("Open a scene first to bake occlusion.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtOcclusionDialog dialog(
+                this, world_, assets, scene_->meshes(), scene_->renderer(), file_.stem().string());
+            dialog.exec();
+            scene_->update();
+        });
+        view->addAction("Lighting (bake)…", this, [this] {
+            if (!requireEditScene("baking lighting")) {
+                return;
+            }
+            if (assetRoot_.empty() || !history_) {
+                log("Open a scene first to bake lighting.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtLightmappingDialog dialog(
+                this, world_, assets, scene_->meshes(), *history_, file_.stem().string());
+            dialog.exec();
+            scene_->update();
+        });
         auto* game = menuBar()->addMenu("&Game");
         playAction_ = game->addAction("Play", this, [this] { startPlay(); });
+        projectActions_.push_back(playAction_);
         playAction_->setShortcut(QKeySequence("F5"));
         pauseAction_ = game->addAction("Pause", this, [this] { togglePause(); });
         pauseAction_->setShortcut(QKeySequence("F6"));
@@ -2107,6 +2889,29 @@ class QtEditor final : public QMainWindow {
         stopAction_->setShortcut(QKeySequence("F7"));
         pauseAction_->setEnabled(false);
         stopAction_->setEnabled(false);
+        game->addSeparator();
+        separateGameAction_ = game->addAction("Separate Game window");
+        separateGameAction_->setCheckable(true);
+        separateGameAction_->setToolTip(
+            "Play opens the game in its own window (F11 or Alt+Enter makes it fullscreen, "
+            "closing it stops Play) while the editor viewport keeps its editing controls. "
+            "Clear this to play in the editor viewport.");
+        connect(separateGameAction_, &QAction::toggled, this, &QtEditor::toggleSeparateGame);
+        auto* help = menuBar()->addMenu("&Help");
+        help->addAction("Documentation", this, [this] { openManual("index.html", "editor.md"); });
+        help->addAction("Luau script reference", this, [this] {
+            openManual("scripting-reference.html", "scripting-reference.md");
+        });
+        help->addAction(
+            "GitHub", this, [this] { openLink(QUrl("https://github.com/monsef64/LegacyEngine")); });
+        help->addSeparator();
+        help->addAction("About LegacyEngine", this, [this] {
+            QMessageBox::about(
+                this,
+                "About LegacyEngine",
+                QString("LegacyEngine %1\n3D scene editor with LuauScript\nQt 6 / OpenGL / Jolt")
+                    .arg(QString::fromUtf8(EngineVersion::version)));
+        });
         playTimer_ = new QTimer(this);
         playTimer_->setInterval(16);
         connect(playTimer_, &QTimer::timeout, this, [this] { playFrame(); });
@@ -2154,7 +2959,7 @@ class QtEditor final : public QMainWindow {
         };
         scene_->manipulationStarted = [this] { history_->commit(world_, selected_); };
         scene_->manipulationPreview = [this] {
-            dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+            dirty_ = documentDirty();
             updateTitle();
             refreshInspector(false);
         };
@@ -2162,16 +2967,23 @@ class QtEditor final : public QMainWindow {
             if (apply) {
                 edited();
             } else {
-                dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+                dirty_ = documentDirty();
                 updateTitle();
             }
-            refreshInspector(false);
+            // Full refresh: light handle drags edit component values (range,
+            // cone angle), which the component draft must reload. A pending
+            // (unapplied) draft is preserved by QtComponentPanel::select().
+            refreshInspector();
         };
 
         auto* focus = tools->addAction("Focus selected");
         focus->setShortcut(QKeySequence(Qt::Key_F));
         connect(focus, &QAction::triggered, this, [this] { scene_->focusSelection(); });
-        tools->addAction("Delete selected", this, [this] {
+        auto* deleteSelected = tools->addAction("Delete selected", this, [this] {
+            if (play_.active()) { // Deleting edits the document; prefab mode allows it.
+                log("Stop Play before deleting the selection: the Play scene is not the edit scene.");
+                return;
+            }
             if (components_ && !components_->confirmPending()) {
                 return;
             }
@@ -2197,6 +3009,12 @@ class QtEditor final : public QMainWindow {
                 rebuildHierarchy();
             }
         });
+        // Delete removes the selection while the Scene or Hierarchy has focus,
+        // as in the legacy editor; text fields keep the key for editing.
+        deleteSelected->setShortcut(QKeySequence::Delete);
+        deleteSelected->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        scene_->addAction(deleteSelected);
+        hierarchy_->addAction(deleteSelected);
         auto hierarchyChanged = [this] {
             if (refreshing_ || selectionUpdateQueued_) {
                 return;
@@ -2265,8 +3083,7 @@ class QtEditor final : public QMainWindow {
                 if (scene_->manipulating() || QApplication::activeModalWidget()) {
                     return;
                 }
-                const bool dirty =
-                    projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+                const bool dirty = documentDirty();
                 if (dirty != dirty_) {
                     dirty_ = dirty;
                     updateTitle();
@@ -2457,6 +3274,11 @@ class QtEditor final : public QMainWindow {
     }
     ~QtEditor() override {
         refreshing_ = true; // Ignore focus/selection signals during widget teardown.
+        // The detached Game window is a top-level child, not a dock: it holds a
+        // GL view over world_ and must go before the World member.
+        delete gameWindow_;
+        gameWindow_ = nullptr;
+        gameView_ = nullptr;
         scene_->manipulationStarted = {};
         scene_->manipulationPreview = {};
         scene_->manipulationFinished = {};
@@ -2477,7 +3299,7 @@ class QtEditor final : public QMainWindow {
         if (play_.active()) {
             stopPlay();
         }
-        if (!confirmDiscard()) {
+        if (!exitPrefabMode(true) || !confirmDiscard()) {
             event->ignore();
             return;
         }

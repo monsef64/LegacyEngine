@@ -1,6 +1,7 @@
 #pragma once
 #include "animation/animation_clip.hpp"
 #include "animation/animator_controller.hpp"
+#include "editor_qt/animator_graph.hpp"
 #include "project/json_io.hpp"
 #include <QComboBox>
 #include <QDialog>
@@ -14,6 +15,7 @@
 #include <QStringList>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <filesystem>
@@ -29,7 +31,7 @@ class QtAnimatorDialog final : public QDialog {
         : QDialog(parent), assets_(std::move(assets)), path_(std::move(path)), world_(world),
           owner_(owner) {
         setWindowTitle("Animator controller");
-        resize(820, 580);
+        resize(980, 680);
         auto* layout = new QVBoxLayout(this);
         auto* bar = new QHBoxLayout;
         auto* save = new QPushButton("Save");
@@ -50,6 +52,66 @@ class QtAnimatorDialog final : public QDialog {
         entryRow->addWidget(entry_, 1);
         layout->addLayout(entryRow);
         tabs_ = new QTabWidget;
+        // State-machine canvas: nodes, arrows, linking and the live state.
+        canvas_ = new QtAnimatorGraph;
+        canvas_->graph = [this]() -> const AnimatorController& { return graph_; };
+        canvas_->activeState = [this](const std::string& id) {
+            const auto* animator =
+                world_ && world_->alive(owner_) ? world_->tryGet<Animator>(owner_) : nullptr;
+            return animator && animator->playing && animator->state == id;
+        };
+        canvas_->stateSelected = [this](int row) {
+            canvas_->selectedState = row;
+            if (row >= 0 && row < int(graph_.states.size())) {
+                tabs_->setCurrentWidget(states_);
+                states_->selectRow(row);
+            } else {
+                states_->setCurrentCell(-1, -1); // Keeps table and canvas selection in step.
+            }
+            canvas_->update();
+        };
+        canvas_->transitionSelected = [this](int row) {
+            canvas_->selectedTransition = row;
+            if (row >= 0 && row < int(graph_.transitions.size())) {
+                tabs_->setCurrentWidget(transitions_);
+                transitions_->selectRow(row);
+            } else {
+                transitions_->setCurrentCell(-1, -1);
+            }
+            canvas_->update();
+        };
+        canvas_->stateMoved = [this](int row, float x, float y) {
+            if (row < 0 || row >= int(graph_.states.size())) {
+                return;
+            }
+            graph_.states[size_t(row)].x = x;
+            graph_.states[size_t(row)].y = y;
+            markDirty();
+        };
+        canvas_->transitionCreated = [this](const std::string& from, const std::string& to) {
+            if (graph_.transitions.size() >= 1024) {
+                showError("Maximum 1024 transitions");
+                return;
+            }
+            AnimatorTransition transition;
+            transition.from = from;
+            transition.to = to;
+            graph_.transitions.push_back(transition);
+            markDirty();
+            refresh();
+            // Show the new transition's fade and conditions right away.
+            canvas_->selectedState = -1;
+            canvas_->selectedTransition = int(graph_.transitions.size()) - 1;
+            tabs_->setCurrentWidget(transitions_);
+            transitions_->selectRow(canvas_->selectedTransition);
+        };
+        canvas_->entryChanged = [this](const std::string& id) {
+            graph_.entry = id;
+            markDirty();
+            refresh();
+        };
+        canvas_->stateCreateRequested = [this](float x, float y) { addStateAt({}, x, y); };
+        tabs_->addTab(canvas_, "Graph");
         states_ = new QTableWidget(0, 4);
         states_->setHorizontalHeaderLabels({"State id", "Display name", "Clip", "Loop"});
         transitions_ = new QTableWidget(0, 6);
@@ -103,17 +165,7 @@ class QtAnimatorDialog final : public QDialog {
             graph_.entry = text.toStdString();
             markDirty();
         });
-        connect(addState, &QPushButton::clicked, this, [this] {
-            if (graph_.states.size() >= 256) {
-                showError("Maximum 256 states");
-                return;
-            }
-            const auto id = uniqueStateId();
-            graph_.states.push_back({id, id, "", true, 220.f, 0.f});
-            markDirty();
-            refresh();
-            states_->selectRow(int(graph_.states.size()) - 1);
-        });
+        connect(addState, &QPushButton::clicked, this, [this] { addStateAt({}, 220.f, 0.f); });
         connect(removeState, &QPushButton::clicked, this, [this] {
             const int row = states_->currentRow();
             if (row < 0 || row >= int(graph_.states.size())) {
@@ -144,7 +196,7 @@ class QtAnimatorDialog final : public QDialog {
                 QFileDialog::getOpenFileName(this,
                                              "Choose animation clip",
                                              QString::fromStdString(assets_.root.u8string()),
-                                             "Animation clip (*.anim *.glb)");
+                                             "Animation clip (*.leanim)");
             if (chosen.isEmpty()) {
                 return;
             }
@@ -228,6 +280,15 @@ class QtAnimatorDialog final : public QDialog {
             }
             markDirty();
         });
+        connect(states_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
+            canvas_->selectedState = row;
+            canvas_->update();
+        });
+        connect(
+            transitions_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
+                canvas_->selectedTransition = row;
+                canvas_->update();
+            });
         connect(transitions_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
             const int row = item->row();
             if (row < 0 || row >= int(graph_.transitions.size())) {
@@ -267,12 +328,20 @@ class QtAnimatorDialog final : public QDialog {
             }
             markDirty();
         });
+        // While Play runs behind this dialog, keep the active state highlighted.
+        if (world_ && world_->alive(owner_) && world_->has<Animator>(owner_)) {
+            auto* live = new QTimer(this);
+            live->setInterval(120);
+            connect(live, &QTimer::timeout, this, [this] { canvas_->update(); });
+            live->start();
+        }
         load();
     }
 
   private:
     AssetManager assets_;
     AnimatorController graph_;
+    QtAnimatorGraph* canvas_ = nullptr;
     std::string path_, error_;
     World* world_ = nullptr;
     Entity owner_{};
@@ -281,6 +350,19 @@ class QtAnimatorDialog final : public QDialog {
     QComboBox* entry_ = nullptr;
     QTabWidget* tabs_ = nullptr;
     QTableWidget *states_ = nullptr, *transitions_ = nullptr, *parameters_ = nullptr;
+    void addStateAt(const std::string& clip, float x, float y) {
+        if (graph_.states.size() >= 256) {
+            showError("Maximum 256 states");
+            return;
+        }
+        const auto id = uniqueStateId();
+        graph_.states.push_back({id, id, clip, true, x, y});
+        markDirty();
+        refresh();
+        canvas_->selectedState = int(graph_.states.size()) - 1;
+        states_->selectRow(canvas_->selectedState);
+        canvas_->update();
+    }
     std::string uniqueStateId() const {
         for (int index = 1; index < 100000; ++index) {
             const auto candidate = "State" + std::to_string(index);
@@ -424,6 +506,9 @@ class QtAnimatorDialog final : public QDialog {
             entry_->addItem(QString::fromStdString(state.id));
         }
         entry_->setCurrentText(QString::fromStdString(graph_.entry));
+        if (canvas_) {
+            canvas_->update();
+        }
     }
     void saveController(bool assign) {
         try {

@@ -123,6 +123,7 @@ inline Json settings(const River& r) {
             {"waveStrength", r.waveStrength},
             {"foam", r.foam},
             {"subdivisions", r.subdivisions},
+            {"editCurve", r.editCurve},
             {"points", p}};
 }
 template <class T> T parse(const Json& j) {
@@ -161,6 +162,7 @@ template <class T> T parse(const Json& j) {
         ENV_VALUE(waveStrength);
         ENV_VALUE(foam);
         ENV_VALUE(subdivisions);
+        ENV_VALUE(editCurve);
         if (j.contains("points")) {
             const auto& p = j.at("points");
             if (!p.is_array() || p.size() < 2 || p.size() > 64) {

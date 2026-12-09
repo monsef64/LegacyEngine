@@ -1,13 +1,17 @@
 #pragma once
 #include "core/components.hpp"
+#include "core/profiler.hpp"
 #include "editor_qt/editor_preferences.hpp"
+#include "editor_qt/gizmo_icons.hpp"
 #include "editor_qt/selection.hpp"
 #include "editor_qt/viewport_math.hpp"
 #include "lighting/shadow_settings.hpp"
+#include "rendering/mesh.hpp"
 #include "scene/camera.hpp"
 #include <QOpenGLWidget>
 #include <QPointF>
 #include <QPolygonF>
+#include <QRect>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -17,6 +21,7 @@
 #include <vector>
 
 class QtPlayMode;
+class Renderer;
 
 // Qt owns the context and FBO. The implementation adapts the production renderer
 // without exposing GLAD headers to Qt widget consumers.
@@ -38,7 +43,7 @@ class QtSceneView final : public QOpenGLWidget {
         return space_;
     }
     bool manipulating() const {
-        return dragAxis_ >= 0;
+        return dragAxis_ >= 0 || riverDragging_ || lightDragging_;
     }
     void setPreferences(const QtEditorPreferences& preferences) {
         cancelManipulation();
@@ -80,6 +85,12 @@ class QtSceneView final : public QOpenGLWidget {
     const std::array<MeshHandle, 6>& meshes() const {
         return meshes_;
     }
+    // Baking windows need the production renderer's occlusion state.
+    Renderer& renderer();
+    // Runs `work` on the renderer with this widget's OpenGL context current,
+    // for GPU uploads requested outside paintGL (Play level preloads). Returns
+    // false while the context does not exist; exceptions from `work` propagate.
+    bool withCurrentContext(const std::function<bool(Renderer&)>& work);
     const OrbitCamera& camera() const {
         return camera_;
     }
@@ -88,6 +99,9 @@ class QtSceneView final : public QOpenGLWidget {
         update();
     }
     std::function<void(const QString&)> reportError;
+    // Optional navigation debug mesh (world-space line edges) drawn over the
+    // scene while editing; nullptr hides it.
+    std::function<const MeshData*()> navigationMesh;
     // Optional terrain brush integration. Positions are world-space; the panel
     // owns tool state, applies strokes and provides the projected ring points.
     std::function<bool(Vec3, Vec3, Vec3&)> terrainPick;
@@ -103,11 +117,25 @@ class QtSceneView final : public QOpenGLWidget {
     // game camera instead of the editor orbit camera and authoring overlays are
     // suppressed. The host owns cursor capture through setPlayMode().
     std::function<bool(Mat4&, Vec3&, const CameraEffects**, std::uint64_t&)> playCamera;
+    // Optional frame profiler. paintGL attributes the render (with the
+    // renderer's nested light/skybox/surface scopes) to "Scene"; outside Play a
+    // repaint is a whole frame, while Play frames are opened by the host.
+    // framePainted runs after every paint so the host can account the wait until
+    // its next frame.
+    FrameProfiler* profiler = nullptr;
+    std::function<void()> framePainted;
+    // River curve editing. The host commits Undo at the start and end of a
+    // gesture and marks the document dirty while a point moves.
+    std::function<void()> riverCommit;
+    std::function<void()> riverChanged;
     void setPlayMode(QtPlayMode* play) {
         play_ = play;
     }
     void endPlayCapture();
     void beginPlayCapture();
+    bool playCursorCaptured() const {
+        return playCaptured_;
+    }
 
   protected:
     void initializeGL() override;
@@ -172,6 +200,32 @@ class QtSceneView final : public QOpenGLWidget {
     bool bounds(Entity entity, Vec3& low, Vec3& high) const;
     void pick(QPointF position, Qt::KeyboardModifiers modifiers);
     void drawOverlay();
+    // Picture-in-picture of the selected camera (legacy camera preview): its
+    // view with its CameraEffects, rendered offscreen and blitted into the
+    // viewport's bottom-left corner. Empty when not shown this frame.
+    void drawCameraPreview(Renderer& renderer);
+    QRectF cameraPreviewRect_;
+    // Scene orientation widget in the top-right corner (legacy scene gizmo):
+    // axes sorted back to front. Dragging orbits, clicking an axis aligns the
+    // view and clicking the centre cube toggles the orthographic editor camera.
+    struct OrientationEnd {
+        int axis, sign;
+        float depth;
+        QPointF screen;
+    };
+    QRectF orientationRect() const;
+    std::array<OrientationEnd, 6> orientationEnds() const;
+    int orientationAt(QPointF position) const; // -1 none, 0..5 axis end, 6 centre
+    void drawOrientation(QPainter& painter);
+    bool orientationDrag_ = false, orientationDragged_ = false, orientationHover_ = false;
+    QPointF orientationLast_{};
+    // Collider, vehicle, decal, raycast, audio and camera overlays for the
+    // selected object (and every collider on request), drawn with the renderer.
+    void drawSelectionDebug(Renderer& renderer, const Mat4& viewProjection);
+    // Component gizmo icons over the frame; frameVp_ is the matrix the
+    // current frame was rendered with (editor or game camera).
+    QtGizmoIcons gizmoIcons_;
+    Mat4 frameVp_{};
     std::filesystem::path assetRoot_;
     std::array<MeshHandle, 6> meshes_{{MeshHandle::make(0, 0),
                                        MeshHandle::make(1, 0),
@@ -193,6 +247,25 @@ class QtSceneView final : public QOpenGLWidget {
     std::array<Vec3, 4> terrainEdgeWorld_{};
     std::array<bool, 4> terrainEdgeVisible_{};
     QtPlayMode* play_ = nullptr;
+    bool riverDragging_ = false;
+    int riverPoint_ = -1;
+    Vec3 riverAnchor_{}, riverNormal_{};
+    QVector<QPointF> riverPoints_;
+    void drawRiverOverlay(QPainter& painter);
+    void drawLightOverlay(QPainter& painter);
+    // Range handles for the selected light: the sun aims at geometry, the spot
+    // cone handle edits the outer angle, every other handle edits the range.
+    int lightHandleAt(QPointF position) const;
+    void finishLightDrag();
+    QVector<QPointF> lightHandles_;
+    std::vector<Vec3> lightHandleAxes_, lightHandleOrigins_;
+    std::vector<float> lightHandleFactors_;
+    std::vector<char> lightHandleCone_;
+    bool lightDragging_ = false, lightDragCone_ = false;
+    int lightDrag_ = -1, lightHover_ = -1;
+    Vec3 lightDragOrigin_{}, lightDragAxis_{};
+    float lightDragFactor_ = 1;
+    bool riverPointAt(QPointF position, int& index) const;
     bool playCaptured_ = false, playFrame_ = false;
     QPointF playLast_{};
     void feedPlayButton(Qt::MouseButton button, bool down);

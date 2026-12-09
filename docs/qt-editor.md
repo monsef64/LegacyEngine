@@ -109,27 +109,21 @@ Point CMake at an externally installed SDK using `CMAKE_PREFIX_PATH` or `Qt6_DIR
 then enable `LEGACY_BUILD_QT_EDITOR=ON` in a separate build directory. The target
 is `LegacyEngineQt`. Engine shader/data files are copied beside this target.
 
-Do not disable `PRECOMPILED_LIBS` as a workaround. No Qt SDK download or production release packaging is added; the Linux test
-workflow deploys the runner-installed Qt runtime into its own artifact. The Qt 6 target is not part of the Windows 7
-build. Review Qt deployment, platform plugins and licensing before distribution.
+Do not disable `PRECOMPILED_LIBS` as a workaround. No Qt SDK download step is added to any workflow: the Linux and
+Windows test workflows use the Qt 6 packages installed on their runners and deploy that runtime into their own artifacts.
+The Qt 6 target is not part of the Windows 7 build and is not a production release package. Review Qt deployment, platform
+plugins and licensing before distribution.
 
 ## Remaining migration work — not complete
 
-- Production release/default-editor integration and dirty tracking for future
-  asset/terrain/animation/script authoring tools (tracked with those migrations).
-- Specialized Inspector widgets, skinned/deformed and alpha-cutout-aware picking,
-  and full interactive viewport/driver validation.
-- Terrain painting/sculpting/edge tools, river editing and foliage authoring.
-- Material/model/texture/skybox viewers and import/conversion controls.
-- Animation timeline/controller graph, script editor/debugging and runtime tools.
-- Physics/audio/scripting simulation and Play/Pause/Stop; component settings are
-  editable but their runtime systems are not orchestrated by the Qt shell yet.
-- Navigation, lightmap and occlusion bake windows; asset Trash/rename/conflict UI;
-  native Qt export UI and its worker lifecycle.
-- Runtime camera post-effect selection, animation/particle simulation and
-  comprehensive context-recreation/driver validation.
-- Full Aero styling, Qt deployment packages, accessibility/keyboard audits and
-  performance comparisons against the existing ImGui editor.
+- Production release/default-editor integration: the Qt editor is still the
+  opt-in `LEGACY_BUILD_QT_EDITOR` target beside the ImGui editor, which stays
+  the default until the release integration lands.
+- Full interactive viewport/driver validation across GPUs, context recreation
+  and remote desktops.
+- A Qt test package for macOS (Linux and Windows exist), production Qt
+  deployment for all platforms, accessibility/keyboard audits and performance
+  comparisons against the ImGui editor.
 
 Keep shipping targets intact until these items are migrated and validated.
 
@@ -165,6 +159,21 @@ recreation by moving the viewport between top-level windows. It exits nonzero
 on failure or timeout and uses a temporary scene/settings directory. It does not
 validate real GPU drivers, Wayland sessions, interactive gizmo accuracy, or all
 component/asset workflows; those still require manual validation.
+
+## Windows Qt test package
+
+The `windows-qt.yml` workflow does the same on `windows-latest` with the MinGW-w64
+UCRT64 toolchain of the shipping Windows build and MSYS2's Qt 6 base package.
+It compiles `LegacyEngineQt`, `LegacyPlayer` and `LegacyScriptCheck`, then
+`tools/ci/package_windows_qt.sh` strips the executables and copies `data/` and
+the documentation. `tools/ci/bundle_windows_qt.py` runs `windeployqt` on the
+editor and resolves every remaining non-system dependency of the executables
+and the deployed Qt plugins with `ldd`; the MinGW runtime is bundled that way and
+Windows system DLLs never are. The license files of every bundled package are
+collected under `data/license/windows-runtime/`. The `windows-qt-package`
+artifact is a zip to extract and run (`LegacyEngineQt.exe`); it needs 64-bit
+Windows 10 or newer and OpenGL 3.3. CI checks for unresolved imports; it does
+not launch the editor.
 
 ## Native Qt project management
 
@@ -252,8 +261,9 @@ The Qt project shell now implements the existing editor's project-level workflow
   no Discord connection or Qt Play integration is started by this UI.
 - Editor preferences use Qt application settings: glossy/dark/system themes,
   autosave interval, GPU instancing, grid plane/cells/spacing/position/color,
-  scroll zoom speed and transform-handle visibility/size/opacity. The viewport
-  consumes these preferences. ImGui style objects/custom TOML themes and
+  scroll zoom speed, transform-handle visibility/size/opacity and component
+  gizmo-icon visibility (level and Game view), size and opacity, always-show
+  colliders and raycast line thickness. The viewport consumes these preferences. ImGui style objects/custom TOML themes and
   SDL-specific window preferences are not portable Qt preferences.
 - Dirty comparisons include scene content, preserved source and editor camera;
   switching/closing recomputes state immediately. Autosave only updates an
@@ -1178,10 +1188,10 @@ cursor is warped back when it approaches the window edge. Escape releases the
 cursor without leaving Play, and F5/F6/F7 still reach the menu shortcuts.
 Script `mouseLock` requests are honoured through the same capture path.
 
-Scope notes: the separate game window, in-Play level transitions, script mouse
-hover picking and the navigation system are not wired yet; those remain for the
-Play-mode follow-up batch. Static inspection, formatting and diff checks only —
-no builds, tests or smoke checks ran for this batch.
+Scope notes: in-Play level transitions, script mouse hover picking, the
+navigation system and the separate Game window arrived in later batches
+(described below). Static inspection, formatting and diff checks only — no
+builds, tests or smoke checks ran for this batch.
 
 ### Part 9: native Luau script editor
 
@@ -1191,6 +1201,11 @@ compiler diagnostics (row, column, message) from the engine's own Luau checker,
 and jumps to a diagnostic's line on double-click. **Check (F7)** re-runs the
 checker, **Save (Ctrl+S)** writes atomically through `QSaveFile`, and **Reload**
 discards local edits. Saved changes take effect the next time Play starts.
+The editor completes what you type: the engine API (globals, callbacks and
+types from `data/luau-api.json`), members after `.` or `:` from the Luau type
+definitions, the exported types and functions of the project's own scripts and
+the variables in the current file. Choose with **↑/↓** and accept with
+**Enter** or **Tab**; **Esc** closes the list.
 Scripts remain plain project assets, so the Assets dock, rename/move, reference
 scanning and Trash all keep working on them.
 
@@ -1224,3 +1239,349 @@ overwritten: the engine builds into a private sibling directory.
 
 Lightmapping, occlusion and navmesh baking, the profiler and the river editor
 are still ImGui-only and remain for the next batches.
+
+### Part 11, second batch: native lightmapping and occlusion baking
+
+**View → Lighting (bake)…** opens the native lightmapping dialog. It gathers the
+same eligible receivers as the legacy Lighting window (static meshes and
+terrains, excluding animated, character-driven, camera and dynamic-rigid-body
+objects and their animated parents) and the same static light sources
+(Directional/Point/Spot with Mode Static, enabled, positive intensity). Quality
+selects 8/16/32 texels per metre and the matching 256/512/1024 atlas, and the
+dialog exposes shadow ray bias and soft shadow samples. The bake runs on the
+shared worker pool with a progress bar and a Cancel button. The result is
+published only if the project root, asset revision, scene signature and static
+state are all unchanged; otherwise the bake is discarded with an explanation
+instead of being applied to a scene that moved. Publishing writes the atlas
+assignments to meshes/terrains and the manifest path to the participating
+lights, wrapped in two Undo commits.
+
+**View → Occlusion culling…** opens the native occlusion dialog. It loads the
+level's bake from `Settings/Occlusion_<hash>.json` into the production
+renderer's occlusion state, lets you enable or disable culling, bakes static
+opaque triangles (models plus the built-in plane/box/sphere/capsule/cone
+geometry; editor lines and unknown geometry never occlude), saves the document
+back, and clears the bake and its file. Bakes are shared with the legacy editor
+through the same file format and hash.
+
+Navmesh baking, the profiler and the river editor are still ImGui-only.
+
+### Part 11, third batch: native navmesh baking
+
+**View → Navigation…** bakes a Recast navmesh into the editor-owned navigation
+system. It exposes the agent settings (cell size/height, radius, height, max
+climb, max slope), gathers the same eligible static geometry as the legacy
+window (terrain surfaces, static meshes with their model dependencies, and
+box colliders), bakes synchronously, stores the static-geometry signature and
+saves the result to `Settings/Navigation_<hash>.json`. The bake is reused by
+gameplay: while Play runs, the navigation system advances with the frame so
+agents can path against the baked mesh. Reopening the dialog reloads the saved
+bake and reports whether it is stale for the current static geometry; **Clear
+navmesh** removes the file and the in-memory mesh.
+
+Remaining ImGui-only surfaces after this batch: the profiler/memory windows
+(memory coverage stays paused), the river curve editor and the animation
+timeline/curve editor.
+
+### Part 8/10 follow-up: gameplay picking, asset icons, clip editing and river curves
+
+**Gameplay picking.** While Play runs, the entity under the gameplay cursor is
+posted to scripts every frame (centre of the view while the cursor is captured)
+along with the left button press/release edges, matching the legacy editor's
+`scriptMousePick` behaviour.
+
+**Component gizmo icons.** The viewport draws the legacy editor's fixed
+component artwork (`data/editor/gizmos/*.png`: camera, lights, audio, particle
+system, animator, rigid body, vehicle, raycast, terrain, timer, navigation…)
+at the owning component's world position, sorted back to front. The icon comes
+from the component the Inspector lists first, empty parents inherit the first
+supported descendant's icon at that component's position, overlapping copies of
+one inherited icon are coalesced, and inactive sources are dimmed. The particle
+system keeps its drawn gold sparkle and missing artwork falls back to the
+lettered disc, as in the legacy viewport. These are editor icons, not asset
+thumbnails. **Editor preferences** has *Component icons*, *Component icons in
+Game view*, *Icon size* and *Icon opacity*; the model viewer, the clip preview
+and the detached Game window do not draw them.
+
+**Selected-object debug overlays.** While editing, the viewport draws the
+selected object's green collider (a mesh collider follows the object's model
+unless an explicit collision asset is set), vehicle wheels, decal projector
+box, raycast, audio-source range and camera frustum with the production
+renderer's debug passes. **Editor preferences → Always show colliders** draws
+every other object's collider faintly, and *Raycast line thickness* sets the
+selected raycast's width. **View → Show Game colliders** is a session toggle
+that draws every collider over the game view while Play runs (the legacy
+Debug menu's option). A malformed collider is reported in the Console without
+discarding the frame.
+
+**Navmesh display.** **View → Show navmesh** draws the level's baked
+navigation mesh (world-space line edges) over the scene while editing; it is
+switched on automatically after a bake, like the legacy Navigation window's
+*Show navmesh in Scene*.
+
+**Particle preview.** Selecting an object with a `ParticleSystem` shows a
+**Particle preview** panel in the viewport's bottom-right corner with
+Play/Pause/Resume, Stop, Restart, a playback-speed control, the elapsed time
+and the live/max particle counts. While Play is not running, the editor steps
+the selected emitter at that speed (a system with *play on awake* starts by
+itself); other emitters stay cleared, as in the legacy editor. Playback state
+is runtime data: previewing never marks the document dirty. The preview has no
+physics scene, so previewed particles do not collide; they do during Play.
+
+**Scene orientation widget.** The top-right corner of the viewport has the
+legacy scene gizmo: six axis endpoints sorted back to front (positive axes
+coloured and labelled X/Y/Z, negative ones grey) around a centre cube, with
+the projection named below. Dragging it orbits, clicking an axis aligns the
+editor camera to that axis and clicking the centre cube switches the
+editor-only camera between perspective and orthographic; it stays out of
+Play frames and scene `Camera` components.
+
+**Help menu and frame rate.** A **Help** menu opens the built manual
+(`docs/index.html` next to the executable or the engine data, else the
+documentation source on GitHub), the Luau script reference, the project's
+GitHub page and an **About LegacyEngine** box with the engine version.
+**View → Show FPS** adds a status-bar frame-rate readout: the editor
+viewport repaints on demand, so it shows the game's rate while Play runs.
+
+**Separate Game window.** The **Game** menu has a checkable **Separate Game
+window** option (set it before Play, or switch while Play runs): Play then
+opens the game in its own window while the editor viewport keeps its editing
+controls and its editor camera. The detached window's view takes over the game
+camera, the gameplay cursor capture (click to capture, Esc releases, script
+`mouseLock` requests) and keyboard input; F5/F6/F7 still mean Play/Pause/Stop
+inside it, F11 or Alt+Enter toggles fullscreen, and closing the window stops
+Play instead of discarding the session (the legacy editor requested a quit
+there). The Profiler attributes the frame to whichever view renders the game.
+Clearing the option or stopping Play closes the window and returns Play to the
+editor viewport.
+
+**Asset icons.** The Assets dock now draws a fixed type glyph per extension —
+material, texture, prefab, model, animation, controller, script, level, terrain,
+audio and JSON — instead of generic file icons. These are static drawn glyphs,
+not generated thumbnails, so no preview work happens for project assets.
+
+**Animation clip editor.** Double-clicking a `.leanim` asset opens a native clip
+editor: clip duration, the source model reference, the track list (target object
+and animated property, chosen from the engine's property allowlist) and each
+track's keys (time plus the value lanes for that property). Tracks and keys can
+be added, removed and sorted by time. Save goes through the engine's
+`saveAnimationClip`, so the file stays interchangeable with the legacy editor.
+
+**Timeline and curve canvas.** The clip editor now has a transport row (Play /
+Pause, Loop, Curves, Fit, playhead time and the sampled value of the selected
+track at the playhead) and a timeline canvas above the tables:
+
+- **Dope sheet.** One lane per track with the target and property in the header
+  and a diamond per key at its time. Click a key to select it (the key table
+  follows), drag it horizontally to change its time (clamped to the clip
+  duration; the track is re-sorted when the drag ends), click a lane to select
+  the track, double-click a lane to add a key at that time with the value the
+  curve already has there, and press Delete or use the key's context menu to
+  remove it. Arrow keys nudge the selected key by one frame (1/60 s; ten frames
+  with Shift).
+- **Curves.** The selected track's value curves, one coloured line per lane
+  (X/Y/Z/W), auto-ranged to the track's keys with the range shown in the
+  header. Keys are drawn on every lane and can be selected and dragged there
+  as well.
+- **Navigation.** The ruler scrubs the playhead; the mouse wheel zooms the time
+  axis around the pointer, double-clicking the ruler or **Fit** fits the clip
+  duration to the width. Playback advances the playhead in real time and loops
+  or stops at the end.
+
+**3D preview.** The right side of the clip editor previews the clip with the
+production renderer on an isolated copy, so scrubbing never changes the scene,
+runs scripts or steps physics:
+
+- A clip that references a model is previewed on that model (built like the
+  model viewer builds it) with the clip's model animation sampled at the
+  playhead.
+- A transform clip is previewed on a copy of the object that was selected in
+  the scene when the clip was opened; its tracks are applied to that copy at
+  the playhead, so child paths resolve exactly as they will at runtime. Without
+  a selection the panel says what to do instead of showing an empty scene.
+- The pose follows the playhead while scrubbing and playing, and updates as
+  keys are dragged, added, removed or edited. **Frame** fits the untouched
+  subject; **Show unanimated pose** displays the subject without the clip for
+  comparison. Alt+left-drag orbits, middle/right-drag pans and the wheel zooms.
+
+Remaining legacy-only clip editor features: capturing a key from the edited
+object's current pose, copy/paste of keys and assigning the clip to the
+selection from inside the editor (the Inspector assigns clips).
+
+**Animator state graph.** The Animator controller dialog now opens on a
+**Graph** tab with the legacy state-machine canvas next to the States,
+Transitions and Parameters tables:
+
+- States are nodes at persisted graph coordinates (the `x`/`y` stored in the
+  controller). Drag a node to arrange the graph; the entry state is orange and
+  the state currently playing on the edited object — while Play runs behind the
+  dialog — is green.
+- Transitions are arrows between node boundaries (self-loops leave and return
+  above the node; opposing directions get separate lanes) and the entry state is
+  connected from the green **Entry** pseudo-node. Click an arrow to select its
+  transition; the dialog switches to the Transitions tab for its fade, exit
+  time and conditions.
+- Right-click a state for **Create transition** (then click the target state;
+  the pending link follows the pointer) or **Set as entry**. Right-click the
+  background to add a state at that position, link from the blue **Any State**
+  pseudo-node, unselect, reset the view or cancel a pending transition.
+- The mouse wheel zooms around the pointer; middle-drag or Alt+right-drag pans.
+
+Selecting a row in the States or Transitions table highlights the matching node
+or arrow, and selecting on the canvas selects the table row. The clip picker
+now filters for the project's `.leanim` clips.
+
+**River curve editing.** A River component can now enable **Edit curve in
+viewport** in the Inspector (the flag is stored with the component). The
+viewport draws the curve through the engine's river interpolation and a handle
+on every control point: left-drag moves a point on a camera-facing plane,
+Shift-click inserts a point after the nearest one, and right-click deletes a
+point (two points are always kept). Each gesture commits one Undo entry at
+press and one at release.
+
+**Light range handles.** Selecting a light draws the legacy editor's light
+handles in the viewport: a point light shows its range sphere as three rings
+with a range handle on every axis, a spot light shows the range sphere and the
+outer cone with a range handle and a cone-radius handle, and a sun shows a
+direction arrow with a single aim handle. Left-dragging a range handle edits
+the light's `range`, dragging the spot's cone handle edits `outerAngle` (never
+below `innerAngle` or above 85 degrees), and dragging the sun's handle aims the
+light at the geometry under the cursor. Handles grow when hovered and show a
+hint label. The gesture uses the same Undo and Inspector live-update path as
+the transform gizmo: one commit at press, one at release, and the Inspector's
+component draft reloads when the drag ends (an unapplied draft is kept).
+
+**Level transitions in Play.** Script level requests (`loadLevel`,
+`unloadLevel`, next and previous) now complete in the Qt editor. The level
+system prepares the target level on a worker; every Play frame polls it and the
+production renderer uploads the level's GPU dependencies through the scene
+view's context before publication. On publication the Play scene is replaced by
+the new level, scripting restarts for it and receives `onLevelLoaded` (or
+`onLevelFailedToLoad` for a failed request, which is also logged in the
+Console), preloaded audio and animation clips are published, and the Hierarchy,
+Inspector and Undo history reset for the new scene. Play transitions are never
+written to `Levels/levels.json`: Stop restores the level the editor started
+from, exactly as it restores the scene snapshot.
+
+Because the Play scene may now be a different level than the one open in the
+editor, authoring refuses to run until Play is stopped: Save (autosave skips
+silently), Save project copy and Export game log a message instead of reading
+the Play scene, and opening a scene or closing the project stops Play first so
+Stop cannot restore an old snapshot over the newly opened document.
+
+### Profiler and memory
+
+**View → Profiler** opens a native dock with the legacy profiler's content:
+
+- **Frame timing.** A rolling chart and a per-subsystem table (last, average,
+  peak and share of the frame) fed by the engine's `FrameProfiler`. A Play frame
+  runs from one frame timer to the next: *Events / input* is the level polling
+  and input hand-off, *Game* the script step, with *Physics*, *Animation*,
+  *Hierarchy*, *Camera updates* and *Audio* scoped inside it; *Scene render +
+  gizmos* is measured in the scene view's paint (the renderer's nested light,
+  skybox and surface rows report through the same profiler) and *Present /
+  vsync wait* is the time between a paint and the next frame tick. Outside Play
+  every repaint is one frame, so the chart shows render cost per repaint.
+  Values are CPU wall time including driver calls, not GPU execution time.
+- **Process.** Process CPU and resident RAM, and device-wide GPU memory when the
+  driver exposes `GL_NVX_gpu_memory_info`.
+- **Memory breakdown.** The engine's accounting-only estimates: visual poses
+  and mesh BVH counters, shared cache CPU/GPU totals per owner, scene component
+  pools, Undo/redo storage, audio PCM, collider visualization, mesh vertex
+  buffers, material textures, shadow atlas, model runtime data, the low-memory
+  core totals, world level roots and streaming work. These overlap process
+  RAM and must not be added to it.
+- **CDLOD terrain.** The `cdlodEnabled` / `cdlodTimers` flags and the terrain
+  counters (nodes tested, subtree rejects, visible nodes, instances, draws and
+  the asynchronous GPU time when enabled).
+- **Resident RAM details.** An explicit capture of the process page mappings
+  (RSS, private, shared, PSS, swap) with a name filter and a report saved next
+  to the engine log; capture is manual or every five seconds while the group is
+  open.
+- **Detailed diagnostic logging.** The resource lifecycle logging switch and
+  the log directory.
+
+Sampling is read-only for the scene; it only toggles the two terrain flags and
+the diagnostic switch, exactly like the legacy window.
+
+Still ImGui-only: the legacy theme catalogue (the Qt editor has its own three
+styles in **Editor preferences**). Discord RPC is already available to scripts
+during Qt Play through the shared Luau runtime; only the settings dialog
+differs (it is modal instead of a window).
+
+## Parity follow-up: gizmo icons, debug overlays, Help, FPS, orientation widget
+
+- **Component gizmo icons.** The viewport draws the legacy component icons
+  (`data/editor/gizmos`) for lights, cameras, colliders, audio, particles,
+  raycast and other components, inheriting the parent's icon when an object has
+  none, sorted by depth and dimmed on inactive objects. **Editor preferences**
+  has *Component icons*, *Component icons in Game view*, *Icon size* and
+  *Icon opacity*.
+- **Debug overlays.** **View → Always show colliders** draws every collider
+  faintly while editing; the selected object's vehicle, collider, decal
+  projector, raycast, audio and camera shapes are drawn as well. **View → Show
+  Game colliders** draws all colliders during Play. *Raycast line thickness*
+  is a saved preference.
+- **Help and FPS.** The **Help** menu opens the documentation and the Luau
+  script reference (built manual beside the executable, engine data or GitHub)
+  and an **About** box with the engine version. **View → Show FPS** adds a
+  frame-rate readout to the status bar.
+- **Orientation widget.** The top-right corner of the viewport shows the six
+  axis ends; click one to snap the editor camera to that axis, click the centre
+  to toggle orthographic view, drag to orbit.
+
+## Parity follow-up: particle preview, navmesh display, camera preview, themes, autocomplete, prefab mode
+
+**Particle preview.** Selecting an object with a `ParticleSystem` shows a
+**Particle preview** panel in the viewport's bottom-right corner with
+Play/Pause/Resume, Stop, Restart, a playback-speed control, the elapsed time
+and the live/max particle counts. While Play is not running, the editor steps
+the selected emitter at that speed (a system with *play on awake* starts by
+itself); other emitters stay cleared, as in the legacy editor. Playback state
+is runtime data: previewing never marks the document dirty. The preview has no
+physics scene, so previewed particles do not collide; they do during Play.
+
+**Navmesh display.** **View → Show navmesh** draws the level's baked
+navigation mesh (world-space line edges) over the scene while editing; it is
+switched on automatically after a bake, like the legacy Navigation window's
+*Show navmesh in Scene*.
+
+**Camera preview.** While editing, selecting an object with a `Camera` shows
+its view as a picture-in-picture in the viewport's bottom-left corner, with
+its `CameraEffects`, exactly as the game would render it. **Editor
+preferences → Camera preview of the selected camera** switches it off.
+
+**Theme catalogue.** **Editor preferences → Theme** now also lists the legacy
+community palettes — *Purple Comfy*, *Rounded Visual Studio*, *Classic Steam*,
+*Comfortable Dark Cyan* and *Dark Red* — beside the Qt glossy, dark and system
+styles, and custom themes in the legacy `.toml` format found in `Themes/` next
+to the executable's engine data or in the working directory. A custom theme is
+selected as *Custom: name* and remembered by file; its colours are applied to
+the editor's widgets through a Qt style sheet, and colour or style keys the
+legacy format does not know are reported in the preferences dialog. Colours
+without a Qt widget counterpart are accepted and ignored.
+
+**Keyboard shortcuts.** A shortcut audit against the legacy editor added the
+missing ones: **Delete** removes the selection while the Scene or the Hierarchy
+has focus (text fields keep the key for editing), **Ctrl+P** opens *Set parent /
+detach selection…* and **Ctrl+Shift+Z** redoes beside **Ctrl+Y**. Already
+present: **W/E/R** tools, **X** world/local space, **F** focus, **F5/F6/F7**
+Play/Pause/Stop (**F7** checks the script inside the script editor),
+**Ctrl+Z/Y/D/C/V/O/S**, **Ctrl+Shift+S** and **Esc**.
+
+**Script autocomplete.** The Luau script editor completes what is typed: the
+engine API (globals, callbacks and types from `data/luau-api.json`), members
+after `.` or `:` from the Luau type definitions, the exported types and
+functions of the project's own scripts and the variables in the open file.
+Choose with **↑/↓**, accept with **Enter** or **Tab**, close with **Esc**.
+
+**Prefab mode.** The context menu of a `.prefab` asset has **Edit prefab…**.
+The level is parked and the Hierarchy, Scene, Inspector, Undo and Create menu
+edit the prefab alone; the window title reads `Prefab: <asset>`. Objects
+created, pasted or placed while editing join the prefab's root. **Save
+(Ctrl+S)** becomes **Save prefab**: it writes the asset and refreshes its
+instances in the parked level (save the level to keep those updates). **File →
+Exit prefab mode** returns to the level with its selection, camera and Undo
+history; unsaved prefab edits are confirmed first. Project files, other
+scenes, Play, baking and export wait until prefab mode ends, as in the legacy
+editor.
