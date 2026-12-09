@@ -1300,6 +1300,11 @@ that draws every collider over the game view while Play runs (the legacy
 Debug menu's option). A malformed collider is reported in the Console without
 discarding the frame.
 
+**Navmesh display.** **View → Show navmesh** draws the level's baked
+navigation mesh (world-space line edges) over the scene while editing; it is
+switched on automatically after a bake, like the legacy Navigation window's
+*Show navmesh in Scene*.
+
 **Particle preview.** Selecting an object with a `ParticleSystem` shows a
 **Particle preview** panel in the viewport's bottom-right corner with
 Play/Pause/Resume, Stop, Restart, a playback-speed control, the elapsed time

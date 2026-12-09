@@ -6,6 +6,7 @@
 #include "editor_qt/selection.hpp"
 #include "editor_qt/viewport_math.hpp"
 #include "lighting/shadow_settings.hpp"
+#include "rendering/mesh.hpp"
 #include "scene/camera.hpp"
 #include <QOpenGLWidget>
 #include <QPointF>
@@ -97,6 +98,9 @@ class QtSceneView final : public QOpenGLWidget {
         update();
     }
     std::function<void(const QString&)> reportError;
+    // Optional navigation debug mesh (world-space line edges) drawn over the
+    // scene while editing; nullptr hides it.
+    std::function<const MeshData*()> navigationMesh;
     // Optional terrain brush integration. Positions are world-space; the panel
     // owns tool state, applies strokes and provides the projected ring points.
     std::function<bool(Vec3, Vec3, Vec3&)> terrainPick;

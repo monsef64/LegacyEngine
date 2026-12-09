@@ -232,6 +232,11 @@ void QtSceneView::paintGL() {
         auto grid = preferences_.grid;
         grid.visible = grid.visible && !playFrame_;
         renderer.drawEditorGrid(grid, vp);
+        if (!playFrame_ && navigationMesh) {
+            if (const auto* lines = navigationMesh()) {
+                renderer.drawNavigation(*lines, vp);
+            }
+        }
         if (playFrame_ ? preferences_.gameColliders : true) {
             try {
                 drawSelectionDebug(renderer, vp);

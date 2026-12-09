@@ -145,6 +145,7 @@ class QtEditor final : public QMainWindow {
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
     QAction* separateGameAction_ = nullptr;
+    QAction* showNavmesh_ = nullptr;
     // Preview transport for the selected particle emitter; previewTimer_ steps
     // that system while Play is not running (the legacy "Particle Effect" panel).
     QtParticlePanel* particlePanel_ = nullptr;
@@ -2579,6 +2580,16 @@ class QtEditor final : public QMainWindow {
         previewTimer_->setInterval(16);
         connect(previewTimer_, &QTimer::timeout, this, [this] { previewParticles(); });
         updateParticlePreview();
+        showNavmesh_ = view->addAction("Show navmesh");
+        showNavmesh_->setCheckable(true);
+        showNavmesh_->setToolTip(
+            "Draw the level's baked navigation mesh (world-space line edges) over the scene "
+            "while editing. It is shown automatically after a bake.");
+        scene_->navigationMesh = [this]() -> const MeshData* {
+            return showNavmesh_->isChecked() && navigation_.valid ? &navigation_.debugMesh
+                                                                  : nullptr;
+        };
+        connect(showNavmesh_, &QAction::toggled, this, [this] { scene_->update(); });
         auto* gameColliders = view->addAction("Show Game colliders");
         gameColliders->setCheckable(true);
         gameColliders->setChecked(preferences_.gameColliders);
@@ -2601,6 +2612,9 @@ class QtEditor final : public QMainWindow {
             QtNavigationDialog dialog(
                 this, world_, assets, scene_->meshes(), navigation_, file_.stem().string());
             dialog.exec();
+            if (navigation_.valid) {
+                showNavmesh_->setChecked(true); // Like the legacy window after a bake.
+            }
             scene_->update();
         });
         view->addAction("Occlusion culling…", this, [this] {
