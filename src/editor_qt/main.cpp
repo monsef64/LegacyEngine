@@ -3705,7 +3705,11 @@ class QtEditor final : public QMainWindow {
                                .scaled(480, 300, Qt::KeepAspectRatio, Qt::SmoothTransformation)
                                .convertToFormat(QImage::Format_RGB888);
         const auto prefix = QString::fromLatin1(name) + '-';
-        QDir(directory).remove(QDir(directory).entryList({prefix + "*.rgb"}, QDir::Files));
+        const QDir folder(directory);
+        const auto older = folder.entryList({prefix + "*.rgb"}, QDir::Files);
+        for (const auto& capture : older) {
+            folder.remove(capture);
+        }
         QFile file(directory + '/' + prefix + QString::number(image.width()) + 'x' +
                    QString::number(image.height()) + ".rgb");
         if (file.open(QIODevice::WriteOnly)) {
