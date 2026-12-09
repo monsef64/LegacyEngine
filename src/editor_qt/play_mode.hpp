@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 // Native Play mode for the Qt editor. Scene ownership stays in the same World so
@@ -94,6 +95,14 @@ class QtPlayMode {
             return false;
         }
         error_.clear();
+        if (levels_) {
+            // Stop withdraws the static pointer; the next Play session publishes
+            // it again and starts without a stale request, failure or suspension.
+            levels_->cancel();
+            levels_->suspended = false;
+            LevelSystem::active = levels_.get();
+            editLevel_ = levels_->current();
+        }
         input_.clear();
         input_.enabled = true;
         input_.mouseEnabled = true;
@@ -127,11 +136,24 @@ class QtPlayMode {
         if (!mode_.active()) {
             return;
         }
+        if (levels_) {
+            // Drop a transition that is still loading and refuse requests made
+            // from stop callbacks while the runtime is being torn down.
+            levels_->suspended = true;
+            levels_->cancel();
+        }
         scripting_.stop();
         audio_.clear();
         animations_.clear();
         physics_.reset();
         if (levels_) {
+            // Play transitions are never persisted: the editor returns to the
+            // level it started from, exactly like the scene snapshot.
+            const auto& names = levels_->names();
+            const bool known = !editLevel_.empty() &&
+                               std::find(names.begin(), names.end(), editLevel_) != names.end();
+            levels_->commit(known ? editLevel_ : std::string{}, false);
+            levels_->suspended = false;
             LevelSystem::active = nullptr;
         }
         if (mouseLock_) {
@@ -142,6 +164,55 @@ class QtPlayMode {
         input_.enabled = false;
         input_.mouseEnabled = false;
         mode_.stop(world);
+    }
+    // Level transitions requested by scripts (loadLevel and friends) are
+    // prepared off-thread. The host polls once per Play frame, hands a prepared
+    // transition to enterLevel() and logs failures from takeLevelFailure().
+    // `gate` runs on the host's GL thread to upload the level's GPU
+    // dependencies; returning false defers publication to a later frame.
+    void setLevelPreload(std::function<bool(LevelSystem::Transition&)> gate) {
+        if (levels_) {
+            levels_->preload = std::move(gate);
+        }
+    }
+    std::optional<LevelSystem::Transition> pollLevel() {
+        return levels_ ? levels_->poll() : std::nullopt;
+    }
+    std::optional<LevelSystem::Failure> takeLevelFailure() {
+        if (!levels_) {
+            return std::nullopt;
+        }
+        auto failure = levels_->takeFailure();
+        if (failure && mode_.active()) {
+            scripting_.postLevel(failure->name, failure->error, true);
+        }
+        return failure;
+    }
+    // Publishes a polled transition. The host has already moved
+    // transition.level->world into `world`; the runtime systems restart for it.
+    void enterLevel(World& world, LevelSystem::Transition& transition) {
+        if (levels_) {
+            levels_->suspended = true;
+        }
+        scripting_.stop();
+        audio_.clear();
+        animations_.clear();
+        physics_.reset();
+        if (levels_) {
+            levels_->commit(transition.name, false);
+            levels_->suspended = false;
+        }
+        try {
+            scripting_.start(world, assets_);
+            scripting_.postLevel(transition.name);
+        } catch (const std::exception& error) {
+            error_ = error.what();
+        }
+        audio_.start(world);
+        if (!transition.name.empty()) {
+            audio_.publishPreloaded(std::move(transition.audio), assets_.root);
+            animations_.publishPreloaded(std::move(transition.clips), assets_.root);
+        }
     }
     // Advances one rendered frame while Playing. Paused frames keep the scene
     // frozen; audio and particles only advance while Playing.
@@ -218,5 +289,6 @@ class QtPlayMode {
     std::function<bool(bool)> mouseLock_;
     AssetManager assets_;
     std::unique_ptr<LevelSystem> levels_;
+    std::string editLevel_;
     std::string error_;
 };

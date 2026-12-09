@@ -83,6 +83,10 @@ class QtSceneView final : public QOpenGLWidget {
     }
     // Baking windows need the production renderer's occlusion state.
     Renderer& renderer();
+    // Runs `work` on the renderer with this widget's OpenGL context current,
+    // for GPU uploads requested outside paintGL (Play level preloads). Returns
+    // false while the context does not exist; exceptions from `work` propagate.
+    bool withCurrentContext(const std::function<bool(Renderer&)>& work);
     const OrbitCamera& camera() const {
         return camera_;
     }

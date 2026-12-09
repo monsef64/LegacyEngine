@@ -1307,5 +1307,23 @@ hint label. The gesture uses the same Undo and Inspector live-update path as
 the transform gizmo: one commit at press, one at release, and the Inspector's
 component draft reloads when the drag ends (an unapplied draft is kept).
 
+**Level transitions in Play.** Script level requests (`loadLevel`,
+`unloadLevel`, next and previous) now complete in the Qt editor. The level
+system prepares the target level on a worker; every Play frame polls it and the
+production renderer uploads the level's GPU dependencies through the scene
+view's context before publication. On publication the Play scene is replaced by
+the new level, scripting restarts for it and receives `onLevelLoaded` (or
+`onLevelFailedToLoad` for a failed request, which is also logged in the
+Console), preloaded audio and animation clips are published, and the Hierarchy,
+Inspector and Undo history reset for the new scene. Play transitions are never
+written to `Levels/levels.json`: Stop restores the level the editor started
+from, exactly as it restores the scene snapshot.
+
+Because the Play scene may now be a different level than the one open in the
+editor, authoring refuses to run until Play is stopped: Save (autosave skips
+silently), Save project copy and Export game log a message instead of reading
+the Play scene, and opening a scene or closing the project stops Play first so
+Stop cannot restore an old snapshot over the newly opened document.
+
 Still ImGui-only: the profiler/memory windows, editor themes, the separate game
-window, in-Play level transitions and Discord RPC.
+window and Discord RPC.

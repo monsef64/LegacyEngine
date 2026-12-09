@@ -361,6 +361,28 @@ void QtSceneView::cancelManipulation() {
 Renderer& QtSceneView::renderer() {
     return backend_->renderer;
 }
+bool QtSceneView::withCurrentContext(const std::function<bool(Renderer&)>& work) {
+    if (!ready_ || !backend_ || !context() || !context()->isValid()) {
+        return false;
+    }
+    const bool already = QOpenGLContext::currentContext() == context();
+    if (!already) {
+        makeCurrent();
+    }
+    bool result = false;
+    try {
+        result = work(backend_->renderer);
+    } catch (...) {
+        if (!already) {
+            doneCurrent();
+        }
+        throw;
+    }
+    if (!already) {
+        doneCurrent();
+    }
+    return result;
+}
 bool QtSceneView::project(Vec3 world, QPointF& screen) const {
     const auto matrix = camera_.viewProjection(float(width()) / std::max(1, height()));
     const auto* m = matrix.m;

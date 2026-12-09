@@ -185,10 +185,38 @@ class QtEditor final : public QMainWindow {
         log("Play: stopped; the scene was restored from the Play snapshot.");
         scene_->update();
     }
+    // A script requested a level change (loadLevel, unloadLevel, next or
+    // previous). The prepared level replaces the Play scene; Stop still restores
+    // the editor's snapshot and the transition is never written to disk.
+    void enterPlayLevel(LevelSystem::Transition&& transition) {
+        const QString name = QString::fromStdString(transition.name);
+        scene_->cancelManipulation();
+        selected_ = {};
+        selection_.clear();
+        world_.adopt(std::move(transition.level->world));
+        history_ = std::make_unique<EditorHistory>(world_);
+        updateTitle();
+        scene_->setSelection({}, {});
+        if (!components_->hasPendingDraft()) {
+            refreshInspector();
+        }
+        play_.enterLevel(world_, transition);
+        log(name.isEmpty() ? "Play: unloaded the current level."
+                           : "Play: entered level '" + name + "'.");
+    }
     void playFrame() {
         if (!play_.active()) {
             playTimer_->stop();
             return;
+        }
+        if (auto transition = play_.pollLevel()) {
+            enterPlayLevel(std::move(*transition));
+            // The new level's first frame must not inherit the load time.
+            playClock_.start();
+        }
+        if (auto failure = play_.takeLevelFailure()) {
+            log("Play: level '" + QString::fromStdString(failure->name) +
+                "' did not load: " + QString::fromUtf8(failure->error.c_str()));
         }
         if (play_.error() != lastPlayError_.toStdString()) {
             lastPlayError_ = QString::fromUtf8(play_.error().c_str());
@@ -450,6 +478,9 @@ class QtEditor final : public QMainWindow {
         }
     }
     bool openScene(QString requested = {}, bool discardConfirmed = false) {
+        if (play_.active()) {
+            stopPlay();
+        }
         if (!discardConfirmed && !confirmDiscard()) {
             return false;
         }
@@ -572,6 +603,13 @@ class QtEditor final : public QMainWindow {
     bool saveScene(bool saveAs, bool automatic = false) {
         if (automatic &&
             (file_.empty() || components_->hasPendingDraft() || scene_->manipulating())) {
+            return false;
+        }
+        if (play_.active()) {
+            // Autosave skips silently; a manual save explains why nothing was written.
+            if (!automatic) {
+                requireEditScene("saving");
+            }
             return false;
         }
         if (!automatic && components_ && !components_->confirmPending()) {
@@ -1536,6 +1574,17 @@ class QtEditor final : public QMainWindow {
         });
         dialog.exec();
     }
+    // Authoring writes the edit scene. While Play runs, `world_` is the runtime
+    // scene (possibly another level after a script-driven transition), so
+    // authoring operations refuse to run until Play is stopped.
+    bool requireEditScene(const char* action) {
+        if (play_.active()) {
+            log(QString("Stop Play before %1: the Play scene is not the edit scene.")
+                    .arg(QString::fromUtf8(action)));
+            return false;
+        }
+        return true;
+    }
     bool saveProject() {
         if (projectFile_.empty()) {
             return saveScene(false);
@@ -1559,6 +1608,9 @@ class QtEditor final : public QMainWindow {
         }
     }
     void saveProjectCopy() {
+        if (!requireEditScene("copying the project")) {
+            return;
+        }
         if (projectFile_.empty()) {
             QMessageBox::information(
                 this,
@@ -1713,6 +1765,9 @@ class QtEditor final : public QMainWindow {
         }
     }
     void closeProject() {
+        if (play_.active()) {
+            stopPlay();
+        }
         if (!confirmDiscard()) {
             return;
         }
@@ -1868,6 +1923,14 @@ class QtEditor final : public QMainWindow {
             terrainPanel_->refresh();
         };
         play_.configure(world_, assetRoot_, scene_->meshes(), assetRoot_.parent_path());
+        play_.setLevelPreload([this](LevelSystem::Transition& prepared) {
+            return scene_->withCurrentContext([&](Renderer& renderer) {
+                if (!assetRoot_.empty()) {
+                    renderer.setAssetRoot(assetRoot_);
+                }
+                return renderer.preloadAssets(prepared.assets);
+            });
+        });
         play_.setLogger([this](const std::string& text) { log(QString::fromUtf8(text.c_str())); });
         play_.setMouseLock([this](bool locked) {
             if (!scene_) {
@@ -2083,6 +2146,9 @@ class QtEditor final : public QMainWindow {
         });
         file->addAction("Choose asset folder (read-only)...", this, [this] { chooseAssets(); });
         file->addAction("Export game…", this, [this] {
+            if (!requireEditScene("exporting the game")) {
+                return;
+            }
             if (assetRoot_.empty()) {
                 log("Open a scene first to establish its asset root.");
                 return;
