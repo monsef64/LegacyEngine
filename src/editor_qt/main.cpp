@@ -191,9 +191,11 @@ class QtEditor final : public QMainWindow {
                                                          std::filesystem::current_path() /
                                                              "build/docs",
                                                          std::filesystem::current_path() / "docs"};
+        const auto pagePath = std::filesystem::path(page.toStdU16String());
         for (const auto& root : roots) {
-            if (std::filesystem::is_regular_file(root / page)) {
-                openLink(QUrl::fromLocalFile(QString::fromStdWString((root / page).wstring())));
+            if (std::filesystem::is_regular_file(root / pagePath)) {
+                openLink(
+                    QUrl::fromLocalFile(QString::fromStdU16String((root / pagePath).u16string())));
                 return;
             }
         }

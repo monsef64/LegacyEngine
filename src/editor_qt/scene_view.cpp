@@ -1549,7 +1549,7 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
         orientationLast_ = event->position();
         const QPointF moved = event->position() - press_;
         if (!orientationDragged_ &&
-            std::hypot(moved.x(), moved.y()) >= QApplication::startDragDistance()) {
+            std::hypot(moved.x(), moved.y()) >= QGuiApplication::startDragDistance()) {
             orientationDragged_ = true;
         }
         update();
