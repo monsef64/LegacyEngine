@@ -109,9 +109,10 @@ Point CMake at an externally installed SDK using `CMAKE_PREFIX_PATH` or `Qt6_DIR
 then enable `LEGACY_BUILD_QT_EDITOR=ON` in a separate build directory. The target
 is `LegacyEngineQt`. Engine shader/data files are copied beside this target.
 
-Do not disable `PRECOMPILED_LIBS` as a workaround. No Qt SDK download or production release packaging is added; the Linux test
-workflow deploys the runner-installed Qt runtime into its own artifact. The Qt 6 target is not part of the Windows 7
-build. Review Qt deployment, platform plugins and licensing before distribution.
+Do not disable `PRECOMPILED_LIBS` as a workaround. No Qt SDK download step is added to any workflow: the Linux and
+Windows test workflows use the Qt 6 packages installed on their runners and deploy that runtime into their own artifacts.
+The Qt 6 target is not part of the Windows 7 build and is not a production release package. Review Qt deployment, platform
+plugins and licensing before distribution.
 
 ## Remaining migration work — not complete
 
@@ -120,9 +121,9 @@ build. Review Qt deployment, platform plugins and licensing before distribution.
   the default until the release integration lands.
 - Full interactive viewport/driver validation across GPUs, context recreation
   and remote desktops.
-- Qt deployment packages for Windows and macOS (only the Linux Qt test package
-  exists), accessibility/keyboard audits and performance comparisons against
-  the ImGui editor.
+- A Qt test package for macOS (Linux and Windows exist), production Qt
+  deployment for all platforms, accessibility/keyboard audits and performance
+  comparisons against the ImGui editor.
 
 Keep shipping targets intact until these items are migrated and validated.
 
@@ -158,6 +159,21 @@ recreation by moving the viewport between top-level windows. It exits nonzero
 on failure or timeout and uses a temporary scene/settings directory. It does not
 validate real GPU drivers, Wayland sessions, interactive gizmo accuracy, or all
 component/asset workflows; those still require manual validation.
+
+## Windows Qt test package
+
+The `windows-qt.yml` workflow does the same on `windows-latest` with the MinGW-w64
+UCRT64 toolchain of the shipping Windows build and MSYS2's Qt 6 base package.
+It compiles `LegacyEngineQt`, `LegacyPlayer` and `LegacyScriptCheck`, then
+`tools/ci/package_windows_qt.sh` strips the executables and copies `data/` and
+the documentation. `tools/ci/bundle_windows_qt.py` runs `windeployqt` on the
+editor and resolves every remaining non-system dependency of the executables
+and the deployed Qt plugins with `ldd`; the MinGW runtime is bundled that way and
+Windows system DLLs never are. The license files of every bundled package are
+collected under `data/license/windows-runtime/`. The `windows-qt-package`
+artifact is a zip to extract and run (`LegacyEngineQt.exe`); it needs 64-bit
+Windows 10 or newer and OpenGL 3.3. CI checks for unresolved imports; it does
+not launch the editor.
 
 ## Native Qt project management
 
