@@ -2980,6 +2980,9 @@ class QtEditor final : public QMainWindow {
         focus->setShortcut(QKeySequence(Qt::Key_F));
         connect(focus, &QAction::triggered, this, [this] { scene_->focusSelection(); });
         auto* deleteSelected = tools->addAction("Delete selected", this, [this] {
+            if (!requireEditScene("deleting the selection")) {
+                return;
+            }
             if (components_ && !components_->confirmPending()) {
                 return;
             }
