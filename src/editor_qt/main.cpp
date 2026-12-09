@@ -2662,7 +2662,6 @@ class QtEditor final : public QMainWindow {
         undo_->setShortcut(QKeySequence::Undo);
         redo_ = edit->addAction("Redo", this, [this] { undoRedo(true); });
         redo_->setShortcuts({QKeySequence::Redo, QKeySequence("Ctrl+Shift+Z")});
-        redo_->setShortcut(QKeySequence::Redo);
         auto* copy = edit->addAction("Copy selected forest", this, [this] { copySelection(); });
         auto* paste = edit->addAction("Paste object forest", this, [this] { pasteSelection(); });
         // Keep standard text copy/paste in Inspector/JSON fields untouched.
