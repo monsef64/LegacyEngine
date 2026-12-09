@@ -4,6 +4,9 @@ import collections
 import subprocess
 import sys
 
+# Windows consoles default to a legacy code page; child output (paths, UTF-16
+# runner messages) must not crash the echo with an encoding error.
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 process = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, errors='replace', bufsize=1)
 tail = collections.deque(maxlen=160)
