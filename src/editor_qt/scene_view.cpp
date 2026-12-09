@@ -15,6 +15,7 @@
 #include "terrain/terrain_io.hpp"
 #include "terrain/terrain_tools.hpp"
 #include "terrain/tree_prefabs.hpp"
+#include <QApplication>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QFocusEvent>
@@ -1549,7 +1550,7 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
         orientationLast_ = event->position();
         const QPointF moved = event->position() - press_;
         if (!orientationDragged_ &&
-            std::hypot(moved.x(), moved.y()) >= QGuiApplication::startDragDistance()) {
+            std::hypot(moved.x(), moved.y()) >= QApplication::startDragDistance()) {
             orientationDragged_ = true;
         }
         update();

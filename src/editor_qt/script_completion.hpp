@@ -289,18 +289,19 @@ class Popup final : public QFrame {
     void present(QPlainTextEdit* editor) {
         const auto cursor = editor->cursorRect();
         const int rows = std::min(list_->count(), 10);
-        int width = 0;
+        int contentWidth = 0;
         for (int i = 0; i < list_->count(); ++i) {
-            width = std::max(width, list_->visualItemRect(list_->item(i)).width());
+            contentWidth = std::max(contentWidth, list_->visualItemRect(list_->item(i)).width());
         }
         const QFontMetrics metrics(list_->font());
         for (int i = 0; i < list_->count(); ++i) {
-            width = std::max(width, metrics.horizontalAdvance(list_->item(i)->text()));
+            contentWidth =
+                std::max(contentWidth, metrics.horizontalAdvance(list_->item(i)->text()));
         }
-        width += 2 * list_->frameWidth() + 2 * 6 + 8;
+        contentWidth += 2 * list_->frameWidth() + 2 * 6 + 8;
         const int rowHeight = list_->sizeHintForRow(0) > 0 ? list_->sizeHintForRow(0) : 20;
         list_->setFixedHeight(rows * (rowHeight + 2 * 1) + 2 * list_->frameWidth());
-        resize(std::clamp(width, 180, 560),
+        resize(std::clamp(contentWidth, 180, 560),
                rows * (rowHeight + 2) + 2 * frameWidth() + hint_->sizeHint().height() + 2);
         QPoint position = editor->mapToGlobal(QPoint(cursor.left(), cursor.bottom() + 2));
         if (auto* screen = QGuiApplication::screenAt(position)) {
