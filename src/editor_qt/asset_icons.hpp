@@ -13,7 +13,7 @@
 // icons — no generated thumbnails or previews are produced for project assets.
 class QtAssetIconProvider final : public QFileIconProvider {
   public:
-    explicit QtAssetIconProvider(QObject* parent = nullptr) : QFileIconProvider(parent) {}
+    QtAssetIconProvider() = default;
     QIcon icon(const QFileInfo& info) const override {
         if (info.isDir()) {
             return QFileIconProvider::icon(info);

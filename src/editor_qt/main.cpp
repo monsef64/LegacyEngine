@@ -1896,7 +1896,7 @@ class QtEditor final : public QMainWindow {
         findChild<QDockWidget*>("qtInspector")->raise();
 
         files_ = new QFileSystemModel(this);
-        files_->setIconProvider(new QtAssetIconProvider(files_));
+        files_->setIconProvider(new QtAssetIconProvider);
         files_->setReadOnly(true);
         files_->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
         assets_ = new QTreeView;
