@@ -24,6 +24,7 @@
 #include "editor_qt/lightmapping_dialog.hpp"
 #include "editor_qt/model_conversion_dialog.hpp"
 #include "editor_qt/model_import_settings_dialog.hpp"
+#include "editor_qt/navigation_dialog.hpp"
 #include "editor_qt/occlusion_dialog.hpp"
 #include "editor_qt/play_mode.hpp"
 #include "editor_qt/registry_settings_dialog.hpp"
@@ -34,6 +35,7 @@
 #include "levels/level_system.hpp"
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
+#include "navigation/navigation.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/discord_settings.hpp"
 #include "project/project_backup.hpp"
@@ -110,6 +112,7 @@ class QtEditor final : public QMainWindow {
     QtLevelsPanel* levels_ = nullptr;
     QtTerrainPanel* terrainPanel_ = nullptr;
     QtPlayMode play_;
+    Navigation::System navigation_;
     QTimer* playTimer_ = nullptr;
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
@@ -194,6 +197,9 @@ class QtEditor final : public QMainWindow {
         const float seconds = playClock_.isValid() ? float(playClock_.nsecsElapsed()) / 1e9f : 0.f;
         playClock_.start();
         play_.step(world_, seconds);
+        if (play_.playing()) {
+            navigation_.update(world_, seconds);
+        }
         scene_->update();
     }
     void terrainEdited() {
@@ -2104,6 +2110,18 @@ class QtEditor final : public QMainWindow {
             view->addAction(panel->toggleViewAction());
         }
         view->addAction("Reset layout", this, [this] { restoreState(defaultLayout_, 1); });
+        view->addAction("Navigation…", this, [this] {
+            if (assetRoot_.empty()) {
+                log("Open a scene first to bake a navmesh.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtNavigationDialog dialog(
+                this, world_, assets, scene_->meshes(), navigation_, file_.stem().string());
+            dialog.exec();
+            scene_->update();
+        });
         view->addAction("Occlusion culling…", this, [this] {
             if (assetRoot_.empty()) {
                 log("Open a scene first to bake occlusion.");
