@@ -38,6 +38,7 @@
 #include "editor_qt/scene_view.hpp"
 #include "editor_qt/script_editor.hpp"
 #include "editor_qt/terrain_panel.hpp"
+#include "engine_version.hpp"
 #include "levels/level_system.hpp"
 #include "materials/material_io.hpp"
 #include "memory/budget.hpp"
@@ -59,6 +60,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
@@ -93,6 +95,7 @@
 #include <QToolBar>
 #include <QTreeView>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QVector3D>
 #include <chrono>
@@ -140,6 +143,11 @@ class QtEditor final : public QMainWindow {
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
     QAction* separateGameAction_ = nullptr;
+    // View -> Show FPS: frame rate of the viewport repaints in the status bar.
+    QLabel* fpsLabel_ = nullptr;
+    QTimer* fpsTimer_ = nullptr;
+    std::uint64_t fpsFrames_ = 0;
+    QElapsedTimer fpsClock_;
     QString lastPlayError_;
     QPlainTextEdit* console_ = nullptr;
     QFileSystemModel* files_ = nullptr;
@@ -158,6 +166,30 @@ class QtEditor final : public QMainWindow {
     void log(const QString& text) {
         console_->appendPlainText(text);
         statusBar()->showMessage(text, 6000);
+    }
+    void openLink(const QUrl& link) {
+        if (!QDesktopServices::openUrl(link)) {
+            log("Cannot open link: " + link.toString());
+        }
+    }
+    // The built manual next to the executable or the engine data, then the
+    // documentation sources on GitHub, like the legacy Help menu.
+    void openManual(const QString& page, const QString& source) {
+        const auto executable =
+            std::filesystem::u8path(QCoreApplication::applicationDirPath().toStdString());
+        const std::array<std::filesystem::path, 5> roots{executable / "docs",
+                                                         engineDataRoot / "docs",
+                                                         executable / "../share/legacyengine/docs",
+                                                         std::filesystem::current_path() /
+                                                             "build/docs",
+                                                         std::filesystem::current_path() / "docs"};
+        for (const auto& root : roots) {
+            if (std::filesystem::is_regular_file(root / page)) {
+                openLink(QUrl::fromLocalFile(QString::fromStdWString((root / page).wstring())));
+                return;
+            }
+        }
+        openLink(QUrl("https://github.com/monsef64/LegacyEngine/blob/main/docs/" + source));
     }
     void edited() {
         if (history_) {
@@ -2442,6 +2474,38 @@ class QtEditor final : public QMainWindow {
         for (auto* panel : findChildren<QDockWidget*>()) {
             view->addAction(panel->toggleViewAction());
         }
+        auto* showFps = view->addAction("Show FPS");
+        showFps->setCheckable(true);
+        showFps->setToolTip(
+            "Frame rate of the viewport in the status bar. The editor viewport repaints on "
+            "demand, so the figure is the game's frame rate while Play runs.");
+        fpsLabel_ = new QLabel;
+        fpsLabel_->hide();
+        statusBar()->addPermanentWidget(fpsLabel_);
+        fpsTimer_ = new QTimer(this);
+        fpsTimer_->setInterval(500);
+        fpsFrames_ = scene_->renderedFrames();
+        fpsClock_.start();
+        connect(fpsTimer_, &QTimer::timeout, this, [this] {
+            const auto frames = scene_->renderedFrames();
+            const double seconds = fpsClock_.restart() / 1000.;
+            const double rate = seconds > 0 ? double(frames - fpsFrames_) / seconds : 0.;
+            fpsFrames_ = frames;
+            fpsLabel_->setText(play_.active()
+                                   ? QString("FPS: %1").arg(rate, 0, 'f', 0)
+                                   : QString("FPS: %1 (editor repaints; Play shows the game rate)")
+                                         .arg(rate, 0, 'f', 0));
+        });
+        connect(showFps, &QAction::toggled, this, [this](bool shown) {
+            fpsLabel_->setVisible(shown);
+            if (shown) {
+                fpsFrames_ = scene_->renderedFrames();
+                fpsClock_.start();
+                fpsTimer_->start();
+            } else {
+                fpsTimer_->stop();
+            }
+        });
         auto* gameColliders = view->addAction("Show Game colliders");
         gameColliders->setCheckable(true);
         gameColliders->setChecked(preferences_.gameColliders);
@@ -2507,6 +2571,21 @@ class QtEditor final : public QMainWindow {
             "closing it stops Play) while the editor viewport keeps its editing controls. "
             "Clear this to play in the editor viewport.");
         connect(separateGameAction_, &QAction::toggled, this, &QtEditor::toggleSeparateGame);
+        auto* help = menuBar()->addMenu("&Help");
+        help->addAction("Documentation", this, [this] { openManual("index.html", "editor.md"); });
+        help->addAction("Luau script reference", this, [this] {
+            openManual("scripting-reference.html", "scripting-reference.md");
+        });
+        help->addAction(
+            "GitHub", this, [this] { openLink(QUrl("https://github.com/monsef64/LegacyEngine")); });
+        help->addSeparator();
+        help->addAction("About LegacyEngine", this, [this] {
+            QMessageBox::about(
+                this,
+                "About LegacyEngine",
+                QString("LegacyEngine %1\n3D scene editor with LuauScript\nQt 6 / OpenGL / Jolt")
+                    .arg(QString::fromUtf8(EngineVersion::version)));
+        });
         playTimer_ = new QTimer(this);
         playTimer_->setInterval(16);
         connect(playTimer_, &QTimer::timeout, this, [this] { playFrame(); });

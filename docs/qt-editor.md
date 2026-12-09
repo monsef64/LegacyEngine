@@ -1300,6 +1300,13 @@ that draws every collider over the game view while Play runs (the legacy
 Debug menu's option). A malformed collider is reported in the Console without
 discarding the frame.
 
+**Help menu and frame rate.** A **Help** menu opens the built manual
+(`docs/index.html` next to the executable or the engine data, else the
+documentation source on GitHub), the Luau script reference, the project's
+GitHub page and an **About LegacyEngine** box with the engine version.
+**View → Show FPS** adds a status-bar frame-rate readout: the editor
+viewport repaints on demand, so it shows the game's rate while Play runs.
+
 **Separate Game window.** The **Game** menu has a checkable **Separate Game
 window** option (set it before Play, or switch while Play runs): Play then
 opens the game in its own window while the editor viewport keeps its editing
