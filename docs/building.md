@@ -17,6 +17,12 @@ cmake --build build --target LegacyEngine LegacyPlayer --parallel 2
 ./build/LegacyEngine
 ```
 
+Convenience wrappers for these commands live in `scripts/`:
+`scripts/build-engine.sh` builds the ImGui editor/player and
+`scripts/build-qt-editor.sh` builds the native Qt editor. Both default to
+source dependencies and accept `--prebuilt`, `--jobs`, `--clean` and `--run`;
+see [`scripts/README.md`](../scripts/README.md).
+
 Use `-DLEGACY_VENDORED_SDL=ON` to force a static vendored SDL build.
 A graphical session and an OpenGL 3.3-capable driver are required at runtime.
 File and folder selection defaults to Zenity on Linux (`zenity` must be installed)
