@@ -31,6 +31,7 @@
 #include "editor_qt/model_import_settings_dialog.hpp"
 #include "editor_qt/navigation_dialog.hpp"
 #include "editor_qt/occlusion_dialog.hpp"
+#include "editor_qt/particle_panel.hpp"
 #include "editor_qt/play_mode.hpp"
 #include "editor_qt/profiler_dock.hpp"
 #include "editor_qt/registry_settings_dialog.hpp"
@@ -45,6 +46,7 @@
 #include "memory/level_root.hpp"
 #include "models/model_asset.hpp"
 #include "navigation/navigation.hpp"
+#include "particles/particle_update.hpp"
 #include "platform/process_usage.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/discord_settings.hpp"
@@ -143,6 +145,11 @@ class QtEditor final : public QMainWindow {
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
     QAction* separateGameAction_ = nullptr;
+    // Preview transport for the selected particle emitter; previewTimer_ steps
+    // that system while Play is not running (the legacy "Particle Effect" panel).
+    QtParticlePanel* particlePanel_ = nullptr;
+    QTimer* previewTimer_ = nullptr;
+    QElapsedTimer previewClock_;
     // View -> Show FPS: frame rate of the viewport repaints in the status bar.
     QLabel* fpsLabel_ = nullptr;
     QTimer* fpsTimer_ = nullptr;
@@ -208,6 +215,7 @@ class QtEditor final : public QMainWindow {
             return;
         }
         lastPlayError_.clear();
+        updateParticlePreview(); // Stops the edit-time particle preview.
         if (separateGameAction_->isChecked()) {
             openGameWindow();
         }
@@ -313,6 +321,7 @@ class QtEditor final : public QMainWindow {
         stopAction_->setEnabled(false);
         pauseAction_->setText("Pause");
         log("Play: stopped; the scene was restored from the Play snapshot.");
+        updateParticlePreview();
         scene_->update();
     }
     // A script requested a level change (loadLevel, unloadLevel, next or
@@ -931,7 +940,62 @@ class QtEditor final : public QMainWindow {
             return false;
         }
     }
+    // The panel sits in the viewport's bottom-right corner, above the frame.
+    void placeParticlePanel() {
+        if (!particlePanel_ || !scene_) {
+            return;
+        }
+        particlePanel_->adjustSize();
+        particlePanel_->move(std::max(0, scene_->width() - particlePanel_->width() - 6),
+                             std::max(0, scene_->height() - particlePanel_->height() - 6));
+        particlePanel_->raise();
+    }
+    // Shown (and stepped) only while the selection is an emitter outside Play.
+    void updateParticlePreview() {
+        if (!particlePanel_ || !scene_) {
+            return;
+        }
+        const bool emitter =
+            !play_.active() && world_.alive(selected_) && world_.has<ParticleSystem>(selected_);
+        particlePanel_->setVisible(emitter);
+        if (!emitter) {
+            previewTimer_->stop();
+            return;
+        }
+        placeParticlePanel();
+        particlePanel_->refresh();
+        previewClock_.start();
+        previewTimer_->start();
+    }
+    void previewParticles() {
+        if (play_.active() || !scene_ || !world_.alive(selected_)) {
+            return;
+        }
+        auto* particles = world_.tryGet<ParticleSystem>(selected_);
+        if (!particles) {
+            updateParticlePreview();
+            return;
+        }
+        const float seconds =
+            previewClock_.isValid() ? float(previewClock_.nsecsElapsed()) / 1e9f : 0.f;
+        previewClock_.start();
+        // Only the selected emitter simulates; other systems are cleared, as in
+        // the legacy editor. The preview has no physics scene, so particles do
+        // not collide here (Play does).
+        Particles::update(world_, seconds, false, false, selected_, particlePanel_->speed());
+        particlePanel_->refresh();
+        if (particles->playing || particles->paused || !particles->particles.empty()) {
+            scene_->update();
+        }
+    }
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == scene_ && event->type() == QEvent::Resize) {
+            placeParticlePanel();
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
     void refreshInspector(bool reloadComponentDraft = true) {
+        updateParticlePreview();
         if (components_ && reloadComponentDraft) {
             components_->setAssetRoot(assetRoot_);
             if (!components_->select(selected_)) {
@@ -2506,6 +2570,15 @@ class QtEditor final : public QMainWindow {
                 fpsTimer_->stop();
             }
         });
+        particlePanel_ = new QtParticlePanel(scene_);
+        particlePanel_->system = [this]() -> ParticleSystem* {
+            return world_.alive(selected_) ? world_.tryGet<ParticleSystem>(selected_) : nullptr;
+        };
+        scene_->installEventFilter(this);
+        previewTimer_ = new QTimer(this);
+        previewTimer_->setInterval(16);
+        connect(previewTimer_, &QTimer::timeout, this, [this] { previewParticles(); });
+        updateParticlePreview();
         auto* gameColliders = view->addAction("Show Game colliders");
         gameColliders->setCheckable(true);
         gameColliders->setChecked(preferences_.gameColliders);

@@ -1300,6 +1300,15 @@ that draws every collider over the game view while Play runs (the legacy
 Debug menu's option). A malformed collider is reported in the Console without
 discarding the frame.
 
+**Particle preview.** Selecting an object with a `ParticleSystem` shows a
+**Particle preview** panel in the viewport's bottom-right corner with
+Play/Pause/Resume, Stop, Restart, a playback-speed control, the elapsed time
+and the live/max particle counts. While Play is not running, the editor steps
+the selected emitter at that speed (a system with *play on awake* starts by
+itself); other emitters stay cleared, as in the legacy editor. Playback state
+is runtime data: previewing never marks the document dirty. The preview has no
+physics scene, so previewed particles do not collide; they do during Play.
+
 **Scene orientation widget.** The top-right corner of the viewport has the
 legacy scene gizmo: six axis endpoints sorted back to front (positive axes
 coloured and labelled X/Y/Z, negative ones grey) around a centre cube, with
