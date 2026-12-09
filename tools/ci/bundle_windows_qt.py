@@ -39,7 +39,9 @@ def msys_path(path):
 deploy = next((shutil.which(name) for name in
                ('windeployqt-qt6', 'windeployqt6', 'windeployqt') if shutil.which(name)), None)
 if not deploy:
-    raise RuntimeError('windeployqt not found; install the qt6-base package')
+    import glob
+    candidates = glob.glob(str(Path(os.environ.get('MSYSTEM_PREFIX', '/ucrt64')) + '/bin/*deployqt*'))
+    raise RuntimeError(f'windeployqt not found on PATH; deploy tools seen: {candidates}')
 # The compiler runtime is copied with the other dependencies below, and the
 # shader compiler is a Windows system component.
 subprocess.run([deploy, '--release', '--no-translations', '--no-system-d3d-compiler',
