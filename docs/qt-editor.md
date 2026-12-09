@@ -1325,5 +1325,42 @@ silently), Save project copy and Export game log a message instead of reading
 the Play scene, and opening a scene or closing the project stops Play first so
 Stop cannot restore an old snapshot over the newly opened document.
 
-Still ImGui-only: the profiler/memory windows, editor themes, the separate game
-window and Discord RPC.
+### Profiler and memory
+
+**View → Profiler** opens a native dock with the legacy profiler's content:
+
+- **Frame timing.** A rolling chart and a per-subsystem table (last, average,
+  peak and share of the frame) fed by the engine's `FrameProfiler`. A Play frame
+  runs from one frame timer to the next: *Events / input* is the level polling
+  and input hand-off, *Game* the script step, with *Physics*, *Animation*,
+  *Hierarchy*, *Camera updates* and *Audio* scoped inside it; *Scene render +
+  gizmos* is measured in the scene view's paint (the renderer's nested light,
+  skybox and surface rows report through the same profiler) and *Present /
+  vsync wait* is the time between a paint and the next frame tick. Outside Play
+  every repaint is one frame, so the chart shows render cost per repaint.
+  Values are CPU wall time including driver calls, not GPU execution time.
+- **Process.** Process CPU and resident RAM, and device-wide GPU memory when the
+  driver exposes `GL_NVX_gpu_memory_info`.
+- **Memory breakdown.** The engine's accounting-only estimates: visual poses
+  and mesh BVH counters, shared cache CPU/GPU totals per owner, scene component
+  pools, Undo/redo storage, audio PCM, collider visualization, mesh vertex
+  buffers, material textures, shadow atlas, model runtime data, the low-memory
+  core totals, world level roots and streaming work. These overlap process
+  RAM and must not be added to it.
+- **CDLOD terrain.** The `cdlodEnabled` / `cdlodTimers` flags and the terrain
+  counters (nodes tested, subtree rejects, visible nodes, instances, draws and
+  the asynchronous GPU time when enabled).
+- **Resident RAM details.** An explicit capture of the process page mappings
+  (RSS, private, shared, PSS, swap) with a name filter and a report saved next
+  to the engine log; capture is manual or every five seconds while the group is
+  open.
+- **Detailed diagnostic logging.** The resource lifecycle logging switch and
+  the log directory.
+
+Sampling is read-only for the scene; it only toggles the two terrain flags and
+the diagnostic switch, exactly like the legacy window.
+
+Still ImGui-only: editor themes, the separate game window, the animation
+timeline/curve editor and the animator graph canvas. Discord RPC is already
+available to scripts during Qt Play through the shared Luau runtime; only the
+settings dialog differs (it is modal instead of a window).

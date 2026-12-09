@@ -1,5 +1,6 @@
 #pragma once
 #include "core/components.hpp"
+#include "core/profiler.hpp"
 #include "editor_qt/editor_preferences.hpp"
 #include "editor_qt/selection.hpp"
 #include "editor_qt/viewport_math.hpp"
@@ -110,6 +111,13 @@ class QtSceneView final : public QOpenGLWidget {
     // game camera instead of the editor orbit camera and authoring overlays are
     // suppressed. The host owns cursor capture through setPlayMode().
     std::function<bool(Mat4&, Vec3&, const CameraEffects**, std::uint64_t&)> playCamera;
+    // Optional frame profiler. paintGL attributes the render (with the
+    // renderer's nested light/skybox/surface scopes) to "Scene"; outside Play a
+    // repaint is a whole frame, while Play frames are opened by the host.
+    // framePainted runs after every paint so the host can account the wait until
+    // its next frame.
+    FrameProfiler* profiler = nullptr;
+    std::function<void()> framePainted;
     // River curve editing. The host commits Undo at the start and end of a
     // gesture and marks the document dirty while a point moves.
     std::function<void()> riverCommit;

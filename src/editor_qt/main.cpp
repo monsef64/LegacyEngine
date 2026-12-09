@@ -3,6 +3,8 @@
 // clang-format off
 #include <glad/gl.h>
 // clang-format on
+#include "core/resource_budget.hpp"
+#include "core/streaming_budget.hpp"
 #include "editor/editor_history.hpp"
 #include "editor/fix_project.hpp"
 #include "editor/object_forest.hpp"
@@ -29,6 +31,7 @@
 #include "editor_qt/navigation_dialog.hpp"
 #include "editor_qt/occlusion_dialog.hpp"
 #include "editor_qt/play_mode.hpp"
+#include "editor_qt/profiler_dock.hpp"
 #include "editor_qt/registry_settings_dialog.hpp"
 #include "editor_qt/render_settings_dialog.hpp"
 #include "editor_qt/scene_view.hpp"
@@ -36,8 +39,11 @@
 #include "editor_qt/terrain_panel.hpp"
 #include "levels/level_system.hpp"
 #include "materials/material_io.hpp"
+#include "memory/budget.hpp"
+#include "memory/level_root.hpp"
 #include "models/model_asset.hpp"
 #include "navigation/navigation.hpp"
+#include "platform/process_usage.hpp"
 #include "prefabs/prefab.hpp"
 #include "project/discord_settings.hpp"
 #include "project/project_backup.hpp"
@@ -45,9 +51,11 @@
 #include "project/project_document.hpp"
 #include "project/project_io.hpp"
 #include "scene/scene_camera.hpp"
+#include "terrain/terrain_renderer.hpp"
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDialogButtonBox>
@@ -70,6 +78,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QOpenGLContext>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QQuaternion>
@@ -85,6 +94,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QVector3D>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -115,6 +125,12 @@ class QtEditor final : public QMainWindow {
     QtTerrainPanel* terrainPanel_ = nullptr;
     QtPlayMode play_;
     Navigation::System navigation_;
+    FrameProfiler profiler_;
+    QtProfilerDock* profilerDock_ = nullptr;
+    ProcessUsage processUsage_;
+    // Profiler frame boundaries: the Play timer opens frames, paints attribute
+    // the render and everything after a paint until the next tick is the wait.
+    FrameProfiler::Clock::time_point paintEnded_{}, playTick_{};
     QTimer* playTimer_ = nullptr;
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
@@ -175,6 +191,9 @@ class QtEditor final : public QMainWindow {
         if (!play_.active()) {
             return;
         }
+        if (profiler_.recording) {
+            profiler_.end(); // Do not carry a half-open frame into the next session.
+        }
         scene_->endPlayCapture();
         play_.stop(world_);
         playTimer_->stop();
@@ -209,6 +228,17 @@ class QtEditor final : public QMainWindow {
             playTimer_->stop();
             return;
         }
+        if (profiler_.recording) {
+            // Everything since the last paint (or tick) was waiting for this frame.
+            const auto reference = paintEnded_ > playTick_ ? paintEnded_ : playTick_;
+            profiler_.add(
+                ProfilePart::Present,
+                std::chrono::duration<double, std::milli>(FrameProfiler::Clock::now() - reference)
+                    .count());
+            profiler_.end();
+        }
+        playTick_ = FrameProfiler::Clock::now();
+        profiler_.begin(true);
         if (auto transition = play_.pollLevel()) {
             enterPlayLevel(std::move(*transition));
             // The new level's first frame must not inherit the load time.
@@ -224,6 +254,7 @@ class QtEditor final : public QMainWindow {
                 log(lastPlayError_);
             }
         }
+        profiler_.checkpoint(ProfilePart::Events);
         const float seconds = playClock_.isValid() ? float(playClock_.nsecsElapsed()) / 1e9f : 0.f;
         playClock_.start();
         const bool mousePressed = play_.input().mousePressed[1];
@@ -239,7 +270,103 @@ class QtEditor final : public QMainWindow {
                                         mouseReleased);
             navigation_.update(world_, seconds);
         }
+        // Whatever the nested scopes did not cover belongs to the game step.
+        profiler_.checkpoint(ProfilePart::Game);
         scene_->update();
+    }
+    // Process, GPU and memory figures for the Profiler dock.
+    void sampleProfiler(QtProfilerDock::Snapshot& snapshot) {
+        processUsage_.sample();
+        snapshot.cpuAvailable = processUsage_.cpuAvailable;
+        snapshot.cpuPercent = processUsage_.cpuPercent;
+        snapshot.memoryAvailable = processUsage_.memoryAvailable;
+        snapshot.residentBytes = processUsage_.residentBytes;
+        scene_->withCurrentContext([&](Renderer&) {
+            auto* context = QOpenGLContext::currentContext();
+            if (context && context->hasExtension(QByteArrayLiteral("GL_NVX_gpu_memory_info"))) {
+                GLint total = 0, available = 0;
+                glGetIntegerv(0x9048, &total);     // TOTAL_AVAILABLE_MEMORY_NVX, KiB
+                glGetIntegerv(0x9049, &available); // CURRENT_AVAILABLE_VIDMEM_NVX, KiB
+                snapshot.vramTotalKiB = total;
+                snapshot.vramFreeKiB = available;
+            }
+            return true;
+        });
+        if (!scene_->rendererReady() || !history_) {
+            return;
+        }
+        const auto& renderer = scene_->renderer();
+        constexpr double mib = 1024.0 * 1024.0;
+        auto& lines = snapshot.memory;
+        lines << QString("Visual poses (last view): %1 updated, %2 reused")
+                     .arg(renderer.poseUpdates)
+                     .arg(renderer.poseReused);
+        lines << QString("Mesh BVH (last view): %1 sphere checks / %2 meshes; %3 groups rejected")
+                     .arg(qulonglong(renderer.visibilityStats.leaves))
+                     .arg(qulonglong(renderer.visibilityTotal))
+                     .arg(qulonglong(renderer.visibilityStats.rejected));
+        const auto caches = ResourceBudget::shared().total();
+        lines << QString("Shared caches CPU %1 MiB; GPU %2 MiB (uncapped)")
+                     .arg(caches.cpu / mib, 0, 'f', 1)
+                     .arg(caches.gpu / mib, 0, 'f', 1);
+        for (const auto& row : ResourceBudget::shared().breakdown()) {
+            lines << QString("   %1: CPU %2 MiB; GPU %3 MiB")
+                         .arg(QString::fromStdString(row.name))
+                         .arg(row.usage.cpu / mib, 0, 'f', 3)
+                         .arg(row.usage.gpu / mib, 0, 'f', 3);
+        }
+        const auto memory = renderer.memoryUsage();
+        lines
+            << QString("Scene component pools: %1 MiB").arg(world_.storageBytes() / mib, 0, 'f', 2);
+        lines << QString("Undo/redo pools + signatures: %1 MiB")
+                     .arg(history_->storageBytes() / mib, 0, 'f', 2);
+        lines << QString("Audio decoded PCM + voices: %1 MiB (%2 clips)")
+                     .arg(play_.audio().memoryBytes() / mib, 0, 'f', 2)
+                     .arg(qulonglong(play_.audio().cachedClipCount()));
+        lines << QString("Collider visualization vertices (CPU): %1 MiB")
+                     .arg(memory.colliderCpu / mib, 0, 'f', 2);
+        lines << QString("Mesh vertex buffers (GPU): %1 MiB (%2 meshes)")
+                     .arg(memory.meshGpu / mib, 0, 'f', 2)
+                     .arg(qulonglong(memory.meshCount));
+        lines << QString("Material textures (GPU estimate): %1 MiB")
+                     .arg(memory.textureGpu / mib, 0, 'f', 2);
+        lines << QString("Shadow atlas (GPU estimate): %1 MiB")
+                     .arg(memory.shadowGpu / mib, 0, 'f', 2);
+        lines << QString("Model runtime data (CPU estimate): %1 MiB (%2 records)")
+                     .arg(memory.modelRuntimeCpu / mib, 0, 'f', 2)
+                     .arg(qulonglong(memory.modelRecordCount));
+        const auto& budget = LowMemory::coreBudget();
+        lines << QString("Low-memory core (adopted allocations only): tracked %1 MiB; peak %2 MiB; "
+                         "no engine memory ceiling")
+                     .arg(budget.current() / mib, 0, 'f', 2)
+                     .arg(budget.peak() / mib, 0, 'f', 2);
+        const auto roots = LowMemory::LevelRoot::totals();
+        const auto& root = world_.levelMemory();
+        lines << QString("World level root: %1 MiB used / %2 MiB reserved; all roots %3, backing "
+                         "%4 MiB, lifetime peak %5 MiB")
+                     .arg(root.used() / mib, 0, 'f', 2)
+                     .arg(root.reserved() / mib, 0, 'f', 2)
+                     .arg(qulonglong(roots.roots))
+                     .arg(roots.reserved / mib, 0, 'f', 2)
+                     .arg(roots.peakReserved / mib, 0, 'f', 2);
+        const auto work = Streaming::shared().stats();
+        lines << QString("Streaming: %1 ops; %2 MiB; %3 ms; %4 deferred")
+                     .arg(work.operations)
+                     .arg(work.bytes / mib, 0, 'f', 2)
+                     .arg(
+                         std::chrono::duration<double, std::milli>(work.elapsed).count(), 0, 'f', 3)
+                     .arg(work.deferred);
+        const auto& stats = renderer.terrainCounters();
+        snapshot.terrain << QString("Nodes tested %1; subtree rejects %2; visible nodes %3")
+                                .arg(stats.tested)
+                                .arg(stats.culled)
+                                .arg(stats.visibleNodes);
+        snapshot.terrain
+            << QString("Instances %1; draws %2").arg(stats.instances).arg(stats.drawCalls);
+        if (stats.gpuTimeAvailable) {
+            snapshot.terrain
+                << QString("GPU %1 ms (asynchronous last results)").arg(stats.gpuMs, 0, 'f', 3);
+        }
     }
     void terrainEdited() {
         dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
@@ -2056,7 +2183,25 @@ class QtEditor final : public QMainWindow {
         console_->setMaximumBlockCount(1000);
         auto* consoleDock = dock("Console", "qtConsole", console_, Qt::BottomDockWidgetArea);
         scene_->reportError = [this](const QString& message) { log("Viewport: " + message); };
-        levels_ = new QtLevelsPanel([this] { return scene_->meshes(); });
+        // The renderer's nested light/skybox/surface scopes report through this.
+        FrameProfiler::activeProfiler = &profiler_;
+        profilerDock_ = new QtProfilerDock(profiler_, this);
+        profilerDock_->sample = [this](QtProfilerDock::Snapshot& snapshot) {
+            sampleProfiler(snapshot);
+        };
+        profilerDock_->cdlodEnabled->setChecked(Terrains::cdlodEnabled);
+        profilerDock_->cdlodTimers->setChecked(Terrains::cdlodTimers);
+        connect(profilerDock_->cdlodEnabled, &QCheckBox::toggled, this, [](bool enabled) {
+            Terrains::cdlodEnabled = enabled;
+        });
+        connect(profilerDock_->cdlodTimers, &QCheckBox::toggled, this, [](bool enabled) {
+            Terrains::cdlodTimers = enabled;
+        });
+        addDockWidget(Qt::BottomDockWidgetArea, profilerDock_);
+        profilerDock_->hide();
+        scene_->profiler = &profiler_;
+        scene_->framePainted = [this] { paintEnded_ = FrameProfiler::Clock::now(); };
+
         levels_->onOpen = [this](const QString& path) { openScene(path); };
         levels_->onMessage = [this](const QString& message) { log(message); };
         auto* levelsDock = dock("Levels", "qtLevels", levels_, Qt::LeftDockWidgetArea);

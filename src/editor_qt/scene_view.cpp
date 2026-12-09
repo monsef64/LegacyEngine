@@ -26,6 +26,7 @@
 #include <QTimer>
 #include <QWheelEvent>
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <limits>
 #include <map>
@@ -190,6 +191,13 @@ void QtSceneView::paintGL() {
     if (!ready_ || !backend_) {
         return;
     }
+    const auto paintStarted = FrameProfiler::Clock::now();
+    // Outside Play a repaint is the whole frame; a Play frame is opened by the
+    // host's frame timer and only the render is attributed here.
+    const bool ownFrame = profiler && !profiler->recording;
+    if (ownFrame) {
+        profiler->begin(true);
+    }
     try {
         // QOpenGLWidget's FBO is nonzero and can change after resizing/reparenting.
         glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebufferObject());
@@ -222,6 +230,12 @@ void QtSceneView::paintGL() {
         grid.visible = grid.visible && !playFrame_;
         renderer.drawEditorGrid(grid, vp);
         drawOverlay();
+        if (profiler) {
+            profiler->add(ProfilePart::Scene,
+                          std::chrono::duration<double, std::milli>(FrameProfiler::Clock::now() -
+                                                                    paintStarted)
+                              .count());
+        }
         ++renderedFrames_;
         bool wind = false;
         world_.eachReadOnly<Wind>([&](Entity e, const Wind& value) {
@@ -236,6 +250,12 @@ void QtSceneView::paintGL() {
         }
     } catch (const std::exception& error) {
         fail(QString::fromUtf8(error.what()));
+    }
+    if (ownFrame) {
+        profiler->end();
+    }
+    if (framePainted) {
+        framePainted();
     }
 }
 namespace {

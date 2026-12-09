@@ -3,6 +3,7 @@
 #include "animation/bone_attachment_system.hpp"
 #include "audio/audio_system.hpp"
 #include "core/components.hpp"
+#include "core/profiler.hpp"
 #include "editor/play_mode.hpp"
 #include "effects/laser_update.hpp"
 #include "gameplay/first_person.hpp"
@@ -48,6 +49,9 @@ class QtPlayMode {
     }
     LuauRuntime& scripting() {
         return scripting_;
+    }
+    const AudioSystem& audio() const {
+        return audio_;
     }
     const std::string& error() const {
         return error_;
@@ -224,19 +228,33 @@ class QtPlayMode {
             return;
         }
         seconds = std::clamp(seconds, 0.f, .25f);
-        scripting_.update(seconds);
-        updateHierarchy(world);
-        animations_.update(world, assets_, seconds);
-        physics_.setAssetRoot(assets_.root);
-        physics_.update(world, seconds, [&](float dt) {
-            input_.beginFixedInput();
-            scripting_.fixedUpdate(dt);
-            input_.endFixedInput();
-            updateCharacterControllers(world, physics_);
+        // Scopes only record while a profiler frame is open (see core/profiler.hpp).
+        auto hierarchy = [&] {
+            ProfileScope scope(ProfilePart::Hierarchy);
             updateHierarchy(world);
-            BoneAttachments::update(world, assets_);
-            updateHierarchy(world);
-        });
+        };
+        {
+            ProfileScope scope(ProfilePart::Game);
+            scripting_.update(seconds);
+        }
+        hierarchy();
+        {
+            ProfileScope scope(ProfilePart::Animation);
+            animations_.update(world, assets_, seconds);
+        }
+        {
+            ProfileScope scope(ProfilePart::Physics);
+            physics_.setAssetRoot(assets_.root);
+            physics_.update(world, seconds, [&](float dt) {
+                input_.beginFixedInput();
+                scripting_.fixedUpdate(dt);
+                input_.endFixedInput();
+                updateCharacterControllers(world, physics_);
+                updateHierarchy(world);
+                BoneAttachments::update(world, assets_);
+                updateHierarchy(world);
+            });
+        }
         if (physics_.fault() != Physics::Fault::None) {
             // The native step finished but its contact batch was rejected.
             mode_.pause();
@@ -249,17 +267,29 @@ class QtPlayMode {
             return;
         }
         dispatchScriptContacts(scripting_, physics_);
-        updateHierarchy(world);
+        hierarchy();
         Vehicles::updateWheelMeshes(world, seconds);
-        updateHierarchy(world);
-        updateFPSCameras(world, seconds, input_);
-        updateTPSCameras(world, physics_, seconds, input_);
-        updateRecoil(world, seconds);
-        BoneAttachments::update(world, assets_);
-        updateHierarchy(world);
-        updateCameras(world, seconds);
-        updateHierarchy(world);
-        audio_.update(world, assets_, true);
+        hierarchy();
+        {
+            ProfileScope scope(ProfilePart::Cameras);
+            updateFPSCameras(world, seconds, input_);
+            updateTPSCameras(world, physics_, seconds, input_);
+            updateRecoil(world, seconds);
+        }
+        {
+            ProfileScope scope(ProfilePart::Animation);
+            BoneAttachments::update(world, assets_);
+        }
+        hierarchy();
+        {
+            ProfileScope scope(ProfilePart::Cameras);
+            updateCameras(world, seconds);
+        }
+        hierarchy();
+        {
+            ProfileScope scope(ProfilePart::Audio);
+            audio_.update(world, assets_, true);
+        }
         world.each<AudioSource>([](Entity, AudioSource& source) { source.pendingEvents.clear(); });
         physics_.update(world, 0); // collider poses follow parent motion before picking
         Lasers::update(world, physics_);
