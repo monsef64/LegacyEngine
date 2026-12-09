@@ -1182,3 +1182,45 @@ Scope notes: the separate game window, in-Play level transitions, script mouse
 hover picking and the navigation system are not wired yet; those remain for the
 Play-mode follow-up batch. Static inspection, formatting and diff checks only —
 no builds, tests or smoke checks ran for this batch.
+
+### Part 9: native Luau script editor
+
+Double-clicking a `.luau`, `.lua` or `.ls` asset now opens a **Luau script**
+editor instead of the read-only text viewer. The dialog loads the file, shows
+compiler diagnostics (row, column, message) from the engine's own Luau checker,
+and jumps to a diagnostic's line on double-click. **Check (F7)** re-runs the
+checker, **Save (Ctrl+S)** writes atomically through `QSaveFile`, and **Reload**
+discards local edits. Saved changes take effect the next time Play starts.
+Scripts remain plain project assets, so the Assets dock, rename/move, reference
+scanning and Trash all keep working on them.
+
+### Part 10, first batch: native Animator controller editor
+
+`.controller` assets now open in an **Animator controller** dialog, and
+**Assets → New animator controller…** creates one. The dialog edits the entry
+state, the parameter table (name, Bool/Int/Float type, default), the state table
+(id, display name, clip, loop) and the transition table (from/to combos, fade,
+exit time, has-exit-time and conditions). Conditions are written as
+`parameter comparison value; …`. Clip selection is restricted to animation
+assets inside the project. **Save** validates the document with the engine's own
+`parseController` before writing it back, and **Save && assign to selection**
+also points the selected object's Animator at the controller. Removing a state
+removes its transitions and repairs the entry state.
+
+The animation timeline/curve editor (clip authoring) is still ImGui-only and
+remains for the animation follow-up batch.
+
+### Part 11, first batch: native game export
+
+**File → Export game…** opens the native export dialog. It edits game name,
+company, version, description, copyright, icon, output folder, player template,
+start level, archive chunk size and debug mode, and persists them to the same
+`Settings/Export.json` the legacy editor uses. **Export** validates the settings
+with the engine, encodes the open scene (or loads and encodes the requested
+start level), then runs `GameExport::build` on a worker thread with an
+indeterminate progress bar; the result or the validation error — including the
+case-conflict file list — is reported in the dialog. Output is never
+overwritten: the engine builds into a private sibling directory.
+
+Lightmapping, occlusion and navmesh baking, the profiler and the river editor
+are still ImGui-only and remain for the next batches.
