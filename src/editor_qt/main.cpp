@@ -17,6 +17,7 @@
 #include "editor_qt/game_export_dialog.hpp"
 #include "editor_qt/input_settings_dialog.hpp"
 #include "editor_qt/levels_panel.hpp"
+#include "editor_qt/lightmapping_dialog.hpp"
 #include "editor_qt/model_conversion_dialog.hpp"
 #include "editor_qt/model_import_settings_dialog.hpp"
 #include "editor_qt/play_mode.hpp"
@@ -2098,6 +2099,18 @@ class QtEditor final : public QMainWindow {
             view->addAction(panel->toggleViewAction());
         }
         view->addAction("Reset layout", this, [this] { restoreState(defaultLayout_, 1); });
+        view->addAction("Lighting (bake)…", this, [this] {
+            if (assetRoot_.empty() || !history_) {
+                log("Open a scene first to bake lighting.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtLightmappingDialog dialog(
+                this, world_, assets, scene_->meshes(), *history_, file_.stem().string());
+            dialog.exec();
+            scene_->update();
+        });
         auto* game = menuBar()->addMenu("&Game");
         playAction_ = game->addAction("Play", this, [this] { startPlay(); });
         playAction_->setShortcut(QKeySequence("F5"));
