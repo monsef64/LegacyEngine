@@ -11,6 +11,7 @@
 #include "editor_qt/asset_creation.hpp"
 #include "editor_qt/asset_dependencies.hpp"
 #include "editor_qt/asset_file_move.hpp"
+#include "editor_qt/asset_icons.hpp"
 #include "editor_qt/asset_import_dialog.hpp"
 #include "editor_qt/asset_remap.hpp"
 #include "editor_qt/asset_trash.hpp"
@@ -196,8 +197,17 @@ class QtEditor final : public QMainWindow {
         }
         const float seconds = playClock_.isValid() ? float(playClock_.nsecsElapsed()) / 1e9f : 0.f;
         playClock_.start();
+        const bool mousePressed = play_.input().mousePressed[1];
+        const bool mouseReleased = play_.input().mouseReleased[1];
+        const bool captured = scene_->playCursorCaptured();
         play_.step(world_, seconds);
         if (play_.playing()) {
+            // Scripts receive the entity under the gameplay cursor (centre of the
+            // view while captured) and the left button edges for that frame.
+            const float u = captured ? .5f : -1.f, v = captured ? .5f : -1.f;
+            play_.scripting().postMouse(scriptMousePick(world_, play_.physics(), u, v, captured),
+                                        mousePressed,
+                                        mouseReleased);
             navigation_.update(world_, seconds);
         }
         scene_->update();
@@ -1884,6 +1894,7 @@ class QtEditor final : public QMainWindow {
         findChild<QDockWidget*>("qtInspector")->raise();
 
         files_ = new QFileSystemModel(this);
+        files_->setIconProvider(new QtAssetIconProvider(files_));
         files_->setReadOnly(true);
         files_->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
         assets_ = new QTreeView;

@@ -111,6 +111,9 @@ class QtSceneView final : public QOpenGLWidget {
     }
     void endPlayCapture();
     void beginPlayCapture();
+    bool playCursorCaptured() const {
+        return playCaptured_;
+    }
 
   protected:
     void initializeGL() override;

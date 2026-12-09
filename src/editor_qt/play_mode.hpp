@@ -45,6 +45,9 @@ class QtPlayMode {
     Physics& physics() {
         return physics_;
     }
+    LuauRuntime& scripting() {
+        return scripting_;
+    }
     const std::string& error() const {
         return error_;
     }
