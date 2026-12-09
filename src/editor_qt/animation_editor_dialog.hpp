@@ -1,5 +1,7 @@
 #pragma once
 #include "animation/animation_clip.hpp"
+#include "editor_qt/animation_timeline.hpp"
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -28,7 +30,7 @@ class QtAnimationEditorDialog final : public QDialog {
     QtAnimationEditorDialog(QWidget* parent, AssetManager assets, std::string path)
         : QDialog(parent), assets_(std::move(assets)), path_(std::move(path)) {
         setWindowTitle("Animation clip — " + QString::fromStdString(path_));
-        resize(860, 600);
+        resize(1000, 720);
         auto* layout = new QVBoxLayout(this);
         auto* form = new QFormLayout;
         duration_ = new QDoubleSpinBox;
@@ -40,6 +42,134 @@ class QtAnimationEditorDialog final : public QDialog {
         model_->setTextFormat(Qt::PlainText);
         form->addRow("Source model", model_);
         layout->addLayout(form);
+        // Transport and timeline: the dope sheet/curve canvas edits keys in time.
+        timeline_ = new QtAnimationTimeline;
+        timeline_->clip = [this]() -> const AnimationClip& { return clip_; };
+        auto* transport = new QHBoxLayout;
+        auto* play = new QPushButton("Play");
+        auto* loop = new QCheckBox("Loop");
+        auto* curves = new QCheckBox("Curves");
+        auto* fit = new QPushButton("Fit");
+        time_ = new QLabel("0.000 s");
+        sample_ = new QLabel;
+        sample_->setTextFormat(Qt::PlainText);
+        transport->addWidget(play);
+        transport->addWidget(loop);
+        transport->addWidget(curves);
+        transport->addWidget(fit);
+        transport->addSpacing(12);
+        transport->addWidget(time_);
+        transport->addSpacing(12);
+        transport->addWidget(sample_, 1);
+        layout->addLayout(transport);
+        layout->addWidget(timeline_, 2);
+        connect(play, &QPushButton::clicked, this, [this] {
+            timeline_->setPlaying(!timeline_->playing());
+        });
+        connect(
+            loop, &QCheckBox::toggled, this, [this](bool enabled) { timeline_->loop = enabled; });
+        connect(curves, &QCheckBox::toggled, this, [this](bool enabled) {
+            timeline_->curves = enabled;
+            timeline_->update();
+        });
+        connect(fit, &QPushButton::clicked, this, [this] { timeline_->fit(); });
+        timeline_->playingChanged = [play](bool playing) {
+            play->setText(playing ? "Pause" : "Play");
+        };
+        timeline_->playheadChanged = [this](float) { refreshSample(); };
+        timeline_->trackSelected = [this](int track) {
+            if (track >= 0 && track < int(clip_.tracks.size())) {
+                tracks_->selectRow(track);
+            }
+        };
+        timeline_->keySelected = [this](int track, int key) {
+            if (track < 0 || track >= int(clip_.tracks.size())) {
+                return;
+            }
+            if (track != selected_) {
+                tracks_->selectRow(track);
+            }
+            if (key >= 0 && track == selected_ &&
+                key < int(clip_.tracks[size_t(track)].keys.size())) {
+                keys_->selectRow(key);
+            }
+        };
+        timeline_->keyMoved = [this](int track, int key, float time) {
+            if (track < 0 || track >= int(clip_.tracks.size())) {
+                return;
+            }
+            auto& keys = clip_.tracks[size_t(track)].keys;
+            if (key < 0 || key >= int(keys.size())) {
+                return;
+            }
+            keys[size_t(key)].time = time;
+            if (track == selected_) {
+                const QSignalBlocker blocker(keys_);
+                if (auto* item = keys_->item(key, 0)) {
+                    item->setText(QString::number(time));
+                }
+            }
+            status_->setText("Unsaved clip changes.");
+        };
+        timeline_->keyMoveFinished = [this](int track, int key) {
+            if (track < 0 || track >= int(clip_.tracks.size())) {
+                return;
+            }
+            auto& keys = clip_.tracks[size_t(track)].keys;
+            if (key < 0 || key >= int(keys.size())) {
+                return;
+            }
+            // Keys must stay sorted for sampling; the dragged key keeps its time.
+            const float time = keys[size_t(key)].time;
+            sortKeys(keys);
+            int index = int(keys.size()) - 1;
+            while (index > 0 && keys[size_t(index)].time != time) {
+                --index;
+            }
+            if (track == selected_) {
+                refreshKeys();
+                keys_->selectRow(index);
+            }
+            timeline_->selectKey(track, index);
+        };
+        timeline_->keyCreated = [this](int track, float time) {
+            if (track < 0 || track >= int(clip_.tracks.size())) {
+                return;
+            }
+            auto& item = clip_.tracks[size_t(track)];
+            AnimationKey key;
+            key.time = time;
+            key.value = sampleAnimationTrack(item, time); // Keeps the curve unchanged.
+            item.keys.push_back(key);
+            sortKeys(item.keys);
+            int index = int(item.keys.size()) - 1;
+            while (index > 0 && item.keys[size_t(index)].time != time) {
+                --index;
+            }
+            if (track != selected_) {
+                tracks_->selectRow(track);
+            }
+            refreshKeys();
+            keys_->selectRow(index);
+            timeline_->selectKey(track, index);
+            status_->setText("Unsaved clip changes.");
+        };
+        timeline_->keyDeleted = [this](int track, int key) {
+            if (track < 0 || track >= int(clip_.tracks.size())) {
+                return;
+            }
+            auto& keys = clip_.tracks[size_t(track)].keys;
+            if (key < 0 || key >= int(keys.size())) {
+                return;
+            }
+            keys.erase(keys.begin() + key);
+            if (track != selected_) {
+                tracks_->selectRow(track);
+            }
+            timeline_->selectKey(track, -1);
+            refreshKeys();
+            status_->setText("Unsaved clip changes.");
+        };
         auto* splitter = new QSplitter(Qt::Horizontal);
         tracks_ = new QTableWidget(0, 3);
         tracks_->setHorizontalHeaderLabels({"Target", "Property", "Keys"});
@@ -142,6 +272,7 @@ class QtAnimationEditorDialog final : public QDialog {
         });
         connect(duration_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
             clip_.duration = float(value);
+            timeline_->setPlayhead(timeline_->playhead()); // Clamps to the new duration.
         });
         connect(tracks_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
             if (row >= 0) {
@@ -155,6 +286,9 @@ class QtAnimationEditorDialog final : public QDialog {
             }
             clip_.tracks[size_t(row)].target = item->text().toStdString();
             status_->setText("Unsaved clip changes.");
+        });
+        connect(keys_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
+            timeline_->selectKey(selected_, row);
         });
         connect(keys_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
             AnimationTrack* track = selectedTrack();
@@ -180,8 +314,9 @@ class QtAnimationEditorDialog final : public QDialog {
     AssetManager assets_;
     std::string path_;
     AnimationClip clip_;
+    QtAnimationTimeline* timeline_ = nullptr;
     QDoubleSpinBox* duration_ = nullptr;
-    QLabel *model_ = nullptr, *status_ = nullptr;
+    QLabel *model_ = nullptr, *status_ = nullptr, *time_ = nullptr, *sample_ = nullptr;
     QTableWidget *tracks_ = nullptr, *keys_ = nullptr;
     int selected_ = -1;
     AnimationTrack* selectedTrack() {
@@ -198,6 +333,23 @@ class QtAnimationEditorDialog final : public QDialog {
             parts << QString::number(key.value[size_t(i)]);
         }
         return parts.join(", ");
+    }
+    static void sortKeys(ModelOwnedArray<AnimationKey>& keys) {
+        std::stable_sort(
+            keys.begin(), keys.end(), [](const AnimationKey& a, const AnimationKey& b) {
+                return a.time < b.time;
+            });
+    }
+    void refreshSample() {
+        time_->setText(QString("%1 s").arg(timeline_->playhead(), 0, 'f', 3));
+        const auto* track = selectedTrack();
+        sample_->setText(
+            track && !track->keys.empty()
+                ? "Value at playhead: " +
+                      valueText(*track,
+                                AnimationKey{timeline_->playhead(),
+                                             sampleAnimationTrack(*track, timeline_->playhead())})
+                : QString());
     }
     static void parseValue(const AnimationTrack& track, AnimationKey& key, const QString& text) {
         const auto* property = animationProperty(track.property);
@@ -217,6 +369,8 @@ class QtAnimationEditorDialog final : public QDialog {
                                                       QString::number(clip_.modelAnimation));
             selected_ = clip_.tracks.empty() ? -1 : 0;
             refreshTracks();
+            timeline_->selectKey(selected_, -1);
+            refreshSample();
             status_->setText("Editing " + QString::fromStdString(path_));
         } catch (const std::exception& error) {
             status_->setText(QString::fromUtf8(error.what()));
@@ -264,15 +418,20 @@ class QtAnimationEditorDialog final : public QDialog {
             tracks_->selectRow(selected_);
         }
         refreshKeys();
+        timeline_->update();
     }
     void selectTrack(int row) {
         if (row < 0 || row >= int(clip_.tracks.size())) {
             return;
         }
         selected_ = row;
+        timeline_->selectKey(row, -1);
         refreshKeys();
+        refreshSample();
     }
     void refreshKeys() {
+        // The table is rebuilt, so a key selected on the timeline is dropped.
+        timeline_->selectKey(selected_, -1);
         const QSignalBlocker blocker(keys_);
         const auto* track = selectedTrack();
         if (!track) {

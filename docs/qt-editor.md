@@ -1287,6 +1287,31 @@ track's keys (time plus the value lanes for that property). Tracks and keys can
 be added, removed and sorted by time. Save goes through the engine's
 `saveAnimationClip`, so the file stays interchangeable with the legacy editor.
 
+**Timeline and curve canvas.** The clip editor now has a transport row (Play /
+Pause, Loop, Curves, Fit, playhead time and the sampled value of the selected
+track at the playhead) and a timeline canvas above the tables:
+
+- **Dope sheet.** One lane per track with the target and property in the header
+  and a diamond per key at its time. Click a key to select it (the key table
+  follows), drag it horizontally to change its time (clamped to the clip
+  duration; the track is re-sorted when the drag ends), click a lane to select
+  the track, double-click a lane to add a key at that time with the value the
+  curve already has there, and press Delete or use the key's context menu to
+  remove it. Arrow keys nudge the selected key by one frame (1/60 s; ten frames
+  with Shift).
+- **Curves.** The selected track's value curves, one coloured line per lane
+  (X/Y/Z/W), auto-ranged to the track's keys with the range shown in the
+  header. Keys are drawn on every lane and can be selected and dragged there
+  as well.
+- **Navigation.** The ruler scrubs the playhead; the mouse wheel zooms the time
+  axis around the pointer, double-clicking the ruler or **Fit** fits the clip
+  duration to the width. Playback advances the playhead in real time and loops
+  or stops at the end.
+
+The canvas edits the clip only; a 3D preview of the clip on a model or scene
+entity is not part of this editor yet (the model viewer previews model
+animations).
+
 **River curve editing.** A River component can now enable **Edit curve in
 viewport** in the Inspector (the flag is stored with the component). The
 viewport draws the curve through the engine's river interpolation and a handle
@@ -1360,7 +1385,7 @@ Stop cannot restore an old snapshot over the newly opened document.
 Sampling is read-only for the scene; it only toggles the two terrain flags and
 the diagnostic switch, exactly like the legacy window.
 
-Still ImGui-only: editor themes, the separate game window, the animation
-timeline/curve editor and the animator graph canvas. Discord RPC is already
+Still ImGui-only: editor themes, the separate game window, the animation clip
+3D preview and the animator graph canvas. Discord RPC is already
 available to scripts during Qt Play through the shared Luau runtime; only the
 settings dialog differs (it is modal instead of a window).
