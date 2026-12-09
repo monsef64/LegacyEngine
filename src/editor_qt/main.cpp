@@ -350,7 +350,7 @@ class QtEditor final : public QMainWindow {
             scene_->update();
         }
         if (gameView_ && !gameOwnsPlay_) {
-            if (!activeCamera(world_)) {
+            if (activeCamera(world_) == Entity{}) {
                 gameView_->setCamera(scene_->camera()); // No game camera in this scene.
             }
             updateGameHint();
@@ -3600,7 +3600,7 @@ class QtEditor final : public QMainWindow {
               assets.y(),
               assets.width(),
               assets.height());
-        const auto near = [](int a, int b) { return std::abs(a - b) <= 6; };
+        const auto aboutEqual = [](int a, int b) { return std::abs(a - b) <= 6; };
         const bool arranged =
             aboutEqual(hierarchy.left(), project.left()) &&
             hierarchy.bottom() <= project.top() + 6 && aboutEqual(console.top(), project.top()) &&

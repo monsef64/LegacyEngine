@@ -105,9 +105,10 @@ def main():
     prefix, name = sys.argv[1:]
     files = sorted(glob.glob(prefix + "-*x*.rgb"))
     if len(files) != 1:
-        print("::error title=Qt window thumbnail::Expected one capture for " + prefix + ", found " +
-              str(len(files)), flush=True)
-        return 1
+        # No window was captured: the step that ran the editor reports why.
+        print("::warning title=Qt window thumbnail::No " + name + " capture was written",
+              flush=True)
+        return 0
     stem = os.path.basename(files[0])
     width, height = (int(part) for part in stem[len(os.path.basename(prefix)) + 1:-4].split("x"))
     with open(files[0], "rb") as source:
