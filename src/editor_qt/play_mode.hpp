@@ -135,6 +135,9 @@ class QtPlayMode {
     // frozen; audio and particles only advance while Playing.
     void step(World& world, float seconds) {
         if (!mode_.playing()) {
+            // Paused frames stay frozen, but accumulated mouse deltas must not
+            // survive into the frame that resumes Play.
+            input_.beginFrame();
             return;
         }
         seconds = std::clamp(seconds, 0.f, .25f);
