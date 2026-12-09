@@ -83,7 +83,7 @@ class QtNavigationDialog final : public QDialog {
     AssetManager assets_;
     ProjectIO::Meshes meshes_;
     Navigation::System& system_;
-    std::string level_, signature_, status_;
+    std::string level_, signature_;
     std::set<std::string> dependencies_;
     struct TerrainHash {
         unsigned revision = ~0u;
