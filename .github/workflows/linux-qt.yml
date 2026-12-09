@@ -196,8 +196,11 @@ jobs:
 
       - name: Configure Qt editor with symbols
         run: |
+          # The dependency SDK requires a Release build type; -g adds the editor's symbols.
           python3 tools/ci/report_failure.py cmake -S . -B build-qt -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS=-g \
+            -DCMAKE_C_FLAGS=-g \
             -DPRECOMPILED_LIBS=ON \
             -DLEGACY_BUILD_QT_EDITOR=ON \
             -DBUILD_TESTING=OFF
