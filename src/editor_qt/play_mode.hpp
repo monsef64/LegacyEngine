@@ -1,0 +1,207 @@
+#pragma once
+#include "animation/animation_system.hpp"
+#include "animation/bone_attachment_system.hpp"
+#include "audio/audio_system.hpp"
+#include "core/components.hpp"
+#include "editor/play_mode.hpp"
+#include "effects/laser_update.hpp"
+#include "gameplay/first_person.hpp"
+#include "gameplay/raycast.hpp"
+#include "gameplay/third_person.hpp"
+#include "input/input.hpp"
+#include "levels/level_system.hpp"
+#include "particles/particle_update.hpp"
+#include "physics/physics.hpp"
+#include "physics/vehicle_visuals.hpp"
+#include "project/project_io.hpp"
+#include "scene/scene_camera.hpp"
+#include "scripting/gameplay_host.hpp"
+#include "scripting/luau_runtime.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+// Native Play mode for the Qt editor. Scene ownership stays in the same World so
+// editor/runtime bindings stay valid; Stop adopts the saved snapshot back. The
+// host owns the frame clock, the gameplay cursor and the game-camera render.
+class QtPlayMode {
+  public:
+    enum class State { Edit, Playing, Paused };
+    State state() const {
+        return !mode_.active() ? State::Edit : mode_.playing() ? State::Playing : State::Paused;
+    }
+    bool active() const {
+        return mode_.active();
+    }
+    bool playing() const {
+        return mode_.playing();
+    }
+    InputState& input() {
+        return input_;
+    }
+    Physics& physics() {
+        return physics_;
+    }
+    const std::string& error() const {
+        return error_;
+    }
+    // The Qt host implements cursor capture; scripts only receive the result.
+    void setMouseLock(std::function<bool(bool)> callback) {
+        mouseLock_ = std::move(callback);
+    }
+    void setLogger(std::function<void(const std::string&)> logger) {
+        scripting_.setLogger(std::move(logger));
+    }
+    void configure(World& world,
+                   const std::filesystem::path& assetRoot,
+                   const ProjectIO::Meshes& meshes,
+                   const std::filesystem::path& projectRoot) {
+        // Script services capture this manager by reference; it must outlive them.
+        assets_.root = assetRoot;
+        levels_ = std::make_unique<LevelSystem>(meshes);
+        levels_->setRoot(assets_.root);
+        LevelSystem::active = levels_.get();
+        configureScriptServices(
+            scripting_, world, assets_, physics_, *levels_, meshes, [projectRoot] {
+                return projectRoot.filename().string();
+            });
+        scripting_.setInputQuery(
+            [this](const std::string& name, int phase) { return input_.button(name, phase); });
+        scripting_.setMouseLock([this](bool locked) {
+            if (locked && !input_.enabled) {
+                return false;
+            }
+            return mouseLock_ ? mouseLock_(locked) : false;
+        });
+    }
+    bool start(World& world) {
+        if (mode_.active() || !mode_.play(world)) {
+            return false;
+        }
+        error_.clear();
+        input_.clear();
+        input_.enabled = true;
+        input_.mouseEnabled = true;
+        physics_.reset();
+        physics_.setAssetRoot(assets_.root);
+        Particles::reset(world);
+        try {
+            scripting_.start(world, assets_);
+        } catch (const std::exception& error) {
+            error_ = error.what();
+            scripting_.stop();
+            input_.enabled = false;
+            input_.mouseEnabled = false;
+            mode_.stop(world);
+            return false;
+        }
+        audio_.start(world);
+        return true;
+    }
+    void pause() {
+        if (!mode_.active()) {
+            return;
+        }
+        mode_.pause();
+        if (!mode_.playing() && mouseLock_) {
+            mouseLock_(false);
+        }
+        input_.mouseLocked = mode_.playing() && input_.mouseLocked;
+    }
+    void stop(World& world) {
+        if (!mode_.active()) {
+            return;
+        }
+        scripting_.stop();
+        audio_.clear();
+        animations_.clear();
+        physics_.reset();
+        if (levels_) {
+            LevelSystem::active = nullptr;
+        }
+        if (mouseLock_) {
+            mouseLock_(false);
+        }
+        input_.mouseLocked = false;
+        input_.clear();
+        input_.enabled = false;
+        input_.mouseEnabled = false;
+        mode_.stop(world);
+    }
+    // Advances one rendered frame while Playing. Paused frames keep the scene
+    // frozen; audio and particles only advance while Playing.
+    void step(World& world, float seconds) {
+        if (!mode_.playing()) {
+            return;
+        }
+        seconds = std::clamp(seconds, 0.f, .25f);
+        scripting_.update(seconds);
+        updateHierarchy(world);
+        animations_.update(world, assets_, seconds);
+        physics_.setAssetRoot(assets_.root);
+        physics_.update(world, seconds, [&](float dt) {
+            input_.beginFixedInput();
+            scripting_.fixedUpdate(dt);
+            input_.endFixedInput();
+            updateCharacterControllers(world, physics_);
+            updateHierarchy(world);
+            BoneAttachments::update(world, assets_);
+            updateHierarchy(world);
+        });
+        if (physics_.fault() != Physics::Fault::None) {
+            // The native step finished but its contact batch was rejected.
+            mode_.pause();
+            if (mouseLock_) {
+                mouseLock_(false);
+            }
+            input_.mouseLocked = false;
+            error_ = std::string("Physics paused: ") + physics_.faultMessage() +
+                     ". Stop Play, address the reported limit, then Play again.";
+            return;
+        }
+        dispatchScriptContacts(scripting_, physics_);
+        updateHierarchy(world);
+        Vehicles::updateWheelMeshes(world, seconds);
+        updateHierarchy(world);
+        updateFPSCameras(world, seconds, input_);
+        updateTPSCameras(world, physics_, seconds, input_);
+        updateRecoil(world, seconds);
+        BoneAttachments::update(world, assets_);
+        updateHierarchy(world);
+        updateCameras(world, seconds);
+        updateHierarchy(world);
+        audio_.update(world, assets_, true);
+        world.each<AudioSource>([](Entity, AudioSource& source) { source.pendingEvents.clear(); });
+        physics_.update(world, 0); // collider poses follow parent motion before picking
+        Lasers::update(world, physics_);
+        Particles::update(world,
+                          std::min(seconds, .1f),
+                          true,
+                          false,
+                          Entity{},
+                          1.f,
+                          [&](Entity emitter, const Ray& ray, float distance, RayHit& hit) {
+                              return physics_.raycast(ray, distance, hit, [&](Entity other) {
+                                  return other != emitter && isActive(world, other);
+                              });
+                          });
+        // Gameplay events collected since the previous frame are consumed by
+        // this frame; the next frame starts with cleared edges and deltas.
+        input_.beginFrame();
+    }
+
+  private:
+    PlayMode mode_;
+    Physics physics_;
+    LuauRuntime scripting_;
+    AudioSystem audio_;
+    AnimationSystem animations_;
+    InputState input_;
+    std::function<bool(bool)> mouseLock_;
+    AssetManager assets_;
+    std::unique_ptr<LevelSystem> levels_;
+    std::string error_;
+};

@@ -5,6 +5,7 @@
 #include "editor_qt/scene_view.hpp"
 #include "core/hierarchy.hpp"
 #include "editor/scene_picking.hpp"
+#include "editor_qt/play_mode.hpp"
 #include "rendering/graphics_context.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/shader_data.hpp"
@@ -28,6 +29,50 @@
 #include <set>
 
 namespace {
+// Qt key codes to SDL scancodes for gameplay bindings. Letters, digits and the
+// navigation/editing keys cover the bindings the engine ships with.
+int qtScancode(int key) {
+    if (key >= Qt::Key_A && key <= Qt::Key_Z) {
+        return SDL_SCANCODE_A + (key - Qt::Key_A);
+    }
+    if (key >= Qt::Key_1 && key <= Qt::Key_9) {
+        return SDL_SCANCODE_1 + (key - Qt::Key_1);
+    }
+    if (key >= Qt::Key_F1 && key <= Qt::Key_F12) {
+        return SDL_SCANCODE_F1 + (key - Qt::Key_F1);
+    }
+    switch (key) {
+    case Qt::Key_0:
+        return SDL_SCANCODE_0;
+    case Qt::Key_Space:
+        return SDL_SCANCODE_SPACE;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        return SDL_SCANCODE_RETURN;
+    case Qt::Key_Escape:
+        return SDL_SCANCODE_ESCAPE;
+    case Qt::Key_Backspace:
+        return SDL_SCANCODE_BACKSPACE;
+    case Qt::Key_Tab:
+        return SDL_SCANCODE_TAB;
+    case Qt::Key_Shift:
+        return SDL_SCANCODE_LSHIFT;
+    case Qt::Key_Control:
+        return SDL_SCANCODE_LCTRL;
+    case Qt::Key_Alt:
+        return SDL_SCANCODE_LALT;
+    case Qt::Key_Up:
+        return SDL_SCANCODE_UP;
+    case Qt::Key_Down:
+        return SDL_SCANCODE_DOWN;
+    case Qt::Key_Left:
+        return SDL_SCANCODE_LEFT;
+    case Qt::Key_Right:
+        return SDL_SCANCODE_RIGHT;
+    default:
+        return 0;
+    }
+}
 bool qtContextCurrent() {
     return QOpenGLContext::currentContext() != nullptr;
 }
@@ -163,9 +208,16 @@ void QtSceneView::paintGL() {
         renderer.gpuInstancing = preferences_.instancing;
         renderer.setShadowSettings(shadowSettings_);
         renderer.beginFrame();
-        const auto vp = camera_.viewProjection(float(width()) / std::max(1, height()));
-        renderer.draw(world_, vp, std::max(1, w), std::max(1, h), camera_.position());
-        renderer.drawEditorGrid(preferences_.grid, vp);
+        Mat4 vp = camera_.viewProjection(float(width()) / std::max(1, height()));
+        Vec3 eye = camera_.position();
+        const CameraEffects* effects = nullptr;
+        std::uint64_t cameraKey = 0;
+        playFrame_ = playCamera && playCamera(vp, eye, &effects, cameraKey);
+        renderer.draw(
+            world_, vp, std::max(1, w), std::max(1, h), eye, 0, 0, !playFrame_, effects, cameraKey);
+        auto grid = preferences_.grid;
+        grid.visible = grid.visible && !playFrame_;
+        renderer.drawEditorGrid(grid, vp);
         drawOverlay();
         ++renderedFrames_;
         bool wind = false;
@@ -681,6 +733,9 @@ void QtSceneView::buildHandles() {
 }
 void QtSceneView::drawOverlay() {
     gizmoVisible_.fill(false);
+    if (playFrame_) {
+        return;
+    }
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     if (terrainStroke && terrainCursorValid_ && terrainRing) {
@@ -836,6 +891,16 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     previous_ = press_ = event->position();
     dragged_ = false;
     setFocus();
+    if (play_ && play_->active()) {
+        if (!playCaptured_) {
+            beginPlayCapture();
+            event->accept();
+            return;
+        }
+        feedPlayButton(event->button(), true);
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
         !terrainEdgeDragging_) {
         buildTerrainEdges();
@@ -968,6 +1033,22 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
+    if (playCaptured_ && play_) {
+        auto& input = play_->input();
+        input.dx += float(event->position().x() - playLast_.x());
+        input.dy += float(event->position().y() - playLast_.y());
+        input.x = float(event->position().x());
+        input.y = float(event->position().y());
+        playLast_ = event->position();
+        const QPointF center = QPointF(width(), height()) * .5;
+        if (std::abs(event->position().x() - center.x()) > width() * .3 ||
+            std::abs(event->position().y() - center.y()) > height() * .3) {
+            QCursor::setPos(mapToGlobal(center.toPoint()));
+            playLast_ = center;
+        }
+        event->accept();
+        return;
+    }
     const auto delta = event->position() - previous_;
     previous_ = event->position();
     if (screenDot(previous_ - press_, previous_ - press_) > 16) {
@@ -1143,6 +1224,11 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
+    if (playCaptured_ && play_) {
+        feedPlayButton(event->button(), false);
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton && terrainEdgeDragging_) {
         finishTerrainEdgeDrag();
         update();
@@ -1181,6 +1267,23 @@ void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::keyPressEvent(QKeyEvent* event) {
+    if (play_ && play_->active()) {
+        // Play-mode keys feed gameplay; the host's Play/Pause/Stop shortcuts
+        // must still reach the menu actions.
+        if (event->key() == Qt::Key_F5 || event->key() == Qt::Key_F6 ||
+            event->key() == Qt::Key_F7) {
+            event->ignore();
+            return;
+        }
+        if (event->key() == Qt::Key_Escape && playCaptured_) {
+            endPlayCapture();
+            event->accept();
+            return;
+        }
+        feedPlayKey(event->key(), true);
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Escape) {
         cancelManipulation();
         event->accept();
@@ -1205,12 +1308,85 @@ void QtSceneView::keyPressEvent(QKeyEvent* event) {
     }
     QOpenGLWidget::keyPressEvent(event);
 }
+void QtSceneView::keyReleaseEvent(QKeyEvent* event) {
+    if (play_ && play_->active()) {
+        if (event->key() == Qt::Key_F5 || event->key() == Qt::Key_F6 ||
+            event->key() == Qt::Key_F7) {
+            event->ignore();
+            return;
+        }
+        feedPlayKey(event->key(), false);
+        event->accept();
+        return;
+    }
+    QOpenGLWidget::keyReleaseEvent(event);
+}
+void QtSceneView::beginPlayCapture() {
+    if (!play_ || !play_->active() || playCaptured_) {
+        return;
+    }
+    playCaptured_ = true;
+    playLast_ = QPointF(width(), height()) * .5;
+    setCursor(Qt::BlankCursor);
+    grabMouse();
+    auto& input = play_->input();
+    input.mouseLocked = true;
+    QCursor::setPos(mapToGlobal(playLast_.toPoint()));
+}
+void QtSceneView::endPlayCapture() {
+    if (!playCaptured_) {
+        return;
+    }
+    playCaptured_ = false;
+    releaseMouse();
+    setCursor(Qt::ArrowCursor);
+    if (play_) {
+        play_->input().mouseLocked = false;
+    }
+}
+void QtSceneView::feedPlayButton(Qt::MouseButton button, bool down) {
+    const int index = button == Qt::LeftButton     ? 1
+                      : button == Qt::RightButton  ? 3
+                      : button == Qt::MiddleButton ? 2
+                                                   : 0;
+    if (!index || !play_) {
+        return;
+    }
+    auto& input = play_->input();
+    input.mouse[size_t(index)] = down;
+    if (down) {
+        input.mousePressed[size_t(index)] = true;
+    } else {
+        input.mouseReleased[size_t(index)] = true;
+    }
+}
+void QtSceneView::feedPlayKey(int key, bool down) {
+    const int code = qtScancode(key);
+    if (!code || !play_) {
+        return;
+    }
+    auto& input = play_->input();
+    input.keys[size_t(code)] = down;
+    if (down) {
+        input.pressed[size_t(code)] = true;
+    } else {
+        input.released[size_t(code)] = true;
+    }
+}
 void QtSceneView::focusOutEvent(QFocusEvent* event) {
+    endPlayCapture();
     cancelManipulation();
     QOpenGLWidget::focusOutEvent(event);
 }
 void QtSceneView::wheelEvent(QWheelEvent* event) {
     if (manipulating()) {
+        event->accept();
+        return;
+    }
+    if (playCaptured_ && play_) {
+        auto& input = play_->input();
+        input.wheelX += float(event->angleDelta().x()) / 120.f;
+        input.wheelY += float(event->angleDelta().y()) / 120.f;
         event->accept();
         return;
     }

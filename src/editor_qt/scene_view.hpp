@@ -9,11 +9,14 @@
 #include <QPointF>
 #include <QPolygonF>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
+
+class QtPlayMode;
 
 // Qt owns the context and FBO. The implementation adapts the production renderer
 // without exposing GLAD headers to Qt widget consumers.
@@ -96,6 +99,15 @@ class QtSceneView final : public QOpenGLWidget {
     // the start and end of the gesture and refreshes its own panels.
     std::function<void()> terrainEdgeCommit;
     std::function<void()> terrainEdgeFinished;
+    // Play mode. When the callback returns true the frame renders from the active
+    // game camera instead of the editor orbit camera and authoring overlays are
+    // suppressed. The host owns cursor capture through setPlayMode().
+    std::function<bool(Mat4&, Vec3&, const CameraEffects**, std::uint64_t&)> playCamera;
+    void setPlayMode(QtPlayMode* play) {
+        play_ = play;
+    }
+    void endPlayCapture();
+    void beginPlayCapture();
 
   protected:
     void initializeGL() override;
@@ -104,6 +116,7 @@ class QtSceneView final : public QOpenGLWidget {
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
 
@@ -179,6 +192,11 @@ class QtSceneView final : public QOpenGLWidget {
     std::array<QPointF, 4> terrainEdgeHandles_{};
     std::array<Vec3, 4> terrainEdgeWorld_{};
     std::array<bool, 4> terrainEdgeVisible_{};
+    QtPlayMode* play_ = nullptr;
+    bool playCaptured_ = false, playFrame_ = false;
+    QPointF playLast_{};
+    void feedPlayButton(Qt::MouseButton button, bool down);
+    void feedPlayKey(int key, bool down);
     bool buildTerrainEdges();
     int terrainEdgeAt(QPointF position) const;
     void beginTerrainEdgeDrag(int side);

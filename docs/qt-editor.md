@@ -1148,3 +1148,37 @@ expanding an edge in one drag does not permanently delete foliage. Press and
 release each commit one Undo entry, and the panel's edge spin boxes refresh
 after the gesture. Edge handles take priority over the terrain brush when the
 pointer is within nine pixels of a handle; Alt+left remains camera orbit.
+
+### Part 8, first batch: native Play mode
+
+A new **Game** menu provides Play (F5), Pause/Resume (F6) and Stop (F7), and the
+Qt editor now runs the engine's gameplay runtime natively. Play snapshots the
+scene into the editor's history-safe `PlayMode` store and starts the same
+systems the legacy editor uses: Luau scripting (with the full script services —
+scene/component queries, prefab spawning, level requests), Jolt physics with
+fixed-step callbacks, the animation system, audio, particles, lasers, vehicle
+wheel meshes, bone attachments and the FPS/TPS camera rigs including recoil.
+Character controllers run inside the physics fixed step, exactly as in the
+legacy editor. A latched physics fault pauses Play and reports the fault in the
+Console instead of freezing silently. Stop stops the systems and adopts the
+snapshot back, restoring the scene, selection and camera.
+
+Rendering switches to the **active game camera** for the duration of Play: the
+viewport builds the view-projection from the active `Camera` component (with
+recoil applied), passes its camera effects to the production renderer and hides
+the authoring grid, gizmos, selection boxes and terrain handles for that frame.
+Without an active camera the editor camera keeps rendering.
+
+Gameplay input is wired from Qt events into the engine's `InputState`: key
+presses map to SDL scancodes (letters, digits, F-keys, navigation and editing
+keys) so existing bindings keep working, mouse buttons map to the engine's
+1..3 slots, and the wheel feeds `wheelX/wheelY`. Clicking the viewport captures
+the cursor (blank cursor, mouse grab) and relative motion feeds `dx/dy`; the
+cursor is warped back when it approaches the window edge. Escape releases the
+cursor without leaving Play, and F5/F6/F7 still reach the menu shortcuts.
+Script `mouseLock` requests are honoured through the same capture path.
+
+Scope notes: the separate game window, in-Play level transitions, script mouse
+hover picking and the navigation system are not wired yet; those remain for the
+Play-mode follow-up batch. Static inspection, formatting and diff checks only —
+no builds, tests or smoke checks ran for this batch.

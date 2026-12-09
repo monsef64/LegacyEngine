@@ -17,6 +17,7 @@
 #include "editor_qt/levels_panel.hpp"
 #include "editor_qt/model_conversion_dialog.hpp"
 #include "editor_qt/model_import_settings_dialog.hpp"
+#include "editor_qt/play_mode.hpp"
 #include "editor_qt/registry_settings_dialog.hpp"
 #include "editor_qt/render_settings_dialog.hpp"
 #include "editor_qt/scene_view.hpp"
@@ -29,6 +30,7 @@
 #include "project/project_creation.hpp"
 #include "project/project_document.hpp"
 #include "project/project_io.hpp"
+#include "scene/scene_camera.hpp"
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -97,6 +99,11 @@ class QtEditor final : public QMainWindow {
     QtComponentPanel* components_ = nullptr;
     QtLevelsPanel* levels_ = nullptr;
     QtTerrainPanel* terrainPanel_ = nullptr;
+    QtPlayMode play_;
+    QTimer* playTimer_ = nullptr;
+    QElapsedTimer playClock_;
+    QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
+    QString lastPlayError_;
     QPlainTextEdit* console_ = nullptr;
     QFileSystemModel* files_ = nullptr;
     QTreeView* assets_ = nullptr;
@@ -121,6 +128,62 @@ class QtEditor final : public QMainWindow {
         }
         dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
         updateTitle();
+        scene_->update();
+    }
+    void startPlay() {
+        if (play_.active()) {
+            return;
+        }
+        if (!play_.start(world_)) {
+            log(QString::fromUtf8(("Play failed: " + play_.error()).c_str()));
+            return;
+        }
+        lastPlayError_.clear();
+        playClock_.start();
+        playTimer_->start();
+        playAction_->setEnabled(false);
+        pauseAction_->setEnabled(true);
+        stopAction_->setEnabled(true);
+        pauseAction_->setText("Pause");
+        log("Play: runtime started in the Qt editor (Esc releases the gameplay cursor).");
+        scene_->update();
+    }
+    void togglePause() {
+        if (!play_.active()) {
+            return;
+        }
+        play_.pause();
+        pauseAction_->setText(play_.playing() ? "Pause" : "Resume");
+        scene_->update();
+    }
+    void stopPlay() {
+        if (!play_.active()) {
+            return;
+        }
+        scene_->endPlayCapture();
+        play_.stop(world_);
+        playTimer_->stop();
+        playAction_->setEnabled(true);
+        pauseAction_->setEnabled(false);
+        stopAction_->setEnabled(false);
+        pauseAction_->setText("Pause");
+        log("Play: stopped; the scene was restored from the Play snapshot.");
+        scene_->update();
+    }
+    void playFrame() {
+        if (!play_.active()) {
+            playTimer_->stop();
+            return;
+        }
+        if (play_.error() != lastPlayError_.toStdString()) {
+            lastPlayError_ = QString::fromUtf8(play_.error().c_str());
+            if (!lastPlayError_.isEmpty()) {
+                log(lastPlayError_);
+            }
+        }
+        const float seconds = playClock_.isValid() ? float(playClock_.nsecsElapsed()) / 1e9f : 0.f;
+        playClock_.start();
+        play_.step(world_, seconds);
         scene_->update();
     }
     void terrainEdited() {
@@ -1766,6 +1829,38 @@ class QtEditor final : public QMainWindow {
             terrainEdited();
             terrainPanel_->refresh();
         };
+        play_.configure(world_, assetRoot_, scene_->meshes(), assetRoot_.parent_path());
+        play_.setLogger([this](const std::string& text) { log(QString::fromUtf8(text.c_str())); });
+        play_.setMouseLock([this](bool locked) {
+            if (!scene_) {
+                return false;
+            }
+            if (locked) {
+                scene_->beginPlayCapture();
+            } else {
+                scene_->endPlayCapture();
+            }
+            return true;
+        });
+        scene_->setPlayMode(&play_);
+        scene_->playCamera =
+            [this](Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
+                if (!play_.playing()) {
+                    return false;
+                }
+                const auto entity = activeCamera(world_);
+                if (entity == Entity{} || !world_.has<Camera>(entity) ||
+                    !world_.has<Transform>(entity)) {
+                    return false;
+                }
+                const auto& camera = world_.get<Camera>(entity);
+                const auto pose = recoilCameraPose(world_, entity, world_.get<Transform>(entity));
+                vp = cameraMatrix(pose, camera);
+                eye = cameraEye(pose, camera);
+                *effects = world_.tryGet<CameraEffects>(entity);
+                key = (std::uint64_t(entity.generation) << 32) | entity.index;
+                return true;
+            };
         findChild<QDockWidget*>("qtInspector")->raise();
 
         files_ = new QFileSystemModel(this);
@@ -1935,6 +2030,18 @@ class QtEditor final : public QMainWindow {
             view->addAction(panel->toggleViewAction());
         }
         view->addAction("Reset layout", this, [this] { restoreState(defaultLayout_, 1); });
+        auto* game = menuBar()->addMenu("&Game");
+        playAction_ = game->addAction("Play", this, [this] { startPlay(); });
+        playAction_->setShortcut(QKeySequence("F5"));
+        pauseAction_ = game->addAction("Pause", this, [this] { togglePause(); });
+        pauseAction_->setShortcut(QKeySequence("F6"));
+        stopAction_ = game->addAction("Stop", this, [this] { stopPlay(); });
+        stopAction_->setShortcut(QKeySequence("F7"));
+        pauseAction_->setEnabled(false);
+        stopAction_->setEnabled(false);
+        playTimer_ = new QTimer(this);
+        playTimer_->setInterval(16);
+        connect(playTimer_, &QTimer::timeout, this, [this] { playFrame(); });
         auto* tools = addToolBar("Scene tools");
         tools->setObjectName("qtSceneTools");
         auto* toolGroup = new QActionGroup(this);
@@ -2295,6 +2402,9 @@ class QtEditor final : public QMainWindow {
 
   protected:
     void closeEvent(QCloseEvent* event) override {
+        if (play_.active()) {
+            stopPlay();
+        }
         if (!confirmDiscard()) {
             event->ignore();
             return;
