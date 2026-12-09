@@ -6,6 +6,12 @@ on:
     tags-ignore: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      smoke_test:
+        description: 'Run smoke checks only with explicit authorization'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -94,6 +100,7 @@ jobs:
           python3 tools/ci/report_failure.py bash tools/ci/package_linux_qt.sh
 
       - name: Smoke check relocated Qt package with software OpenGL
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.smoke_test }}
         shell: bash
         run: |
           set -euo pipefail

@@ -82,8 +82,12 @@ inline bool triangles4(const Ray& ray, const Vertex* vertices, float& nearest) {
     return true;
 }
 #endif
-inline Entity pick(
-    World& world, const AssetManager& assets, const Ray& ray, float& nearest, Entity initial = {}) {
+inline Entity pick(World& world,
+                   const AssetManager& assets,
+                   const Ray& ray,
+                   float& nearest,
+                   Entity initial = {},
+                   float primitivePlaneSize = 16) {
     static std::filesystem::path root;
     static unsigned revision = ~0u;
     struct CachedMesh {
@@ -104,7 +108,8 @@ inline Entity pick(
             std::abs(t.scale.x * t.scale.y * t.scale.z) < 1e-9f) {
             return;
         }
-        const Quat inv{-t.rotation.x, -t.rotation.y, -t.rotation.z, t.rotation.w};
+        const auto rotation = normalize(t.rotation);
+        const Quat inv{-rotation.x, -rotation.y, -rotation.z, rotation.w};
         auto divide = [&](Vec3 p) {
             return Vec3{p.x / t.scale.x, p.y / t.scale.y, p.z / t.scale.z};
         };
@@ -113,7 +118,7 @@ inline Entity pick(
         if (const auto* terrain = world.tryGet<Terrain>(e); terrain && terrain->data) {
             Vec3 hit;
             if (Terrains::intersect(*terrain->data, local.origin, local.direction, hit)) {
-                const Vec3 point = t.position + rotateVector(t.rotation, hit * t.scale);
+                const Vec3 point = t.position + rotateVector(rotation, hit * t.scale);
                 const float distance = dot(point - ray.origin, ray.direction);
                 if (distance >= 0 && distance < nearest) {
                     nearest = distance;
@@ -125,8 +130,9 @@ inline Entity pick(
         if (!mesh) {
             return;
         }
-        const std::string key =
-            mesh->model.empty() ? "@" + std::to_string(mesh->mesh.id) : mesh->model;
+        const std::string key = mesh->model.empty() ? "@" + std::to_string(mesh->mesh.id) + ":" +
+                                                          std::to_string(primitivePlaneSize)
+                                                    : mesh->model;
         try {
             auto it = cache.find(key);
             if (it == cache.end()) {
@@ -136,7 +142,7 @@ inline Entity pick(
                 } else {
                     switch (mesh->mesh.index()) {
                     case 1:
-                        data = makePlane(16, 16);
+                        data = makePlane(primitivePlaneSize, primitivePlaneSize);
                         break;
                     case 2:
                         data = makeBox({1, 1, 1});

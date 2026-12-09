@@ -1,17 +1,39 @@
 // Experimental Qt editor migration: explicit native document operations.
 #include "editor/editor_history.hpp"
+#include "editor/fix_project.hpp"
+#include "editor/object_forest.hpp"
+#include "editor_qt/animation_asset_dialog.hpp"
+#include "editor_qt/asset_creation.hpp"
+#include "editor_qt/asset_dependencies.hpp"
+#include "editor_qt/asset_file_move.hpp"
+#include "editor_qt/asset_import_dialog.hpp"
+#include "editor_qt/asset_remap.hpp"
+#include "editor_qt/asset_trash.hpp"
+#include "editor_qt/asset_viewers.hpp"
 #include "editor_qt/component_panel.hpp"
+#include "editor_qt/cubemap_dialog.hpp"
+#include "editor_qt/document_viewers.hpp"
+#include "editor_qt/input_settings_dialog.hpp"
 #include "editor_qt/levels_panel.hpp"
+#include "editor_qt/model_conversion_dialog.hpp"
+#include "editor_qt/model_import_settings_dialog.hpp"
+#include "editor_qt/registry_settings_dialog.hpp"
+#include "editor_qt/render_settings_dialog.hpp"
 #include "editor_qt/scene_view.hpp"
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
 #include "prefabs/prefab.hpp"
+#include "project/discord_settings.hpp"
+#include "project/project_backup.hpp"
+#include "project/project_creation.hpp"
+#include "project/project_document.hpp"
 #include "project/project_io.hpp"
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDebug>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
@@ -22,15 +44,21 @@
 #include <QHeaderView>
 #include <QImage>
 #include <QInputDialog>
+#include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMainWindow>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QQuaternion>
 #include <QSettings>
+#include <QShortcut>
+#include <QSignalBlocker>
 #include <QStatusBar>
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
@@ -40,14 +68,24 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QVector3D>
+#include <cstdio>
+#include <cstring>
 #include <exception>
 
 namespace {
 class QtEditor final : public QMainWindow {
     World world_;
     Entity selected_{};
+    std::vector<Entity> selection_;
+    bool selectionUpdateQueued_ = false;
     std::unique_ptr<EditorHistory> history_;
-    std::filesystem::path file_, assetRoot_;
+    std::filesystem::path file_, assetRoot_, projectFile_;
+    ObjectForests::Clipboard clipboard_;
+    QtAssetTrash assetTrash_;
+    RenderingSettings rendering_;
+    QtEditorPreferences preferences_;
+    QString glossyStyle_;
+    QElapsedTimer autosaveClock_;
     std::string source_, savedSignature_;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
@@ -79,14 +117,18 @@ class QtEditor final : public QMainWindow {
         if (history_) {
             history_->commit(world_, selected_);
         }
-        dirty_ = sceneSignature(world_) != savedSignature_;
+        dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
         updateTitle();
         scene_->update();
     }
     void updateTitle() {
         setWindowTitle(
             QString::fromStdString(file_.empty() ? "Untitled" : file_.filename().u8string()) +
-            (dirty_ ? " *" : "") + " — LegacyEngine Qt (experimental)");
+            (dirty_ ? " *" : "") +
+            (projectFile_.empty()
+                 ? QString{}
+                 : " — " + QString::fromStdString(projectFile_.stem().u8string())) +
+            " — LegacyEngine Qt (experimental)");
         if (undo_) {
             undo_->setEnabled(history_ && history_->canUndo());
         }
@@ -95,18 +137,35 @@ class QtEditor final : public QMainWindow {
         }
     }
     bool confirmDiscard() {
-        return !dirty_ || QMessageBox::question(this,
-                                                "Unsaved scene",
-                                                "Discard unsaved scene changes?",
-                                                QMessageBox::Discard | QMessageBox::Cancel,
-                                                QMessageBox::Cancel) == QMessageBox::Discard;
+        if (scene_) {
+            dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+        }
+        if (components_ && !components_->confirmPending()) {
+            return false;
+        }
+        if (!dirty_) {
+            return true;
+        }
+        const auto choice =
+            QMessageBox::question(this,
+                                  "Unsaved scene",
+                                  "Save scene changes before continuing?",
+                                  QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+                                  QMessageBox::Save);
+        if (choice == QMessageBox::Save) {
+            return saveScene(false);
+        }
+        return choice == QMessageBox::Discard;
     }
     void undoRedo(bool redo) {
+        if (components_ && !components_->confirmPending()) {
+            return;
+        }
         scene_->cancelManipulation();
         try {
             if (history_ &&
                 (redo ? history_->redo(world_, selected_) : history_->undo(world_, selected_))) {
-                dirty_ = sceneSignature(world_) != savedSignature_;
+                dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
                 updateTitle();
                 rebuildHierarchy();
             } else if (history_ && !history_->error.empty()) {
@@ -116,7 +175,17 @@ class QtEditor final : public QMainWindow {
             log(QString::fromUtf8(e.what()));
         }
     }
+    void normalizeSelection() {
+        selection_ = QtSelection::clean(world_, selection_);
+        if (!world_.has<Transform>(selected_)) {
+            selected_ = {};
+            selection_.clear();
+        } else if (std::find(selection_.begin(), selection_.end(), selected_) == selection_.end()) {
+            selection_ = {selected_};
+        }
+    }
     void rebuildHierarchy() {
+        normalizeSelection();
         refreshing_ = true;
         hierarchy_->clear();
         std::map<std::uint32_t, QTreeWidgetItem*> items;
@@ -143,8 +212,15 @@ class QtEditor final : public QMainWindow {
             } else {
                 hierarchy_->addTopLevelItem(found->second);
             }
-            if (e == selected_) {
-                hierarchy_->setCurrentItem(found->second);
+        }
+        const auto current = items.find(key(selected_));
+        if (current != items.end()) {
+            hierarchy_->setCurrentItem(current->second, 0, QItemSelectionModel::NoUpdate);
+        }
+        for (auto entity : selection_) {
+            const auto item = items.find(key(entity));
+            if (item != items.end()) {
+                item->second->setSelected(true);
             }
         }
         hierarchy_->expandAll();
@@ -152,62 +228,99 @@ class QtEditor final : public QMainWindow {
         refreshInspector();
         scene_->update();
     }
+    void copySelection() {
+        if (!world_.alive(selected_) || !components_->confirmPending()) {
+            return;
+        }
+        scene_->cancelManipulation();
+        try {
+            normalizeSelection();
+            clipboard_.copy(world_, selection_, selected_);
+            log("Copied selected object forest (current project).");
+        } catch (const std::exception& error) {
+            log("Copy failed: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void pasteSelection() {
+        if (!clipboard_.available() || !components_->confirmPending()) {
+            return;
+        }
+        scene_->cancelManipulation();
+        try {
+            const auto pasted = clipboard_.paste(world_);
+            if (!world_.alive(pasted.primary)) {
+                return;
+            }
+            selected_ = pasted.primary;
+            selection_ = pasted.selection;
+            updateHierarchy(world_);
+            edited();
+            rebuildHierarchy();
+            scene_->focusSelection();
+        } catch (const std::exception& error) {
+            log("Paste failed: " + QString::fromUtf8(error.what()));
+            rebuildHierarchy();
+        }
+    }
     void duplicateSelection() {
+        if (components_ && !components_->confirmPending()) {
+            return;
+        }
         scene_->cancelManipulation();
         if (!world_.has<Transform>(selected_)) {
             return;
         }
-        const auto source = selected_;
-        const auto before = world_.entities();
+        normalizeSelection();
         try {
-            const auto copy = Prefabs::clone(world_, source, world_);
-            const auto parent = getParent(world_, source);
-            if (parent != Entity{}) {
-                ::setParent(world_, copy, parent);
+            const auto duplicated =
+                ObjectForests::copy(world_, selection_, selected_, world_, true);
+            if (!world_.alive(duplicated.primary)) {
+                return;
             }
-            if (auto* name = world_.tryGet<ObjectName>(copy)) {
-                name->value += " Copy";
-            }
-            world_.get<Transform>(copy).position =
-                world_.get<Transform>(copy).position + Vec3{1, 0, 0};
-            updateHierarchy(world_);
-            selected_ = copy;
+            selected_ = duplicated.primary;
+            selection_ = duplicated.selection;
             edited();
             rebuildHierarchy();
         } catch (const std::exception& error) {
-            for (auto e : world_.entities()) {
-                if (std::find(before.begin(), before.end(), e) == before.end()) {
-                    world_.destroy(e);
-                }
-            }
-            selected_ = source;
-            log(QString::fromUtf8(error.what()));
+            log("Duplicate failed: " + QString::fromUtf8(error.what()));
             rebuildHierarchy();
         }
     }
     void chooseParent() {
-        scene_->cancelManipulation();
-        if (!world_.has<Transform>(selected_)) {
+        if (!components_->confirmPending()) {
             return;
         }
-        QStringList labels{"(Scene root — detach)"};
+        scene_->cancelManipulation();
+        normalizeSelection();
+        const auto roots = QtSelection::roots(world_, selection_);
+        if (roots.empty()) {
+            return;
+        }
+        auto allowed = [&](Entity parent) {
+            return std::all_of(roots.begin(), roots.end(), [&](Entity root) {
+                return canParent(world_, root, parent);
+            });
+        };
+        QStringList labels{"(Scene root — detach selected roots)"};
         std::vector<Entity> parents{{}};
-        for (auto e : world_.entities()) {
-            if (!world_.has<TerrainTreeMember>(e) && canParent(world_, selected_, e)) {
-                const auto* name = world_.tryGet<ObjectName>(e);
-                labels.push_back((name ? QString::fromStdString(name->value) : QString("Object")) +
-                                 QString(" [%1:%2]").arg(e.index).arg(e.generation));
-                parents.push_back(e);
+        for (auto entity : world_.entities()) {
+            if (world_.has<TerrainTreeMember>(entity) || !allowed(entity)) {
+                continue;
             }
+            const auto* name = world_.tryGet<ObjectName>(entity);
+            labels.push_back((name ? QString::fromStdString(name->value) : QString("Object")) +
+                             QString(" [%1:%2]").arg(entity.index).arg(entity.generation));
+            parents.push_back(entity);
         }
         bool accepted = false;
-        const auto chosen = QInputDialog::getItem(this,
-                                                  "Set parent",
-                                                  "Parent (world transform is preserved)",
-                                                  labels,
-                                                  0,
-                                                  false,
-                                                  &accepted);
+        const auto chosen =
+            QInputDialog::getItem(this,
+                                  "Set parent for selection",
+                                  "Parent for selected roots (world poses preserved)",
+                                  labels,
+                                  0,
+                                  false,
+                                  &accepted);
         if (!accepted) {
             return;
         }
@@ -215,14 +328,33 @@ class QtEditor final : public QMainWindow {
         if (index < 0) {
             return;
         }
-        if (::setParent(world_, selected_, parents[std::size_t(index)])) {
+        try {
+            const auto parent = parents.at(std::size_t(index));
+            if (!allowed(parent)) {
+                throw std::runtime_error("Parent is no longer valid for the whole selection");
+            }
+            auto before = world_.snapshot();
+            try {
+                for (auto root : roots) {
+                    if (!::setParent(world_, root, parent)) {
+                        throw std::runtime_error("Cannot parent selected root");
+                    }
+                }
+                updateHierarchy(world_);
+            } catch (...) {
+                world_.adopt(std::move(*before));
+                throw;
+            }
             edited();
+            rebuildHierarchy();
+        } catch (const std::exception& error) {
+            log("Parenting failed: " + QString::fromUtf8(error.what()));
             rebuildHierarchy();
         }
     }
-    void openScene(QString requested = {}) {
-        if (!confirmDiscard()) {
-            return;
+    bool openScene(QString requested = {}, bool discardConfirmed = false) {
+        if (!discardConfirmed && !confirmDiscard()) {
+            return false;
         }
         const auto path =
             requested.isEmpty()
@@ -230,7 +362,7 @@ class QtEditor final : public QMainWindow {
                       this, "Open native scene", {}, "LegacyEngine scenes (*.legacy *.level)")
                 : requested;
         if (path.isEmpty()) {
-            return;
+            return false;
         }
         try {
             World staged;
@@ -282,6 +414,18 @@ class QtEditor final : public QMainWindow {
                     }
                 }
             }
+            const auto openedProject =
+                AssetManager::extension(std::filesystem::u8path(path.toStdString())) == ".legacy";
+            if (openedProject) {
+                projectFile_ =
+                    std::filesystem::absolute(std::filesystem::u8path(path.toStdString()));
+            } else if (assetRoot_.lexically_normal() != root.lexically_normal()) {
+                projectFile_.clear();
+            }
+            scene_->cancelManipulation();
+            if (assetRoot_.lexically_normal() != root.lexically_normal()) {
+                clipboard_.clear();
+            }
             world_.adopt(std::move(staged));
             file_ = file;
             assetRoot_ = root.lexically_normal();
@@ -292,19 +436,50 @@ class QtEditor final : public QMainWindow {
             selected_ = {};
             scene_->setAssetRoot(assetRoot_);
             scene_->setCamera(camera);
+            AssetManager projectAssets;
+            projectAssets.root = assetRoot_;
+            LayerSettings layers;
+            layers.load(projectAssets);
+            TagSettings tags;
+            tags.load(projectAssets);
+            if (!layers.error.empty()) {
+                log("Layers: " + QString::fromStdString(layers.error));
+            }
+            if (!tags.error.empty()) {
+                log("Tags: " + QString::fromStdString(tags.error));
+            }
+            rendering_.root.clear();
+            rendering_.load(projectAssets, false, false);
+            if (!rendering_.error.empty()) {
+                log("Rendering settings: " + QString::fromStdString(rendering_.error));
+            }
+            scene_->setShadowSettings(rendering_.shadows);
+            if (openedProject) {
+                rememberProject(projectFile_);
+            }
             assets_->setRootIndex(
                 files_->setRootPath(QString::fromStdString(assetRoot_.u8string())));
             history_ = std::make_unique<EditorHistory>(world_);
-            savedSignature_ = sceneSignature(world_);
+            savedSignature_ = projectContentState(world_, source_, scene_->camera());
             dirty_ = false;
             updateTitle();
             rebuildHierarchy();
+            autosaveClock_.restart();
             log("Opened " + path);
+            return true;
         } catch (const std::exception& e) {
             QMessageBox::warning(this, "Open scene failed", QString::fromUtf8(e.what()));
+            return false;
         }
     }
-    void saveScene(bool saveAs) {
+    bool saveScene(bool saveAs, bool automatic = false) {
+        if (automatic &&
+            (file_.empty() || components_->hasPendingDraft() || scene_->manipulating())) {
+            return false;
+        }
+        if (!automatic && components_ && !components_->confirmPending()) {
+            return false;
+        }
         auto path = file_;
         if (saveAs || path.empty()) {
             const auto chosen = QFileDialog::getSaveFileName(
@@ -313,7 +488,7 @@ class QtEditor final : public QMainWindow {
                 QString::fromStdString(file_.u8string()),
                 "LegacyEngine level (*.level);;LegacyEngine project (*.legacy)");
             if (chosen.isEmpty()) {
-                return;
+                return false;
             }
             path = std::filesystem::absolute(std::filesystem::u8path(chosen.toStdString()));
             if (path.extension().empty()) {
@@ -332,21 +507,48 @@ class QtEditor final : public QMainWindow {
                 ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes(), directory);
             ProjectIO::Loaded checked;
             ProjectIO::decode(encoded, checked, scene_->meshes());
-            writeJsonFile(path, parseJson(encoded));
+            if (path.extension() == ".level" && !assetRoot_.empty() &&
+                std::filesystem::weakly_canonical(path.parent_path()) ==
+                    std::filesystem::weakly_canonical(assetRoot_ / "Levels")) {
+                LevelSystem registry(scene_->meshes());
+                registry.setRoot(assetRoot_);
+                if (!registry.error.empty()) {
+                    throw std::runtime_error(registry.error);
+                }
+                registry.save(path.stem().u8string(), world_, source_, scene_->camera());
+            } else {
+                writeJsonFile(path, parseJson(encoded));
+            }
             file_ = path;
             if (levels_ && !assetRoot_.empty()) {
                 levels_->refreshLevels();
             }
-            savedSignature_ = sceneSignature(world_);
+            savedSignature_ = projectContentState(world_, source_, scene_->camera());
             dirty_ = false;
             updateTitle();
-            log("Saved " + QString::fromStdString(path.u8string()));
+            autosaveClock_.restart();
+            log((automatic ? "Autosaved " : "Saved ") + QString::fromStdString(path.u8string()));
+            return true;
         } catch (const std::exception& e) {
-            QMessageBox::warning(this, "Save scene failed", QString::fromUtf8(e.what()));
+            if (automatic) {
+                log("Autosave failed: " + QString::fromUtf8(e.what()));
+            } else {
+                QMessageBox::warning(this, "Save scene failed", QString::fromUtf8(e.what()));
+            }
+            return false;
         }
     }
     void refreshInspector(bool reloadComponentDraft = true) {
-        scene_->setSelection(selected_);
+        if (components_ && reloadComponentDraft) {
+            components_->setAssetRoot(assetRoot_);
+            if (!components_->select(selected_)) {
+                selected_ = components_->selection();
+                rebuildHierarchy();
+                return;
+            }
+        }
+        normalizeSelection();
+        scene_->setSelection(selected_, selection_);
         refreshing_ = true;
         const auto* transform = world_.tryGet<Transform>(selected_);
         inspector_->setEnabled(transform != nullptr);
@@ -374,10 +576,6 @@ class QtEditor final : public QMainWindow {
             }
         }
         refreshing_ = false;
-        if (components_ && reloadComponentDraft) {
-            components_->setAssetRoot(assetRoot_);
-            components_->select(selected_);
-        }
     }
     void applyTransform() {
         if (refreshing_) {
@@ -400,6 +598,9 @@ class QtEditor final : public QMainWindow {
         refreshInspector();
     }
     void createPrimitive(int mesh, const QString& name) {
+        if (components_ && !components_->confirmPending()) {
+            return;
+        }
         if (world_.entities().size() >= ProjectIO::maxObjects) {
             log("Scene object limit reached");
             return;
@@ -413,7 +614,562 @@ class QtEditor final : public QMainWindow {
         edited();
         rebuildHierarchy();
     }
-    void openAsset(const QModelIndex& index) {
+    enum class MoveChoice { Cancelled, Rewrite, Keep };
+    MoveChoice confirmAssetMove(const std::string& relative,
+                                const std::string& destination,
+                                const QtAssetDependencies::Report& report) {
+        const bool references = report.scene || !report.pathMatches.empty();
+        QMessageBox confirmation(this);
+        confirmation.setIcon(QMessageBox::Warning);
+        confirmation.setWindowTitle("Rename/move asset");
+        QString detail = QString::fromStdString(relative + " → " + destination) + "\n\n";
+        detail += references
+                      ? "Literal reference candidates were found. Scene changes are recorded in "
+                        "scene Undo; asset files are edited directly and cannot be undone with "
+                        "scene Undo."
+                      : "No literal reference candidates were found in the scanned files.";
+        if (!report.nameMatches.empty()) {
+            detail += "\nBasename-only candidates are ambiguous and are not rewritten: " +
+                      QString::number(qulonglong(report.nameMatches.size()));
+        }
+        if (!report.warnings.empty()) {
+            detail += "\nUnreadable or skipped paths remain unrewritten: " +
+                      QString::number(qulonglong(report.warnings.size()));
+        }
+        detail +=
+            "\n\nMove and rewrite updates the open scene in memory (save the scene to write it "
+            "to disk) and compatible asset documents. Move without rewriting leaves every "
+            "reference unchanged.";
+        confirmation.setText(detail);
+        auto* rewriteButton =
+            confirmation.addButton("Move and rewrite references", QMessageBox::AcceptRole);
+        auto* keepButton =
+            confirmation.addButton("Move without rewriting", QMessageBox::DestructiveRole);
+        confirmation.addButton(QMessageBox::Cancel);
+        confirmation.setDefaultButton(references ? rewriteButton : keepButton);
+        confirmation.exec();
+        if (confirmation.clickedButton() == rewriteButton) {
+            return MoveChoice::Rewrite;
+        }
+        if (confirmation.clickedButton() == keepButton) {
+            return MoveChoice::Keep;
+        }
+        return MoveChoice::Cancelled;
+    }
+    QString rewriteMovedAsset(const std::string& relative,
+                              const std::string& destination,
+                              bool rewrite,
+                              bool directory) {
+        QString message = "Moved/renamed asset: " + QString::fromStdString(destination);
+        if (!rewrite) {
+            return message + " without reference rewriting";
+        }
+        AssetManager assets;
+        assets.root = assetRoot_;
+        QtAssetRemap::Result remapped;
+        if (QtAssetRemap::remapWorld(world_, assets, relative, destination, directory)) {
+            remapped.sceneChanged = true;
+        }
+        auto documents =
+            QtAssetRemap::remapProjectAssets(assets, relative, destination, directory, source_);
+        remapped.rewritten = std::move(documents.rewritten);
+        remapped.warnings = std::move(documents.warnings);
+        if (remapped.sceneChanged) {
+            edited();
+            message += "; open scene references rewritten (scene Undo)";
+        }
+        if (!remapped.rewritten.empty()) {
+            message += "; rewrote " + QString::number(qulonglong(remapped.rewritten.size())) +
+                       " asset document(s)";
+        }
+        for (const auto& warning : remapped.warnings) {
+            log("Reference rewrite incomplete: " + QString::fromStdString(warning));
+        }
+        if (!remapped.warnings.empty()) {
+            message += "; some documents could not be rewritten";
+        }
+        return message;
+    }
+    void moveAssetFile(const QModelIndex& index, bool rename) {
+        try {
+            if (assetRoot_.empty() || !index.isValid() || files_->isDir(index)) {
+                throw std::runtime_error("Choose an asset file");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            const auto path = std::filesystem::u8path(files_->filePath(index).toStdString());
+            const auto relative =
+                path.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
+            const auto source = assets.resolve(relative);
+            const auto stamp = std::filesystem::last_write_time(source);
+            const auto size = std::filesystem::file_size(source);
+            std::string destination;
+            if (rename) {
+                bool accepted = false;
+                const auto name =
+                    QInputDialog::getText(this,
+                                          "Rename asset file",
+                                          "New filename (same extension)",
+                                          QLineEdit::Normal,
+                                          QString::fromStdString(path.filename().u8string()),
+                                          &accepted);
+                if (!accepted) {
+                    return;
+                }
+                const auto leaf = std::filesystem::u8path(name.toStdString());
+                QtAssetCreation::validateLeaf(leaf);
+                destination =
+                    (std::filesystem::path(relative).parent_path() / leaf).generic_string();
+            } else {
+                const auto chosen = QFileDialog::getExistingDirectory(
+                    this,
+                    "Move asset to existing project folder",
+                    QString::fromStdString(assetRoot_.u8string()));
+                if (chosen.isEmpty()) {
+                    return;
+                }
+                const auto folder = std::filesystem::weakly_canonical(
+                    std::filesystem::u8path(chosen.toStdString()));
+                const auto root = std::filesystem::weakly_canonical(assetRoot_);
+                destination = (folder / path.filename()).lexically_relative(root).generic_string();
+            }
+            if (relative == destination) {
+                return;
+            }
+            (void)assets.resolve(destination);
+            const auto scene =
+                ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes());
+            QtAssetDependencyDialog scan(this, assets, relative, scene);
+            if (!scan.result) {
+                throw std::runtime_error("Reference scan did not finish successfully");
+            }
+            const auto choice = confirmAssetMove(relative, destination, *scan.result);
+            if (choice == MoveChoice::Cancelled) {
+                return;
+            }
+            if (std::filesystem::last_write_time(source) != stamp ||
+                std::filesystem::file_size(source) != size) {
+                throw std::runtime_error(
+                    "Source changed during inspection; retry from the current file");
+            }
+            if (ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes()) != scene) {
+                throw std::runtime_error(
+                    "Open scene changed during inspection; retry the reference scan");
+            }
+            QtAssetFileMove::move(assets, relative, destination);
+            auto message =
+                rewriteMovedAsset(relative, destination, choice == MoveChoice::Rewrite, false);
+            scene_->update();
+            assets_->setCurrentIndex(
+                files_->index(QString::fromStdString(assets.resolve(destination).u8string())));
+            log(message);
+        } catch (const std::exception& error) {
+            log("Cannot rename/move asset: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void moveAssetFolder(const QModelIndex& index, bool rename) {
+        try {
+            if (assetRoot_.empty() || !index.isValid() || !files_->isDir(index)) {
+                throw std::runtime_error("Choose an asset folder");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            const auto path = std::filesystem::u8path(files_->filePath(index).toStdString());
+            const auto relative =
+                path.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
+            if (relative.empty() || relative == ".") {
+                throw std::runtime_error("The Assets root cannot be renamed or moved");
+            }
+            const auto source = assets.resolve(relative);
+            if (!source_.empty() &&
+                (source_ == relative ||
+                 source_.compare(0, relative.size() + 1, relative + "/") == 0)) {
+                throw std::runtime_error("The open scene is inside this folder; close it first");
+            }
+            const auto stamp = std::filesystem::last_write_time(source);
+            std::size_t entries = 0;
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(source)) {
+                (void)entry;
+                ++entries;
+            }
+            std::string destination;
+            if (rename) {
+                bool accepted = false;
+                const auto name =
+                    QInputDialog::getText(this,
+                                          "Rename asset folder",
+                                          "New folder name",
+                                          QLineEdit::Normal,
+                                          QString::fromStdString(path.filename().u8string()),
+                                          &accepted);
+                if (!accepted) {
+                    return;
+                }
+                const auto leaf = std::filesystem::u8path(name.toStdString());
+                QtAssetCreation::validateLeaf(leaf);
+                destination =
+                    (std::filesystem::path(relative).parent_path() / leaf).generic_string();
+            } else {
+                const auto chosen = QFileDialog::getExistingDirectory(
+                    this,
+                    "Move folder to existing project folder",
+                    QString::fromStdString(assetRoot_.u8string()));
+                if (chosen.isEmpty()) {
+                    return;
+                }
+                const auto folder = std::filesystem::weakly_canonical(
+                    std::filesystem::u8path(chosen.toStdString()));
+                const auto root = std::filesystem::weakly_canonical(assetRoot_);
+                destination = (folder / path.filename()).lexically_relative(root).generic_string();
+            }
+            if (relative == destination) {
+                return;
+            }
+            (void)assets.resolve(destination);
+            const auto scene =
+                ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes());
+            QtAssetDependencyDialog scan(this, assets, relative, scene);
+            if (!scan.result) {
+                throw std::runtime_error("Reference scan did not finish successfully");
+            }
+            const auto choice = confirmAssetMove(relative, destination, *scan.result);
+            if (choice == MoveChoice::Cancelled) {
+                return;
+            }
+            std::size_t current = 0;
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(source)) {
+                (void)entry;
+                ++current;
+            }
+            if (std::filesystem::last_write_time(source) != stamp || current != entries) {
+                throw std::runtime_error(
+                    "Folder changed during inspection; retry the reference scan");
+            }
+            if (ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes()) != scene) {
+                throw std::runtime_error(
+                    "Open scene changed during inspection; retry the reference scan");
+            }
+            QtAssetFileMove::moveDirectory(assets, relative, destination);
+            auto message =
+                rewriteMovedAsset(relative, destination, choice == MoveChoice::Rewrite, true);
+            scene_->update();
+            assets_->setCurrentIndex(
+                files_->index(QString::fromStdString(assets.resolve(destination).u8string())));
+            log(message);
+        } catch (const std::exception& error) {
+            log("Cannot rename/move folder: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void showAssetReferences(const QModelIndex& index) {
+        try {
+            if (assetRoot_.empty() || !index.isValid()) {
+                throw std::runtime_error("Choose a project asset file or folder first");
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            const auto path = std::filesystem::u8path(files_->filePath(index).toStdString());
+            const auto relative =
+                path.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
+            (void)assets.resolve(relative);
+            const auto scene =
+                ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes());
+            QtAssetDependencyDialog dialog(this, assets, relative, scene);
+        } catch (const std::exception& error) {
+            log("Cannot inspect references: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void createAsset(int kind, QModelIndex destination = {}) {
+        try {
+            if (assetRoot_.empty()) {
+                throw std::runtime_error("Open a project before creating assets");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            if (!destination.isValid()) {
+                destination = assets_->currentIndex();
+            }
+            auto directory = std::filesystem::absolute(assetRoot_);
+            if (destination.isValid()) {
+                directory = std::filesystem::u8path(files_->filePath(destination).toStdString());
+                if (!files_->isDir(destination)) {
+                    directory = directory.parent_path();
+                }
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            auto folder = directory.lexically_relative(std::filesystem::absolute(assetRoot_))
+                              .generic_string();
+            if (folder == ".") {
+                folder.clear();
+            }
+            directory = assets.resolve(folder);
+            if (!std::filesystem::is_directory(directory)) {
+                throw std::runtime_error("Choose an existing asset folder");
+            }
+            const char* defaults[]{"New Folder",
+                                   "NewScript.luau",
+                                   "NewText.txt",
+                                   "NewMaterial.mat",
+                                   "NewPrefab.prefab"};
+            const char* extensions[]{"", ".luau", ".txt", ".mat", ".prefab"};
+            if (kind < 0 || kind > 4) {
+                return;
+            }
+            bool accepted = false;
+            const auto chosen = QInputDialog::getText(this,
+                                                      "Create asset — new name only",
+                                                      "Filename in selected asset folder",
+                                                      QLineEdit::Normal,
+                                                      QString::fromLatin1(defaults[kind]),
+                                                      &accepted);
+            if (!accepted) {
+                return;
+            }
+            const auto leaf = std::filesystem::u8path(chosen.toStdString());
+            QtAssetCreation::validateLeaf(leaf);
+            if (kind && AssetManager::extension(leaf) != extensions[kind]) {
+                throw std::runtime_error("Keep the requested asset extension");
+            }
+            const auto relative = (std::filesystem::path(folder) / leaf).generic_string();
+            const auto path = assets.resolve(relative);
+            if (std::filesystem::exists(path) || std::filesystem::is_symlink(directory / leaf)) {
+                throw std::runtime_error("An asset already exists at this name");
+            }
+            if (kind == 0) {
+                if (!std::filesystem::create_directory(path)) {
+                    throw std::runtime_error("Cannot create folder");
+                }
+            } else if (kind == 3) {
+                QtMaterialDialog dialog(this, assetRoot_, relative, true);
+                if (dialog.exec() != QDialog::Accepted) {
+                    return;
+                }
+            } else {
+                std::string contents;
+                if (kind == 1) {
+                    contents =
+                        "-- Attach this script explicitly to an object.\n\nfunction onStart()\nend\n\nfunction onUpdate(dt)\nend\n";
+                } else if (kind == 4) {
+                    contents = QtAssetCreation::prefabDocument(world_, selected_, scene_->meshes());
+                }
+                QtAssetCreation::writeNew(path, contents);
+            }
+            ++modelAssetRevision;
+            assets_->setCurrentIndex(files_->index(QString::fromStdString(path.u8string())));
+            log("Created " + QString::fromStdString(relative) +
+                ". Scene attachment/link unchanged.");
+        } catch (const std::exception& error) {
+            log("Cannot create asset: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void trashAsset(const QModelIndex& index) {
+        try {
+            if (assetRoot_.empty() || !index.isValid() || files_->isDir(index)) {
+                throw std::runtime_error("Choose a regular project asset file");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            const auto path = std::filesystem::u8path(files_->filePath(index).toStdString());
+            const auto relative =
+                path.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
+            if (QMessageBox::warning(
+                    this,
+                    "Move asset to Trash",
+                    QString::fromStdString(relative) +
+                        "\nThe import sidecar, if present, follows its owner. Scene and asset references are NOT rewritten; users of this file may become missing. This is separate from scene undo. Restore is available for this session; the desktop can empty Trash. Continue?",
+                    QMessageBox::Yes | QMessageBox::Cancel,
+                    QMessageBox::Cancel) != QMessageBox::Yes) {
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            assetTrash_.remove(assets, relative);
+            scene_->update();
+            log("Moved asset to Trash. Use Assets > Restore last trashed asset; scene references were left unchanged.");
+        } catch (const std::exception& error) {
+            log("Cannot trash asset: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void trashAssetFolder(const QModelIndex& index) {
+        try {
+            if (assetRoot_.empty() || !index.isValid() || !files_->isDir(index)) {
+                throw std::runtime_error("Choose an asset folder");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            const auto path = std::filesystem::u8path(files_->filePath(index).toStdString());
+            const auto relative =
+                path.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
+            if (relative.empty() || relative == ".") {
+                throw std::runtime_error("The Assets root cannot be trashed");
+            }
+            if (!source_.empty() &&
+                (source_ == relative ||
+                 source_.compare(0, relative.size() + 1, relative + "/") == 0)) {
+                throw std::runtime_error("The open scene is inside this folder; close it first");
+            }
+            if (QMessageBox::warning(
+                    this,
+                    "Move folder to Trash",
+                    QString::fromStdString(relative) +
+                        "\nFolder contents move to the system Trash together. Scene and asset "
+                        "references are NOT rewritten. This is separate from scene undo. Restore "
+                        "is available for this session; the desktop can empty Trash. Continue?",
+                    QMessageBox::Yes | QMessageBox::Cancel,
+                    QMessageBox::Cancel) != QMessageBox::Yes) {
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            assetTrash_.removeDirectory(assets, relative);
+            scene_->update();
+            log("Moved folder to Trash. Use Assets > Restore last trashed asset; scene references "
+                "were left unchanged.");
+        } catch (const std::exception& error) {
+            log("Cannot trash folder: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void restoreTrashedAsset() {
+        try {
+            if (assetRoot_.empty()) {
+                throw std::runtime_error("Open the original asset root first");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            assetTrash_.restoreLast(assets);
+            scene_->update();
+            log("Restored session Trash batch; scene references were not rewritten.");
+        } catch (const std::exception& error) {
+            log("Cannot restore asset: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void editModelImportSettings(const QModelIndex& index) {
+        try {
+            if (assetRoot_.empty() || !index.isValid() || files_->isDir(index)) {
+                throw std::runtime_error("Choose a project model first");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            const auto file = std::filesystem::u8path(files_->filePath(index).toStdString());
+            const auto relative =
+                file.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
+            (void)assets.resolve(relative);
+            QtModelImportSettingsDialog dialog(this, assets, relative);
+            if (dialog.exec() == QDialog::Accepted) {
+                scene_->update();
+                log("Saved shared model import settings. Authored collider sizes were not changed.");
+            }
+        } catch (const std::exception& error) {
+            log("Cannot edit import settings: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void convertAsset(const QModelIndex& index) {
+        try {
+            if (assetRoot_.empty() || !index.isValid() || files_->isDir(index)) {
+                throw std::runtime_error("Choose a project source model first");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            const auto root = std::filesystem::weakly_canonical(assetRoot_);
+            const auto source = std::filesystem::weakly_canonical(
+                std::filesystem::u8path(files_->filePath(index).toStdString()));
+            auto suggested = source;
+            suggested.replace_extension(".lemesh");
+            const auto chosen =
+                QFileDialog::getSaveFileName(this,
+                                             "Convert model — new file only",
+                                             QString::fromStdString(suggested.u8string()),
+                                             "Cooked model (*.lemesh)",
+                                             nullptr,
+                                             QFileDialog::DontConfirmOverwrite);
+            if (chosen.isEmpty()) {
+                return;
+            }
+            const auto output =
+                std::filesystem::weakly_canonical(std::filesystem::u8path(chosen.toStdString()));
+            const auto relative = output.lexically_relative(root);
+            if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
+                throw std::runtime_error("Choose an output inside this project's asset root");
+            }
+            AssetManager assets;
+            assets.root = root;
+            QtModelConversionDialog dialog(this,
+                                           assets,
+                                           source.lexically_relative(root).generic_string(),
+                                           relative.generic_string());
+            scene_->update();
+        } catch (const std::exception& error) {
+            log("Cannot convert model: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void importAssets(bool directory, QModelIndex destination = {}) {
+        try {
+            if (assetRoot_.empty()) {
+                throw std::runtime_error("Open a project before importing assets");
+            }
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
+            std::string folder;
+            if (!destination.isValid()) {
+                destination = assets_->currentIndex();
+            }
+            if (destination.isValid()) {
+                auto path = std::filesystem::u8path(files_->filePath(destination).toStdString());
+                if (!files_->isDir(destination)) {
+                    path = path.parent_path();
+                }
+                folder =
+                    path.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
+                if (folder == ".") {
+                    folder.clear();
+                }
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            (void)assets.resolve(folder);
+            std::vector<std::filesystem::path> sources;
+            if (directory) {
+                const auto chosen = QFileDialog::getExistingDirectory(
+                    this, "Import folder (preserve dependency layout)");
+                if (chosen.isEmpty()) {
+                    return;
+                }
+                sources.push_back(std::filesystem::u8path(chosen.toStdString()));
+            } else {
+                const auto chosen = QFileDialog::getOpenFileNames(
+                    this, "Import assets — model sources remain unconverted", {}, "All files (*)");
+                if (chosen.isEmpty()) {
+                    return;
+                }
+                for (const auto& file : chosen) {
+                    sources.push_back(std::filesystem::u8path(file.toStdString()));
+                }
+            }
+            QtAssetImportDialog dialog(this, assets, folder, std::move(sources));
+            scene_->update();
+            log("Asset import batch finished; see its per-item results. Source files remain unchanged.");
+        } catch (const std::exception& error) {
+            log("Cannot import: " + QString::fromUtf8(error.what()));
+        }
+    }
+    void openAsset(const QModelIndex& index, bool sceneAction = false) {
         const auto filename = files_->filePath(index);
         if (files_->isDir(index)) {
             return;
@@ -428,6 +1184,9 @@ class QtEditor final : public QMainWindow {
             log("Open a scene first to establish its asset root.");
             return;
         }
+        if (components_ && !components_->confirmPending()) {
+            return;
+        }
         try {
             AssetManager assets;
             assets.root = assetRoot_;
@@ -435,6 +1194,38 @@ class QtEditor final : public QMainWindow {
                 file.lexically_relative(std::filesystem::absolute(assetRoot_)).generic_string();
             const auto resolved = assets.resolve(path);
             (void)resolved;
+            if (!sceneAction) {
+                if (Prefabs::asset(path) || modelAsset(path)) {
+                    viewQtSceneAsset(this, assets, path);
+                } else if (materialAsset(path)) {
+                    QtMaterialDialog dialog(this, assetRoot_, path, false);
+                    dialog.exec();
+                } else if (animationAsset(path)) {
+                    inspectQtAnimationClip(this, assets, path);
+                } else if (cubemapAsset(path)) {
+                    QtCubemapDialog dialog(this, assets, path);
+                    if (dialog.exec() == QDialog::Accepted) {
+                        scene_->update();
+                    }
+                } else if (audioAsset(path)) {
+                    auditionQtClip(this, assetRoot_, path);
+                } else if (textureAsset(path) || extension == ".gif" || extension == ".webp") {
+                    viewQtImage(this, resolved);
+                } else if (Terrains::asset(path)) {
+                    QtDocumentViewers::viewTerrainAsset(this, assets, path);
+                } else if (Animators::controllerAsset(path)) {
+                    QtDocumentViewers::viewControllerAsset(this, assets, path);
+                } else if (extension == ".luau" || extension == ".lua" || extension == ".ls" ||
+                           extension == ".txt" || extension == ".json" || extension == ".md" ||
+                           extension == ".xml" || extension == ".csv" || extension == ".glsl" ||
+                           extension == ".hlsl" || extension == ".cg" || extension == ".ini" ||
+                           extension == ".yaml" || extension == ".yml" || extension == ".toml") {
+                    QtDocumentViewers::viewTextAsset(this, assets, path);
+                } else {
+                    log("No explicit viewer available for this asset type yet.");
+                }
+                return;
+            }
             if (materialAsset(path)) {
                 auto* renderer = world_.tryGet<MeshRenderer>(selected_);
                 if (!renderer) {
@@ -511,6 +1302,368 @@ class QtEditor final : public QMainWindow {
             log(QString::fromUtf8(error.what()));
         }
     }
+    void rememberProject(const std::filesystem::path& path) {
+        QSettings settings;
+        auto recent = settings.value("projects/recent").toStringList();
+        const auto normalized =
+            QString::fromStdString(std::filesystem::weakly_canonical(path).u8string());
+        recent.removeAll(normalized);
+        recent.prepend(normalized);
+        while (recent.size() > 12) {
+            recent.removeLast();
+        }
+        settings.setValue("projects/recent", recent);
+    }
+    bool newProject() {
+        if (!confirmDiscard()) {
+            return false;
+        }
+        const auto selected = QFileDialog::getSaveFileName(
+            this, "Create project in a new folder", {}, "LegacyEngine project (*.legacy)");
+        if (selected.isEmpty()) {
+            return false;
+        }
+        try {
+            const auto project = ProjectCreation::create(
+                std::filesystem::u8path(selected.toStdString()), [this](const auto& file) {
+                    World empty;
+                    std::string error;
+                    if (!ProjectIO::save(
+                            file.u8string(), empty, "", OrbitCamera{}, scene_->meshes(), error)) {
+                        throw std::runtime_error(error);
+                    }
+                    LevelSystem levels(scene_->meshes());
+                    levels.setRoot(file.parent_path() / "Assets");
+                    if (!levels.error.empty()) {
+                        throw std::runtime_error(levels.error);
+                    }
+                    levels.create("Main");
+                    levels.commit("Main", true);
+                });
+            return openScene(QString::fromStdString(project.u8string()), true);
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Create project failed", QString::fromUtf8(error.what()));
+            return false;
+        }
+    }
+    bool openProject() {
+        const auto path = QFileDialog::getOpenFileName(
+            this, "Open project", {}, "LegacyEngine project (*.legacy)");
+        return !path.isEmpty() && openScene(path);
+    }
+    void projectSettings() {
+        if (assetRoot_.empty()) {
+            QMessageBox::information(this,
+                                     "Project settings",
+                                     "Open a project or scene to establish its asset root first.");
+            return;
+        }
+        if (!rendering_.error.empty()) {
+            QMessageBox::warning(
+                this,
+                "Project settings",
+                "Rendering settings could not be loaded. Fix the file before editing: " +
+                    QString::fromStdString(rendering_.error));
+            return;
+        }
+        AssetManager assets;
+        assets.root = assetRoot_;
+        if (editQtRenderSettings(this, assets, rendering_)) {
+            scene_->setShadowSettings(rendering_.shadows);
+            log("Saved rendering settings (separate from scene undo history).");
+        }
+    }
+    void applyPreferences() {
+        scene_->setPreferences(preferences_);
+        if (preferences_.theme == 0) {
+            qApp->setStyleSheet(glossyStyle_);
+        } else if (preferences_.theme == 1) {
+            qApp->setStyleSheet(
+                "QWidget { background: #252a32; color: #edf2fa; } QLineEdit, QTreeView, QPlainTextEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: #161b22; color: #edf2fa; selection-background-color: #365c86; } QToolBar, QMenuBar, QDockWidget::title { background: #343e4b; }");
+        } else {
+            qApp->setStyleSheet({});
+        }
+    }
+    void editorPreferences() {
+        if (editQtPreferences(this, preferences_)) {
+            applyPreferences();
+            autosaveClock_.restart();
+            log("Saved Qt editor preferences.");
+        }
+    }
+    void discordSettings() {
+        if (assetRoot_.empty()) {
+            QMessageBox::information(this, "Discord RPC", "Open a project or scene first.");
+            return;
+        }
+        AssetManager assets;
+        assets.root = assetRoot_;
+        DiscordSettings settings;
+        settings.load(assets);
+        if (!settings.error.empty()) {
+            QMessageBox::warning(
+                this, "Discord RPC settings", QString::fromStdString(settings.error));
+            return;
+        }
+        QDialog dialog(this);
+        dialog.setWindowTitle("Project Discord RPC");
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* enabled = new QCheckBox("Enable Discord Rich Presence for this project");
+        enabled->setChecked(settings.enabled);
+        layout->addWidget(enabled);
+        auto* note = new QLabel(
+            "Project opt-in, disabled by default. Requires the Discord desktop client. Saved for the player; Qt Play-mode integration is a later migration step. This dialog does not connect to Discord.");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+            try {
+                settings.enabled = enabled->isChecked();
+                settings.save(assets);
+                dialog.accept();
+            } catch (const std::exception& error) {
+                QMessageBox::warning(
+                    &dialog, "Cannot save Discord settings", QString::fromUtf8(error.what()));
+            }
+        });
+        dialog.exec();
+    }
+    bool saveProject() {
+        if (projectFile_.empty()) {
+            return saveScene(false);
+        }
+        if (!saveScene(false)) {
+            return false;
+        }
+        try {
+            const auto directory =
+                assetRoot_.lexically_relative(projectFile_.parent_path()).generic_string();
+            const auto document =
+                ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes(), directory);
+            ProjectIO::Loaded checked;
+            ProjectIO::decode(document, checked, scene_->meshes());
+            writeJsonFile(projectFile_, parseJson(document));
+            log("Saved project and active scene.");
+            return true;
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Cannot save project", QString::fromUtf8(error.what()));
+            return false;
+        }
+    }
+    void saveProjectCopy() {
+        if (projectFile_.empty()) {
+            QMessageBox::information(
+                this,
+                "Save project copy",
+                "Open or create a project first. Scene Save As is available for standalone scenes.");
+            return;
+        }
+        if (!components_->confirmPending()) {
+            return;
+        }
+        const auto selected = QFileDialog::getSaveFileName(
+            this, "Save project copy in a new folder", {}, "LegacyEngine project (*.legacy)");
+        if (selected.isEmpty()) {
+            return;
+        }
+        try {
+            const auto sourceProject = std::filesystem::canonical(projectFile_);
+            const auto sourceRoot = sourceProject.parent_path();
+            const auto chosen =
+                std::filesystem::absolute(std::filesystem::u8path(selected.toStdString()));
+            const auto leaf = chosen.extension() == ".legacy" ? chosen.stem().u8string()
+                                                              : chosen.filename().u8string();
+            const auto target = std::filesystem::weakly_canonical(
+                chosen.parent_path() / std::filesystem::u8path(ProjectCreation::safeName(leaf)));
+            const auto nested = target.lexically_relative(sourceRoot);
+            if (!nested.empty() && *nested.begin() != "..") {
+                throw std::runtime_error("Choose a location outside the source project");
+            }
+            const auto active = file_.lexically_relative(sourceRoot);
+            const bool copyActiveLevel =
+                file_.extension() == ".level" && !active.empty() && *active.begin() != "..";
+            auto copiedActive = copyActiveLevel ? active : std::filesystem::path{};
+            const auto copiedProject = ProjectCreation::create(chosen, [&](const auto& project) {
+                const auto destination = project.parent_path();
+                for (std::filesystem::recursive_directory_iterator it(sourceRoot), end; it != end;
+                     ++it) {
+                    const auto relative = it->path().lexically_relative(sourceRoot);
+                    if (*relative.begin() == "Backups") {
+                        if (it->is_directory()) {
+                            it.disable_recursion_pending();
+                        }
+                        continue;
+                    }
+                    if (it->is_symlink()) {
+                        throw std::runtime_error("Project copy does not follow symbolic links: " +
+                                                 it->path().u8string());
+                    }
+                    if (it->path() == sourceProject) {
+                        continue;
+                    }
+                    if (it->is_directory()) {
+                        std::filesystem::create_directories(destination / relative);
+                    } else if (it->is_regular_file()) {
+                        std::filesystem::copy_file(it->path(), destination / relative);
+                    } else {
+                        throw std::runtime_error("Unsupported entry in project copy");
+                    }
+                }
+                // Normalize custom asset-root references to the new Assets folder.
+                if (std::filesystem::weakly_canonical(assetRoot_) !=
+                    std::filesystem::weakly_canonical(sourceRoot / "Assets")) {
+                    AssetManager assets;
+                    assets.root = assetRoot_;
+                    assets.copyTo(destination / "Assets");
+                }
+                std::string error;
+                if (!ProjectIO::save(project.u8string(),
+                                     world_,
+                                     source_,
+                                     scene_->camera(),
+                                     scene_->meshes(),
+                                     error)) {
+                    throw std::runtime_error(error);
+                }
+                if (!copyActiveLevel && file_.extension() == ".level") {
+                    LevelSystem registry(scene_->meshes());
+                    registry.setRoot(destination / "Assets");
+                    if (!registry.error.empty()) {
+                        throw std::runtime_error(registry.error);
+                    }
+                    std::string name = "Current";
+                    for (unsigned n = 2;
+                         std::filesystem::exists(destination / "Assets" / LevelSystem::path(name));
+                         ++n) {
+                        name = "Current" + std::to_string(n);
+                    }
+                    registry.save(name, world_, source_, scene_->camera());
+                    copiedActive = std::filesystem::path("Assets") / LevelSystem::path(name);
+                }
+                if (copyActiveLevel) {
+                    const auto output = destination / active;
+                    const auto directory = (destination / "Assets")
+                                               .lexically_relative(output.parent_path())
+                                               .generic_string();
+                    writeJsonFile(
+                        output,
+                        parseJson(ProjectIO::encode(
+                            world_, source_, scene_->camera(), scene_->meshes(), directory)));
+                }
+            });
+            if (openScene(QString::fromStdString(copiedProject.u8string()), true) &&
+                !copiedActive.empty()) {
+                openScene(
+                    QString::fromStdString((copiedProject.parent_path() / copiedActive).u8string()),
+                    true);
+            }
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Cannot copy project", QString::fromUtf8(error.what()));
+        }
+    }
+    void backupCurrentProject() {
+        if (projectFile_.empty()) {
+            QMessageBox::information(this, "Project backup", "Open or create a project first.");
+            return;
+        }
+        if (!saveProject()) {
+            return;
+        }
+        try {
+            log("Backup created: " +
+                QString::fromStdString(backupProject(projectFile_).u8string()));
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Backup failed", QString::fromUtf8(error.what()));
+        }
+    }
+    void repairProject() {
+        if (projectFile_.empty()) {
+            QMessageBox::information(this, "Fix project", "Open or create a project first.");
+            return;
+        }
+        if (QMessageBox::question(
+                this,
+                "Fix project?",
+                "Save the current document, create a full project backup, then validate and rewrite scene/prefab asset documents? This cannot be undone with scene Undo.",
+                QMessageBox::Yes | QMessageBox::Cancel,
+                QMessageBox::Cancel) != QMessageBox::Yes) {
+            return;
+        }
+        if (!saveProject()) {
+            return;
+        }
+        try {
+            const auto backup = backupProject(projectFile_);
+            AssetManager assets;
+            assets.root = assetRoot_;
+            fixProjectAssets(assets, scene_->meshes());
+            log("Project asset repair finished. Backup: " +
+                QString::fromStdString(backup.u8string()));
+            levels_->refreshLevels();
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Fix project failed", QString::fromUtf8(error.what()));
+        }
+    }
+    void closeProject() {
+        if (!confirmDiscard()) {
+            return;
+        }
+        scene_->cancelManipulation();
+        World empty;
+        world_.adopt(std::move(empty));
+        clipboard_.clear();
+        selected_ = {};
+        source_.clear();
+        file_.clear();
+        projectFile_.clear();
+        assetRoot_.clear();
+        scene_->setAssetRoot({});
+        scene_->setCamera(OrbitCamera{});
+        levels_->setRoot({});
+        LayerSettings::names = {};
+        LayerSettings::names[0] = "Default";
+        LayerSettings::collisions.fill(~0u);
+        TagSettings::names = {"Untagged"};
+        rendering_ = {};
+        TextureQuality::project = 0;
+        TextureQuality::compression = false;
+        rendering_.applyBudget();
+        scene_->setShadowSettings(rendering_.shadows);
+        history_ = std::make_unique<EditorHistory>(world_);
+        savedSignature_ = projectContentState(world_, source_, scene_->camera());
+        dirty_ = false;
+        assets_->setRootIndex(files_->setRootPath(QDir::currentPath()));
+        updateTitle();
+        rebuildHierarchy();
+        autosaveClock_.restart();
+        showProjectLauncher();
+    }
+    void inputSettings() {
+        if (assetRoot_.empty()) {
+            QMessageBox::information(
+                this, "Project input bindings", "Open a project or scene first.");
+            return;
+        }
+        AssetManager assets;
+        assets.root = assetRoot_;
+        if (editQtInputBindings(this, assets)) {
+            log("Saved project input bindings (separate from scene undo).");
+        }
+    }
+    void registrySettings(bool tags) {
+        if (assetRoot_.empty()) {
+            QMessageBox::information(this, "Project settings", "Open a project or scene first.");
+            return;
+        }
+        AssetManager assets;
+        assets.root = assetRoot_;
+        if (editQtRegistry(this, assets, tags)) {
+            scene_->update();
+            log(tags ? "Saved project tags." : "Saved project layers and collisions.");
+        }
+    }
     void chooseAssets() {
         const auto folder = QFileDialog::getExistingDirectory(this, "Browse assets (read-only)");
         if (folder.isEmpty()) {
@@ -522,6 +1675,8 @@ class QtEditor final : public QMainWindow {
 
   public:
     QtEditor() {
+        glossyStyle_ = qApp->styleSheet();
+        preferences_.load();
         history_ = std::make_unique<EditorHistory>(world_);
         setWindowTitle("LegacyEngine Qt — experimental editor");
         resize(1280, 800);
@@ -530,10 +1685,15 @@ class QtEditor final : public QMainWindow {
         setCentralWidget(scene_);
         hierarchy_ = new QTreeWidget;
         hierarchy_->setHeaderLabel("Scene objects");
+        hierarchy_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         dock("Hierarchy", "qtHierarchy", hierarchy_, Qt::LeftDockWidgetArea);
         inspector_ = new QWidget;
         auto* form = new QFormLayout(inspector_);
         name_ = new QLineEdit;
+        auto* selectionHelp = new QLabel(
+            "Inspector fields edit the primary object. Viewport handles transform the selected group.");
+        selectionHelp->setWordWrap(true);
+        form->addRow(selectionHelp);
         form->addRow("Name", name_);
         const char* groups[]{"Position", "Rotation (degrees)", "Scale"};
         for (int group = 0; group < 3; ++group) {
@@ -578,8 +1738,77 @@ class QtEditor final : public QMainWindow {
         connect(assets_, &QTreeView::doubleClicked, this, [this](const QModelIndex& index) {
             openAsset(index);
         });
+        assets_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(assets_, &QWidget::customContextMenuRequested, this, [this](const QPoint& point) {
+            const auto index = assets_->indexAt(point);
+            if (!index.isValid() || files_->isDir(index)) {
+                QMenu menu(this);
+                auto* create = menu.addMenu("Create");
+                const char* kinds[]{"Folder…",
+                                    "Luau script…",
+                                    "Text file…",
+                                    "Material…",
+                                    "Prefab from primary subtree…"};
+                for (int kind = 0; kind < 5; ++kind) {
+                    create->addAction(QString::fromUtf8(kinds[kind]), this, [this, index, kind] {
+                        createAsset(kind, index.isValid() ? index : assets_->rootIndex());
+                    });
+                }
+                menu.addAction("Import files here…", this, [this, index] {
+                    importAssets(false, index.isValid() ? index : assets_->rootIndex());
+                });
+                menu.addAction("Import folder here…", this, [this, index] {
+                    importAssets(true, index.isValid() ? index : assets_->rootIndex());
+                });
+                if (index.isValid()) {
+                    menu.addSeparator();
+                    menu.addAction(
+                        "Rename folder…", this, [this, index] { moveAssetFolder(index, true); });
+                    menu.addAction(
+                        "Move folder…", this, [this, index] { moveAssetFolder(index, false); });
+                    menu.addAction("Find reference candidates…", this, [this, index] {
+                        showAssetReferences(index);
+                    });
+                    menu.addAction(
+                        "Move folder to Trash…", this, [this, index] { trashAssetFolder(index); });
+                }
+                menu.exec(assets_->viewport()->mapToGlobal(point));
+                return;
+            }
+            const auto path = std::filesystem::u8path(files_->filePath(index).toStdString());
+            const auto relative =
+                assetRoot_.empty() ? path.filename().generic_string()
+                                   : path.lexically_relative(std::filesystem::absolute(assetRoot_))
+                                         .generic_string();
+            QMenu menu(this);
+            menu.addAction("Open viewer / editor…", this, [this, index] { openAsset(index); });
+            if (modelAsset(relative)) {
+                menu.addAction("Model import settings…", this, [this, index] {
+                    editModelImportSettings(index);
+                });
+            }
+            if (sourceModelAsset(relative)) {
+                menu.addAction(
+                    "Convert to new .lemesh…", this, [this, index] { convertAsset(index); });
+            }
+            if (Prefabs::asset(relative) || modelAsset(relative)) {
+                menu.addAction("Place in scene", this, [this, index] { openAsset(index, true); });
+            }
+            if (materialAsset(relative)) {
+                menu.addAction(
+                    "Assign to selected mesh", this, [this, index] { openAsset(index, true); });
+            }
+            menu.addSeparator();
+            menu.addAction("Rename file…", this, [this, index] { moveAssetFile(index, true); });
+            menu.addAction("Move file…", this, [this, index] { moveAssetFile(index, false); });
+            menu.addSeparator();
+            menu.addAction(
+                "Find reference candidates…", this, [this, index] { showAssetReferences(index); });
+            menu.addAction("Move file to Trash…", this, [this, index] { trashAsset(index); });
+            menu.exec(assets_->viewport()->mapToGlobal(point));
+        });
         assets_->setToolTip(
-            "Double-click scene: open; model/prefab: place; material: assign to selected mesh. Source files remain read-only.");
+            "Double-click opens an explicit viewer/editor. Right-click models/prefabs to place; materials to assign. No model/prefab thumbnails are generated.");
 
         console_ = new QPlainTextEdit;
         console_->setReadOnly(true);
@@ -593,6 +1822,23 @@ class QtEditor final : public QMainWindow {
         tabifyDockWidget(findChild<QDockWidget*>("qtHierarchy"), levelsDock);
         findChild<QDockWidget*>("qtHierarchy")->raise();
         auto* file = menuBar()->addMenu("&File");
+        file->addAction("Projects...", this, [this] { showProjectLauncher(); });
+        file->addAction("New project...", this, [this] { newProject(); });
+        file->addAction("Open project...", this, [this] { openProject(); });
+        file->addAction("Project rendering settings...", this, [this] { projectSettings(); });
+        file->addAction(
+            "Project layers and collisions...", this, [this] { registrySettings(false); });
+        file->addAction("Project tags...", this, [this] { registrySettings(true); });
+        file->addAction("Project input bindings...", this, [this] { inputSettings(); });
+        file->addAction("Project Discord RPC...", this, [this] { discordSettings(); });
+        file->addAction("Save project and active scene", this, [this] { saveProject(); });
+        file->addAction("Save project copy as...", this, [this] { saveProjectCopy(); });
+        file->addAction("Backup project...", this, [this] { backupCurrentProject(); });
+        file->addAction("Fix project...", this, [this] { repairProject(); });
+        file->addAction("Close project", this, [this] { closeProject(); });
+        auto* preferencesMenu = menuBar()->addMenu("&Settings");
+        preferencesMenu->addAction("Editor preferences...", this, [this] { editorPreferences(); });
+        file->addSeparator();
         auto* open = file->addAction("Open scene...", this, [this] { openScene(); });
         open->setShortcut(QKeySequence::Open);
         auto* save = file->addAction("Save scene", this, [this] { saveScene(false); });
@@ -604,11 +1850,33 @@ class QtEditor final : public QMainWindow {
         undo_->setShortcut(QKeySequence::Undo);
         redo_ = edit->addAction("Redo", this, [this] { undoRedo(true); });
         redo_->setShortcut(QKeySequence::Redo);
+        auto* copy = edit->addAction("Copy selected forest", this, [this] { copySelection(); });
+        auto* paste = edit->addAction("Paste object forest", this, [this] { pasteSelection(); });
+        // Keep standard text copy/paste in Inspector/JSON fields untouched.
+        for (QWidget* target : {static_cast<QWidget*>(hierarchy_), static_cast<QWidget*>(scene_)}) {
+            auto* copyShortcut = new QShortcut(QKeySequence::Copy, target);
+            copyShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(copyShortcut, &QShortcut::activated, copy, &QAction::trigger);
+            auto* pasteShortcut = new QShortcut(QKeySequence::Paste, target);
+            pasteShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(pasteShortcut, &QShortcut::activated, paste, &QAction::trigger);
+        }
         auto* duplicate =
-            edit->addAction("Duplicate selected subtree", this, [this] { duplicateSelection(); });
+            edit->addAction("Duplicate selected forest", this, [this] { duplicateSelection(); });
         duplicate->setShortcut(QKeySequence("Ctrl+D"));
-        edit->addAction("Set parent / detach...", this, [this] { chooseParent(); });
+        edit->addAction("Set parent / detach selection...", this, [this] { chooseParent(); });
 
+        auto* assetMenu = menuBar()->addMenu("&Assets");
+        auto* createAssets = assetMenu->addMenu("Create");
+        const char* assetKinds[]{
+            "Folder…", "Luau script…", "Text file…", "Material…", "Prefab from primary subtree…"};
+        for (int kind = 0; kind < 5; ++kind) {
+            createAssets->addAction(
+                QString::fromUtf8(assetKinds[kind]), this, [this, kind] { createAsset(kind); });
+        }
+        assetMenu->addAction("Import files…", this, [this] { importAssets(false); });
+        assetMenu->addAction("Import folder…", this, [this] { importAssets(true); });
+        assetMenu->addAction("Restore last trashed asset", this, [this] { restoreTrashedAsset(); });
         file->addAction("Choose asset folder (read-only)...", this, [this] { chooseAssets(); });
         file->addSeparator();
         file->addAction("Exit", this, [this] { close(); });
@@ -638,17 +1906,36 @@ class QtEditor final : public QMainWindow {
                 scene_->setTool(static_cast<QtSceneView::Tool>(i));
             });
         }
+        auto* toolSpace = new QComboBox;
+        toolSpace->addItems({"World", "Local"});
+        toolSpace->setToolTip(
+            "Tool coordinate space (X in viewport). Switching cancels an active drag.");
+        tools->addWidget(toolSpace);
+        connect(
+            toolSpace, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
+                scene_->setSpace(index == 1 ? QtSceneView::Space::Local
+                                            : QtSceneView::Space::World);
+            });
+        scene_->spaceChanged = [toolSpace](QtSceneView::Space space) {
+            const QSignalBlocker blocker(toolSpace);
+            toolSpace->setCurrentIndex(space == QtSceneView::Space::Local ? 1 : 0);
+        };
         toolActions[0]->setChecked(true);
         scene_->toolChanged = [toolActions](QtSceneView::Tool tool) {
             toolActions[std::size_t(tool)]->setChecked(true);
         };
-        scene_->selectionChanged = [this](Entity e) {
+        scene_->selectionChanged = [this](Entity e, const std::vector<Entity>& batch) {
+            if (e != selected_ && !components_->confirmPending()) {
+                scene_->setSelection(selected_, selection_);
+                return;
+            }
             selected_ = e;
+            selection_ = batch;
             rebuildHierarchy();
         };
         scene_->manipulationStarted = [this] { history_->commit(world_, selected_); };
         scene_->manipulationPreview = [this] {
-            dirty_ = sceneSignature(world_) != savedSignature_;
+            dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
             updateTitle();
             refreshInspector(false);
         };
@@ -656,7 +1943,7 @@ class QtEditor final : public QMainWindow {
             if (apply) {
                 edited();
             } else {
-                dirty_ = sceneSignature(world_) != savedSignature_;
+                dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
                 updateTitle();
             }
             refreshInspector(false);
@@ -664,11 +1951,16 @@ class QtEditor final : public QMainWindow {
 
         auto* focus = tools->addAction("Focus selected");
         focus->setShortcut(QKeySequence(Qt::Key_F));
-        connect(focus, &QAction::triggered, this, [this] { scene_->focusEntity(selected_); });
+        connect(focus, &QAction::triggered, this, [this] { scene_->focusSelection(); });
         tools->addAction("Delete selected", this, [this] {
+            if (components_ && !components_->confirmPending()) {
+                return;
+            }
             if (world_.alive(selected_)) {
                 // Delete the selected subtree; authored children never become orphans.
-                std::vector<Entity> pending{selected_};
+                scene_->cancelManipulation();
+                normalizeSelection();
+                std::vector<Entity> pending = QtSelection::roots(world_, selection_);
                 for (std::size_t i = 0; i < pending.size(); ++i) {
                     const auto parent = pending[i];
                     world_.eachReadOnly<Parent>([&](Entity e, const Parent& value) {
@@ -686,19 +1978,44 @@ class QtEditor final : public QMainWindow {
                 rebuildHierarchy();
             }
         });
+        auto hierarchyChanged = [this] {
+            if (refreshing_ || selectionUpdateQueued_) {
+                return;
+            }
+            selectionUpdateQueued_ = true;
+            QTimer::singleShot(0, this, [this] {
+                selectionUpdateQueued_ = false;
+                if (refreshing_) {
+                    return;
+                }
+                auto entity = [](QTreeWidgetItem* item) {
+                    return item ? Entity{std::uint16_t(item->data(0, Qt::UserRole).toUInt()),
+                                         std::uint16_t(item->data(0, Qt::UserRole + 1).toUInt())}
+                                : Entity{};
+                };
+                std::vector<Entity> batch;
+                for (auto* item : hierarchy_->selectedItems()) {
+                    batch.push_back(entity(item));
+                }
+                auto primary = entity(hierarchy_->currentItem());
+                if (std::find(batch.begin(), batch.end(), primary) == batch.end()) {
+                    primary = batch.empty() ? Entity{} : batch.back();
+                }
+                if (primary != selected_ && !components_->confirmPending()) {
+                    rebuildHierarchy();
+                    return;
+                }
+                scene_->cancelManipulation();
+                selected_ = primary;
+                selection_ = std::move(batch);
+                refreshInspector();
+            });
+        };
         connect(hierarchy_,
                 &QTreeWidget::currentItemChanged,
                 this,
-                [this](QTreeWidgetItem* item, QTreeWidgetItem*) {
-                    if (refreshing_) {
-                        return;
-                    }
-                    selected_ =
-                        item ? Entity{std::uint16_t(item->data(0, Qt::UserRole).toUInt()),
-                                      std::uint16_t(item->data(0, Qt::UserRole + 1).toUInt())}
-                             : Entity{};
-                    refreshInspector();
-                });
+                [hierarchyChanged](QTreeWidgetItem*, QTreeWidgetItem*) { hierarchyChanged(); });
+        connect(hierarchy_, &QTreeWidget::itemSelectionChanged, this, hierarchyChanged);
         connect(name_, &QLineEdit::editingFinished, this, [this] {
             if (refreshing_) {
                 return;
@@ -717,10 +2034,89 @@ class QtEditor final : public QMainWindow {
         restoreState(settings.value("window/layout").toByteArray(), 1);
         createPrimitive(2, "Cube");
         history_ = std::make_unique<EditorHistory>(world_, selected_);
-        savedSignature_ = sceneSignature(world_);
+        savedSignature_ = projectContentState(world_, source_, scene_->camera());
         dirty_ = false;
         updateTitle();
-        log("Experimental Qt editor: production renderer in Qt's context; native scene open/save and undo/redo. Physics/Play, animation tools and specialized component editors are not migrated yet.");
+        applyPreferences();
+        autosaveClock_.start();
+        auto* documentTimer = new QTimer(this);
+        documentTimer->setInterval(1000);
+        connect(documentTimer, &QTimer::timeout, this, [this] {
+            try {
+                if (scene_->manipulating() || QApplication::activeModalWidget()) {
+                    return;
+                }
+                const bool dirty =
+                    projectContentState(world_, source_, scene_->camera()) != savedSignature_;
+                if (dirty != dirty_) {
+                    dirty_ = dirty;
+                    updateTitle();
+                }
+                if (preferences_.autosaveSeconds > 0 && dirty_ && !file_.empty() &&
+                    !components_->hasPendingDraft() &&
+                    autosaveClock_.elapsed() >= qint64(preferences_.autosaveSeconds) * 1000) {
+                    autosaveClock_.restart();
+                    saveScene(false, true);
+                }
+            } catch (const std::exception& error) {
+                log("Document tracking: " + QString::fromUtf8(error.what()));
+            }
+        });
+        documentTimer->start();
+        log("Experimental Qt editor: production renderer in Qt's context; native scene open/save and undo/redo. Native component authoring and isolated Inspector previews are available. Play/lifecycle, asset pipelines, terrain authoring, scripting tools and animation tools remain migration work.");
+    }
+    void showProjectLauncher() {
+        QDialog dialog(this);
+        dialog.setWindowTitle("LegacyEngine — Projects");
+        dialog.resize(600, 400);
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* title = new QLabel("Open a project or create a new one");
+        layout->addWidget(title);
+        auto* recent = new QListWidget;
+        layout->addWidget(recent);
+        for (const auto& path : QSettings().value("projects/recent").toStringList()) {
+            auto* item = new QListWidgetItem(path, recent);
+            if (!std::filesystem::is_regular_file(std::filesystem::u8path(path.toStdString()))) {
+                item->setText(path + " (missing)");
+                item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
+            }
+            item->setData(Qt::UserRole, path);
+        }
+        auto* create = new QPushButton("New project...");
+        auto* open = new QPushButton("Open project...");
+        auto* openRecent = new QPushButton("Open selected recent project");
+        auto* clear = new QPushButton("Clear recent list");
+        auto* cancel = new QPushButton("Continue in editor");
+        for (auto* button : {create, open, openRecent, clear, cancel}) {
+            layout->addWidget(button);
+        }
+        connect(create, &QPushButton::clicked, &dialog, [&] {
+            if (newProject()) {
+                dialog.accept();
+            }
+        });
+        connect(open, &QPushButton::clicked, &dialog, [&] {
+            if (openProject()) {
+                dialog.accept();
+            }
+        });
+        auto selected = [&] {
+            const auto* item = recent->currentItem();
+            if (item && (item->flags() & Qt::ItemIsEnabled) &&
+                openScene(item->data(Qt::UserRole).toString())) {
+                dialog.accept();
+            }
+        };
+        connect(openRecent, &QPushButton::clicked, &dialog, selected);
+        connect(recent, &QListWidget::itemDoubleClicked, &dialog, [&](QListWidgetItem*) {
+            selected();
+        });
+        connect(clear, &QPushButton::clicked, &dialog, [&] {
+            QSettings().remove("projects/recent");
+            recent->clear();
+        });
+        connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+        dialog.exec();
     }
     // Explicit opt-in CI smoke check. Runs the real window/event loop and engine
     // renderer; normal editor launches never execute this path.
@@ -843,6 +2239,7 @@ class QtEditor final : public QMainWindow {
         scene_->manipulationFinished = {};
         scene_->selectionChanged = {};
         scene_->toolChanged = {};
+        scene_->spaceChanged = {};
         scene_->cancelManipulation();
         delete takeCentralWidget();
         scene_ = nullptr;
@@ -866,6 +2263,21 @@ class QtEditor final : public QMainWindow {
 };
 } // namespace
 int main(int argc, char** argv) {
+    // Offline conversion precedes QApplication: no display, GL context, project
+    // launcher or editor window is created in the child process.
+    if (argc >= 2 && std::strcmp(argv[1], "--convert-model") == 0) {
+        if (argc != 4) {
+            std::fprintf(stderr, "Usage: LegacyEngineQt --convert-model SOURCE OUTPUT.lemesh\n");
+            return 2;
+        }
+        try {
+            convertModelAsset(std::filesystem::u8path(argv[2]), std::filesystem::u8path(argv[3]));
+            return 0;
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "Model conversion failed: %s\n", error.what());
+            return 1;
+        }
+    }
     QSurfaceFormat format;
     format.setRenderableType(QSurfaceFormat::OpenGL);
     format.setVersion(3, 3);
@@ -889,6 +2301,8 @@ int main(int argc, char** argv) {
         window.show();
         if (smokeCheck) {
             window.startSmokeCheck();
+        } else {
+            QTimer::singleShot(0, &window, [&window] { window.showProjectLauncher(); });
         }
         return app.exec();
     } catch (const std::exception& error) {

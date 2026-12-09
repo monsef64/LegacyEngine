@@ -9,10 +9,12 @@ if(LEGACY_BUILD_QT_EDITOR)
   add_executable(LegacyEngineQt
     src/editor_qt/main.cpp
     src/editor_qt/scene_view.cpp
+    src/editor_qt/texture_document.cpp
+    src/physics/physics.cpp
     src/rendering/mesh.cpp
     src/rendering/renderer.cpp
     src/terrain/cdlod.cpp)
-  target_include_directories(LegacyEngineQt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+  target_include_directories(LegacyEngineQt PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
   target_compile_definitions(LegacyEngineQt PRIVATE QT_NO_KEYWORDS)
   # Qt owns presentation. SDL remains a utility dependency (timers/file codecs),
   # never a window or OpenGL-context owner in this executable.
