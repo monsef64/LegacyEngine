@@ -2281,7 +2281,11 @@ class QtEditor final : public QMainWindow {
             }
         });
         documentTimer->start();
-        log("Experimental Qt editor: production renderer in Qt's context; native scene open/save and undo/redo. Native component authoring and isolated Inspector previews are available. Play/lifecycle, asset pipelines, terrain authoring, scripting tools and animation tools remain migration work.");
+        log("Experimental Qt editor: production renderer in Qt's context; native scene "
+            "open/save, undo/redo, component authoring, Inspector previews, asset "
+            "management, terrain authoring, Play mode, Luau script editing, Animator "
+            "controllers and game export. Lightmapping, occlusion and navmesh baking, the "
+            "profiler, the river editor and the animation timeline remain migration work.");
     }
     void showProjectLauncher() {
         QDialog dialog(this);
