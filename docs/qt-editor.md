@@ -1126,3 +1126,101 @@ colliders; no collider is created automatically.
 Static inspection, formatting and diff checks only. No builds, tests or smoke
 checks ran. Next: terrain edge handles in the viewport, terrain layer material
 editing, and full validation of this batch.
+
+### Part 7, second batch: terrain layer materials and viewport edge handles
+
+The Terrain tab now includes a **Material layers** group. Four layers can be
+selected and edited independently: a material asset (`.mat`), a direct albedo
+texture, a direct normal map, normal strength, tint and tiles per reference
+span. A material asset supplies albedo and normal maps; the direct map fields
+apply when no material is selected, and tint, strength and tiling multiply the
+material settings. Asset choices are restricted to files inside the project's
+Assets folder, validated with the engine's material/texture path rules, and
+committed to scene Undo together with the layer edit. Editing a layer drops the
+renderer's cached texture and material leases so the next frame reloads them.
+
+The viewport draws the selected terrain's four perimeter rows as cyan lines
+with a circular handle at each edge midpoint. Dragging a handle moves only that
+perimeter row from its existing geometry; interior samples and the other edges
+stay fixed, and inward travel stops at the adjacent row to avoid folded cells.
+Each gesture re-evaluates from a snapshot taken at press, so shrinking and then
+expanding an edge in one drag does not permanently delete foliage. Press and
+release each commit one Undo entry, and the panel's edge spin boxes refresh
+after the gesture. Edge handles take priority over the terrain brush when the
+pointer is within nine pixels of a handle; Alt+left remains camera orbit.
+
+### Part 8, first batch: native Play mode
+
+A new **Game** menu provides Play (F5), Pause/Resume (F6) and Stop (F7), and the
+Qt editor now runs the engine's gameplay runtime natively. Play snapshots the
+scene into the editor's history-safe `PlayMode` store and starts the same
+systems the legacy editor uses: Luau scripting (with the full script services —
+scene/component queries, prefab spawning, level requests), Jolt physics with
+fixed-step callbacks, the animation system, audio, particles, lasers, vehicle
+wheel meshes, bone attachments and the FPS/TPS camera rigs including recoil.
+Character controllers run inside the physics fixed step, exactly as in the
+legacy editor. A latched physics fault pauses Play and reports the fault in the
+Console instead of freezing silently. Stop stops the systems and adopts the
+snapshot back, restoring the scene, selection and camera.
+
+Rendering switches to the **active game camera** for the duration of Play: the
+viewport builds the view-projection from the active `Camera` component (with
+recoil applied), passes its camera effects to the production renderer and hides
+the authoring grid, gizmos, selection boxes and terrain handles for that frame.
+Without an active camera the editor camera keeps rendering.
+
+Gameplay input is wired from Qt events into the engine's `InputState`: key
+presses map to SDL scancodes (letters, digits, F-keys, navigation and editing
+keys) so existing bindings keep working, mouse buttons map to the engine's
+1..3 slots, and the wheel feeds `wheelX/wheelY`. Clicking the viewport captures
+the cursor (blank cursor, mouse grab) and relative motion feeds `dx/dy`; the
+cursor is warped back when it approaches the window edge. Escape releases the
+cursor without leaving Play, and F5/F6/F7 still reach the menu shortcuts.
+Script `mouseLock` requests are honoured through the same capture path.
+
+Scope notes: the separate game window, in-Play level transitions, script mouse
+hover picking and the navigation system are not wired yet; those remain for the
+Play-mode follow-up batch. Static inspection, formatting and diff checks only —
+no builds, tests or smoke checks ran for this batch.
+
+### Part 9: native Luau script editor
+
+Double-clicking a `.luau`, `.lua` or `.ls` asset now opens a **Luau script**
+editor instead of the read-only text viewer. The dialog loads the file, shows
+compiler diagnostics (row, column, message) from the engine's own Luau checker,
+and jumps to a diagnostic's line on double-click. **Check (F7)** re-runs the
+checker, **Save (Ctrl+S)** writes atomically through `QSaveFile`, and **Reload**
+discards local edits. Saved changes take effect the next time Play starts.
+Scripts remain plain project assets, so the Assets dock, rename/move, reference
+scanning and Trash all keep working on them.
+
+### Part 10, first batch: native Animator controller editor
+
+`.controller` assets now open in an **Animator controller** dialog, and
+**Assets → New animator controller…** creates one. The dialog edits the entry
+state, the parameter table (name, Bool/Int/Float type, default), the state table
+(id, display name, clip, loop) and the transition table (from/to combos, fade,
+exit time, has-exit-time and conditions). Conditions are written as
+`parameter comparison value; …`. Clip selection is restricted to animation
+assets inside the project. **Save** validates the document with the engine's own
+`parseController` before writing it back, and **Save && assign to selection**
+also points the selected object's Animator at the controller. Removing a state
+removes its transitions and repairs the entry state.
+
+The animation timeline/curve editor (clip authoring) is still ImGui-only and
+remains for the animation follow-up batch.
+
+### Part 11, first batch: native game export
+
+**File → Export game…** opens the native export dialog. It edits game name,
+company, version, description, copyright, icon, output folder, player template,
+start level, archive chunk size and debug mode, and persists them to the same
+`Settings/Export.json` the legacy editor uses. **Export** validates the settings
+with the engine, encodes the open scene (or loads and encodes the requested
+start level), then runs `GameExport::build` on a worker thread with an
+indeterminate progress bar; the result or the validation error — including the
+case-conflict file list — is reported in the dialog. Output is never
+overwritten: the engine builds into a private sibling directory.
+
+Lightmapping, occlusion and navmesh baking, the profiler and the river editor
+are still ImGui-only and remain for the next batches.

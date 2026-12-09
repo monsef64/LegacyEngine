@@ -5,6 +5,7 @@
 #include "editor_qt/scene_view.hpp"
 #include "core/hierarchy.hpp"
 #include "editor/scene_picking.hpp"
+#include "editor_qt/play_mode.hpp"
 #include "rendering/graphics_context.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/shader_data.hpp"
@@ -12,6 +13,7 @@
 #include "terrain/terrain_tools.hpp"
 #include "terrain/tree_prefabs.hpp"
 #include <QCoreApplication>
+#include <QCursor>
 #include <QFocusEvent>
 #include <QKeyEvent>
 #include <QLinearGradient>
@@ -27,6 +29,50 @@
 #include <set>
 
 namespace {
+// Qt key codes to SDL scancodes for gameplay bindings. Letters, digits and the
+// navigation/editing keys cover the bindings the engine ships with.
+int qtScancode(int key) {
+    if (key >= Qt::Key_A && key <= Qt::Key_Z) {
+        return SDL_SCANCODE_A + (key - Qt::Key_A);
+    }
+    if (key >= Qt::Key_1 && key <= Qt::Key_9) {
+        return SDL_SCANCODE_1 + (key - Qt::Key_1);
+    }
+    if (key >= Qt::Key_F1 && key <= Qt::Key_F12) {
+        return SDL_SCANCODE_F1 + (key - Qt::Key_F1);
+    }
+    switch (key) {
+    case Qt::Key_0:
+        return SDL_SCANCODE_0;
+    case Qt::Key_Space:
+        return SDL_SCANCODE_SPACE;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        return SDL_SCANCODE_RETURN;
+    case Qt::Key_Escape:
+        return SDL_SCANCODE_ESCAPE;
+    case Qt::Key_Backspace:
+        return SDL_SCANCODE_BACKSPACE;
+    case Qt::Key_Tab:
+        return SDL_SCANCODE_TAB;
+    case Qt::Key_Shift:
+        return SDL_SCANCODE_LSHIFT;
+    case Qt::Key_Control:
+        return SDL_SCANCODE_LCTRL;
+    case Qt::Key_Alt:
+        return SDL_SCANCODE_LALT;
+    case Qt::Key_Up:
+        return SDL_SCANCODE_UP;
+    case Qt::Key_Down:
+        return SDL_SCANCODE_DOWN;
+    case Qt::Key_Left:
+        return SDL_SCANCODE_LEFT;
+    case Qt::Key_Right:
+        return SDL_SCANCODE_RIGHT;
+    default:
+        return 0;
+    }
+}
 bool qtContextCurrent() {
     return QOpenGLContext::currentContext() != nullptr;
 }
@@ -162,9 +208,16 @@ void QtSceneView::paintGL() {
         renderer.gpuInstancing = preferences_.instancing;
         renderer.setShadowSettings(shadowSettings_);
         renderer.beginFrame();
-        const auto vp = camera_.viewProjection(float(width()) / std::max(1, height()));
-        renderer.draw(world_, vp, std::max(1, w), std::max(1, h), camera_.position());
-        renderer.drawEditorGrid(preferences_.grid, vp);
+        Mat4 vp = camera_.viewProjection(float(width()) / std::max(1, height()));
+        Vec3 eye = camera_.position();
+        const CameraEffects* effects = nullptr;
+        std::uint64_t cameraKey = 0;
+        playFrame_ = playCamera && playCamera(vp, eye, &effects, cameraKey);
+        renderer.draw(
+            world_, vp, std::max(1, w), std::max(1, h), eye, 0, 0, !playFrame_, effects, cameraKey);
+        auto grid = preferences_.grid;
+        grid.visible = grid.visible && !playFrame_;
+        renderer.drawEditorGrid(grid, vp);
         drawOverlay();
         ++renderedFrames_;
         bool wind = false;
@@ -270,6 +323,9 @@ void QtSceneView::selectRectangle(QRectF rectangle, Qt::KeyboardModifiers modifi
     selectHits(hits, modifiers);
 }
 void QtSceneView::cancelManipulation() {
+    if (terrainEdgeDragging_) {
+        finishTerrainEdgeDrag();
+    }
     if (marquee_) {
         marquee_ = false;
         dragged_ = true;
@@ -351,6 +407,120 @@ bool QtSceneView::updateTerrainCursor(QPointF position) {
         terrainCursorValid_ = false;
     }
     return found;
+}
+bool QtSceneView::buildTerrainEdges() {
+    terrainEdgeVisible_.fill(false);
+    for (auto& line : terrainEdgeLines_) {
+        line.clear();
+    }
+    const auto* terrain = world_.tryGet<Terrain>(selected_);
+    const auto* pose = world_.tryGet<Transform>(selected_);
+    terrainEdgeHover_ = -1;
+    if (!terrain || !terrain->data || !pose) {
+        return false;
+    }
+    const auto& data = *terrain->data;
+    const int last = data.resolution - 1;
+    const QPointF mouse = mapFromGlobal(QCursor::pos());
+    for (int side = 0; side < 4; ++side) {
+        auto& line = terrainEdgeLines_[side];
+        for (int index = 0; index < data.resolution; ++index) {
+            const int x = side == 1 ? last : side == 3 ? 0 : side == 0 ? index : last - index;
+            const int z = side == 0 ? 0 : side == 2 ? last : side == 1 ? index : last - index;
+            const Vec3 world =
+                pose->position +
+                rotateVector(pose->rotation, Terrains::point(data, x, z) * pose->scale);
+            QPointF screen;
+            if (project(world, screen)) {
+                line.append(screen);
+            }
+        }
+        const int middle = (data.resolution - 1) / 2;
+        const int x = side == 1 ? last : side == 3 ? 0 : side == 0 ? middle : last - middle;
+        const int z = side == 0 ? 0 : side == 2 ? last : side == 1 ? middle : last - middle;
+        terrainEdgeWorld_[side] =
+            pose->position +
+            rotateVector(pose->rotation, Terrains::point(data, x, z) * pose->scale);
+        terrainEdgeVisible_[side] = project(terrainEdgeWorld_[side], terrainEdgeHandles_[side]);
+        if (terrainEdgeVisible_[side] && std::abs(mouse.x() - terrainEdgeHandles_[side].x()) < 9 &&
+            std::abs(mouse.y() - terrainEdgeHandles_[side].y()) < 9) {
+            terrainEdgeHover_ = side;
+        }
+    }
+    return true;
+}
+int QtSceneView::terrainEdgeAt(QPointF position) const {
+    for (int side = 0; side < 4; ++side) {
+        if (!terrainEdgeVisible_[side]) {
+            continue;
+        }
+        if (std::abs(position.x() - terrainEdgeHandles_[side].x()) < 9 &&
+            std::abs(position.y() - terrainEdgeHandles_[side].y()) < 9) {
+            return side;
+        }
+    }
+    return -1;
+}
+void QtSceneView::beginTerrainEdgeDrag(int side) {
+    auto* terrain = world_.tryGet<Terrain>(selected_);
+    auto* pose = world_.tryGet<Transform>(selected_);
+    if (!terrain || !terrain->data || !pose) {
+        return;
+    }
+    const Vec3 localAxis = side == 0   ? Vec3{0, 0, -1}
+                           : side == 1 ? Vec3{1, 0, 0}
+                           : side == 2 ? Vec3{0, 0, 1}
+                                       : Vec3{-1, 0, 0};
+    const auto direction = rotateVector(pose->rotation, localAxis * pose->scale);
+    terrainEdgeAxisScale_ = std::sqrt(dot(direction, direction));
+    if (terrainEdgeAxisScale_ < 1e-6f) {
+        return;
+    }
+    terrainEdgeAxis_ = direction * (1 / terrainEdgeAxisScale_);
+    terrainEdgeOrigin_ = terrainEdgeWorld_[side];
+    terrainEdgeInitial_ = terrain->data->edges[side];
+    terrainEdgeSnapshot_ = terrain->data;
+    terrainEdgeSide_ = side;
+    terrainEdgeDragging_ = true;
+    if (terrainEdgeCommit) {
+        terrainEdgeCommit();
+    }
+}
+void QtSceneView::updateTerrainEdgeDrag(QPointF position) {
+    auto* terrain = world_.tryGet<Terrain>(selected_);
+    if (!terrain || !terrain->data) {
+        return;
+    }
+    const auto ray = camera_.rayThrough(float(position.x()) / std::max(1, width()),
+                                        float(position.y()) / std::max(1, height()),
+                                        float(width()) / std::max(1, height()));
+    const auto delta = terrainEdgeOrigin_ - ray.origin;
+    const float parallel = dot(terrainEdgeAxis_, ray.direction), denom = 1 - parallel * parallel;
+    if (denom <= 1e-5f) {
+        return;
+    }
+    const float movement = (parallel * dot(delta, ray.direction) - dot(delta, terrainEdgeAxis_)) /
+                           denom / terrainEdgeAxisScale_;
+    const float next = std::clamp(terrainEdgeInitial_ + movement,
+                                  -terrain->data->size / (terrain->data->resolution - 1) + .001f,
+                                  10000.f - terrain->data->size);
+    if (std::abs(next - terrain->data->edges[terrainEdgeSide_]) > .001f) {
+        // Re-evaluate from the gesture snapshot so shrinking then expanding does
+        // not permanently delete foliage during the same drag.
+        terrain->data = terrainEdgeSnapshot_;
+        Terrains::moveEdge(*terrain, terrainEdgeSide_, next);
+    }
+}
+void QtSceneView::finishTerrainEdgeDrag() {
+    if (!terrainEdgeDragging_) {
+        return;
+    }
+    terrainEdgeDragging_ = false;
+    terrainEdgeSide_ = -1;
+    terrainEdgeSnapshot_.reset();
+    if (terrainEdgeFinished) {
+        terrainEdgeFinished();
+    }
 }
 void QtSceneView::pick(QPointF position, Qt::KeyboardModifiers modifiers) {
     if (!ready_ || !backend_) {
@@ -563,6 +733,9 @@ void QtSceneView::buildHandles() {
 }
 void QtSceneView::drawOverlay() {
     gizmoVisible_.fill(false);
+    if (playFrame_) {
+        return;
+    }
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     if (terrainStroke && terrainCursorValid_ && terrainRing) {
@@ -578,6 +751,23 @@ void QtSceneView::drawOverlay() {
             painter.drawPolyline(ring);
             painter.setPen(QPen(QColor(255, 210, 65), 2));
             painter.drawPolyline(ring);
+        }
+    }
+    if (buildTerrainEdges()) {
+        painter.setPen(QPen(QColor(70, 215, 255, 200), 2));
+        for (const auto& line : terrainEdgeLines_) {
+            if (line.size() > 1) {
+                painter.drawPolyline(line);
+            }
+        }
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(70, 215, 255, 255));
+        for (int side = 0; side < 4; ++side) {
+            if (!terrainEdgeVisible_[side]) {
+                continue;
+            }
+            const bool active = side == terrainEdgeSide_ || side == terrainEdgeHover_;
+            painter.drawEllipse(terrainEdgeHandles_[side], active ? 6 : 4, active ? 6 : 4);
         }
     }
     if (marquee_ && dragged_) {
@@ -701,8 +891,28 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     previous_ = press_ = event->position();
     dragged_ = false;
     setFocus();
+    if (play_ && play_->active()) {
+        if (!playCaptured_) {
+            beginPlayCapture();
+            event->accept();
+            return;
+        }
+        feedPlayButton(event->button(), true);
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
-        terrainStroke && updateTerrainCursor(event->position())) {
+        !terrainEdgeDragging_) {
+        buildTerrainEdges();
+        const int side = terrainEdgeAt(event->position());
+        if (side >= 0) {
+            beginTerrainEdgeDrag(side);
+            event->accept();
+            return;
+        }
+    }
+    if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
+        !terrainEdgeDragging_ && terrainStroke && updateTerrainCursor(event->position())) {
         terrainDragging_ = true;
         terrainStroke(terrainCursor_, true, event->modifiers() & Qt::ShiftModifier);
         update();
@@ -823,10 +1033,32 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
+    if (playCaptured_ && play_) {
+        auto& input = play_->input();
+        input.dx += float(event->position().x() - playLast_.x());
+        input.dy += float(event->position().y() - playLast_.y());
+        input.x = float(event->position().x());
+        input.y = float(event->position().y());
+        playLast_ = event->position();
+        const QPointF center = QPointF(width(), height()) * .5;
+        if (std::abs(event->position().x() - center.x()) > width() * .3 ||
+            std::abs(event->position().y() - center.y()) > height() * .3) {
+            QCursor::setPos(mapToGlobal(center.toPoint()));
+            playLast_ = center;
+        }
+        event->accept();
+        return;
+    }
     const auto delta = event->position() - previous_;
     previous_ = event->position();
     if (screenDot(previous_ - press_, previous_ - press_) > 16) {
         dragged_ = true;
+    }
+    if (terrainEdgeDragging_) {
+        updateTerrainEdgeDrag(event->position());
+        update();
+        event->accept();
+        return;
     }
     if (terrainDragging_) {
         if (updateTerrainCursor(event->position())) {
@@ -992,6 +1224,17 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
+    if (playCaptured_ && play_) {
+        feedPlayButton(event->button(), false);
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && terrainEdgeDragging_) {
+        finishTerrainEdgeDrag();
+        update();
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton && terrainDragging_) {
         terrainDragging_ = false;
         if (terrainReleased) {
@@ -1024,6 +1267,23 @@ void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
     event->accept();
 }
 void QtSceneView::keyPressEvent(QKeyEvent* event) {
+    if (play_ && play_->active()) {
+        // Play-mode keys feed gameplay; the host's Play/Pause/Stop shortcuts
+        // must still reach the menu actions.
+        if (event->key() == Qt::Key_F5 || event->key() == Qt::Key_F6 ||
+            event->key() == Qt::Key_F7) {
+            event->ignore();
+            return;
+        }
+        if (event->key() == Qt::Key_Escape && playCaptured_) {
+            endPlayCapture();
+            event->accept();
+            return;
+        }
+        feedPlayKey(event->key(), true);
+        event->accept();
+        return;
+    }
     if (event->key() == Qt::Key_Escape) {
         cancelManipulation();
         event->accept();
@@ -1048,12 +1308,85 @@ void QtSceneView::keyPressEvent(QKeyEvent* event) {
     }
     QOpenGLWidget::keyPressEvent(event);
 }
+void QtSceneView::keyReleaseEvent(QKeyEvent* event) {
+    if (play_ && play_->active()) {
+        if (event->key() == Qt::Key_F5 || event->key() == Qt::Key_F6 ||
+            event->key() == Qt::Key_F7) {
+            event->ignore();
+            return;
+        }
+        feedPlayKey(event->key(), false);
+        event->accept();
+        return;
+    }
+    QOpenGLWidget::keyReleaseEvent(event);
+}
+void QtSceneView::beginPlayCapture() {
+    if (!play_ || !play_->active() || playCaptured_) {
+        return;
+    }
+    playCaptured_ = true;
+    playLast_ = QPointF(width(), height()) * .5;
+    setCursor(Qt::BlankCursor);
+    grabMouse();
+    auto& input = play_->input();
+    input.mouseLocked = true;
+    QCursor::setPos(mapToGlobal(playLast_.toPoint()));
+}
+void QtSceneView::endPlayCapture() {
+    if (!playCaptured_) {
+        return;
+    }
+    playCaptured_ = false;
+    releaseMouse();
+    setCursor(Qt::ArrowCursor);
+    if (play_) {
+        play_->input().mouseLocked = false;
+    }
+}
+void QtSceneView::feedPlayButton(Qt::MouseButton button, bool down) {
+    const int index = button == Qt::LeftButton     ? 1
+                      : button == Qt::RightButton  ? 3
+                      : button == Qt::MiddleButton ? 2
+                                                   : 0;
+    if (!index || !play_) {
+        return;
+    }
+    auto& input = play_->input();
+    input.mouse[size_t(index)] = down;
+    if (down) {
+        input.mousePressed[size_t(index)] = true;
+    } else {
+        input.mouseReleased[size_t(index)] = true;
+    }
+}
+void QtSceneView::feedPlayKey(int key, bool down) {
+    const int code = qtScancode(key);
+    if (!code || !play_) {
+        return;
+    }
+    auto& input = play_->input();
+    input.keys[size_t(code)] = down;
+    if (down) {
+        input.pressed[size_t(code)] = true;
+    } else {
+        input.released[size_t(code)] = true;
+    }
+}
 void QtSceneView::focusOutEvent(QFocusEvent* event) {
+    endPlayCapture();
     cancelManipulation();
     QOpenGLWidget::focusOutEvent(event);
 }
 void QtSceneView::wheelEvent(QWheelEvent* event) {
     if (manipulating()) {
+        event->accept();
+        return;
+    }
+    if (playCaptured_ && play_) {
+        auto& input = play_->input();
+        input.wheelX += float(event->angleDelta().x()) / 120.f;
+        input.wheelY += float(event->angleDelta().y()) / 120.f;
         event->accept();
         return;
     }

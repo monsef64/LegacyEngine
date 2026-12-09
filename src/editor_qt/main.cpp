@@ -3,6 +3,7 @@
 #include "editor/fix_project.hpp"
 #include "editor/object_forest.hpp"
 #include "editor_qt/animation_asset_dialog.hpp"
+#include "editor_qt/animator_dialog.hpp"
 #include "editor_qt/asset_creation.hpp"
 #include "editor_qt/asset_dependencies.hpp"
 #include "editor_qt/asset_file_move.hpp"
@@ -13,14 +14,18 @@
 #include "editor_qt/component_panel.hpp"
 #include "editor_qt/cubemap_dialog.hpp"
 #include "editor_qt/document_viewers.hpp"
+#include "editor_qt/game_export_dialog.hpp"
 #include "editor_qt/input_settings_dialog.hpp"
 #include "editor_qt/levels_panel.hpp"
 #include "editor_qt/model_conversion_dialog.hpp"
 #include "editor_qt/model_import_settings_dialog.hpp"
+#include "editor_qt/play_mode.hpp"
 #include "editor_qt/registry_settings_dialog.hpp"
 #include "editor_qt/render_settings_dialog.hpp"
 #include "editor_qt/scene_view.hpp"
+#include "editor_qt/script_editor.hpp"
 #include "editor_qt/terrain_panel.hpp"
+#include "levels/level_system.hpp"
 #include "materials/material_io.hpp"
 #include "models/model_asset.hpp"
 #include "prefabs/prefab.hpp"
@@ -29,6 +34,7 @@
 #include "project/project_creation.hpp"
 #include "project/project_document.hpp"
 #include "project/project_io.hpp"
+#include "scene/scene_camera.hpp"
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -97,6 +103,11 @@ class QtEditor final : public QMainWindow {
     QtComponentPanel* components_ = nullptr;
     QtLevelsPanel* levels_ = nullptr;
     QtTerrainPanel* terrainPanel_ = nullptr;
+    QtPlayMode play_;
+    QTimer* playTimer_ = nullptr;
+    QElapsedTimer playClock_;
+    QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
+    QString lastPlayError_;
     QPlainTextEdit* console_ = nullptr;
     QFileSystemModel* files_ = nullptr;
     QTreeView* assets_ = nullptr;
@@ -121,6 +132,62 @@ class QtEditor final : public QMainWindow {
         }
         dirty_ = projectContentState(world_, source_, scene_->camera()) != savedSignature_;
         updateTitle();
+        scene_->update();
+    }
+    void startPlay() {
+        if (play_.active()) {
+            return;
+        }
+        if (!play_.start(world_)) {
+            log(QString::fromUtf8(("Play failed: " + play_.error()).c_str()));
+            return;
+        }
+        lastPlayError_.clear();
+        playClock_.start();
+        playTimer_->start();
+        playAction_->setEnabled(false);
+        pauseAction_->setEnabled(true);
+        stopAction_->setEnabled(true);
+        pauseAction_->setText("Pause");
+        log("Play: runtime started in the Qt editor (Esc releases the gameplay cursor).");
+        scene_->update();
+    }
+    void togglePause() {
+        if (!play_.active()) {
+            return;
+        }
+        play_.pause();
+        pauseAction_->setText(play_.playing() ? "Pause" : "Resume");
+        scene_->update();
+    }
+    void stopPlay() {
+        if (!play_.active()) {
+            return;
+        }
+        scene_->endPlayCapture();
+        play_.stop(world_);
+        playTimer_->stop();
+        playAction_->setEnabled(true);
+        pauseAction_->setEnabled(false);
+        stopAction_->setEnabled(false);
+        pauseAction_->setText("Pause");
+        log("Play: stopped; the scene was restored from the Play snapshot.");
+        scene_->update();
+    }
+    void playFrame() {
+        if (!play_.active()) {
+            playTimer_->stop();
+            return;
+        }
+        if (play_.error() != lastPlayError_.toStdString()) {
+            lastPlayError_ = QString::fromUtf8(play_.error().c_str());
+            if (!lastPlayError_.isEmpty()) {
+                log(lastPlayError_);
+            }
+        }
+        const float seconds = playClock_.isValid() ? float(playClock_.nsecsElapsed()) / 1e9f : 0.f;
+        playClock_.start();
+        play_.step(world_, seconds);
         scene_->update();
     }
     void terrainEdited() {
@@ -561,6 +628,7 @@ class QtEditor final : public QMainWindow {
         inspector_->setEnabled(transform != nullptr);
         if (terrainPanel_) {
             terrainPanel_->setAssetRoot(assetRoot_);
+            play_.setAssetRoot(assetRoot_);
             terrainPanel_->refresh();
         }
         if (transform) {
@@ -1225,9 +1293,12 @@ class QtEditor final : public QMainWindow {
                 } else if (Terrains::asset(path)) {
                     QtDocumentViewers::viewTerrainAsset(this, assets, path);
                 } else if (Animators::controllerAsset(path)) {
-                    QtDocumentViewers::viewControllerAsset(this, assets, path);
-                } else if (extension == ".luau" || extension == ".lua" || extension == ".ls" ||
-                           extension == ".txt" || extension == ".json" || extension == ".md" ||
+                    QtAnimatorDialog editor(this, assets, path, &world_, selected_);
+                    editor.exec();
+                } else if (extension == ".luau" || extension == ".lua" || extension == ".ls") {
+                    QtScriptEditor editor(this, assetRoot_, file);
+                    editor.exec();
+                } else if (extension == ".txt" || extension == ".json" || extension == ".md" ||
                            extension == ".xml" || extension == ".csv" || extension == ".glsl" ||
                            extension == ".hlsl" || extension == ".cg" || extension == ".ini" ||
                            extension == ".yaml" || extension == ".yml" || extension == ".toml") {
@@ -1754,6 +1825,50 @@ class QtEditor final : public QMainWindow {
         };
         scene_->terrainReleased = [this] { terrainPanel_->release(); };
         scene_->terrainRing = [this](Vec3 hit) { return terrainPanel_->ring(hit); };
+        scene_->terrainEdgeCommit = [this] {
+            if (history_) {
+                history_->commit(world_, selected_);
+            }
+        };
+        scene_->terrainEdgeFinished = [this] {
+            if (history_) {
+                history_->commit(world_, selected_);
+            }
+            terrainEdited();
+            terrainPanel_->refresh();
+        };
+        play_.configure(world_, assetRoot_, scene_->meshes(), assetRoot_.parent_path());
+        play_.setLogger([this](const std::string& text) { log(QString::fromUtf8(text.c_str())); });
+        play_.setMouseLock([this](bool locked) {
+            if (!scene_) {
+                return false;
+            }
+            if (locked) {
+                scene_->beginPlayCapture();
+            } else {
+                scene_->endPlayCapture();
+            }
+            return true;
+        });
+        scene_->setPlayMode(&play_);
+        scene_->playCamera =
+            [this](Mat4& vp, Vec3& eye, const CameraEffects** effects, std::uint64_t& key) {
+                if (!play_.playing()) {
+                    return false;
+                }
+                const auto entity = activeCamera(world_);
+                if (entity == Entity{} || !world_.has<Camera>(entity) ||
+                    !world_.has<Transform>(entity)) {
+                    return false;
+                }
+                const auto& camera = world_.get<Camera>(entity);
+                const auto pose = recoilCameraPose(world_, entity, world_.get<Transform>(entity));
+                vp = cameraMatrix(pose, camera);
+                eye = cameraEye(pose, camera);
+                *effects = world_.tryGet<CameraEffects>(entity);
+                key = (std::uint64_t(entity.generation) << 32) | entity.index;
+                return true;
+            };
         findChild<QDockWidget*>("qtInspector")->raise();
 
         files_ = new QFileSystemModel(this);
@@ -1909,7 +2024,67 @@ class QtEditor final : public QMainWindow {
         assetMenu->addAction("Import files…", this, [this] { importAssets(false); });
         assetMenu->addAction("Import folder…", this, [this] { importAssets(true); });
         assetMenu->addAction("Restore last trashed asset", this, [this] { restoreTrashedAsset(); });
+        assetMenu->addAction("New animator controller…", this, [this] {
+            if (assetRoot_.empty()) {
+                log("Open a scene first to establish its asset root.");
+                return;
+            }
+            const auto chosen = QFileDialog::getSaveFileName(
+                this,
+                "New animator controller",
+                QString::fromStdString((assetRoot_ / "Animations").u8string()),
+                "Animator controller (*.controller)");
+            if (chosen.isEmpty()) {
+                return;
+            }
+            const auto relative =
+                std::filesystem::weakly_canonical(std::filesystem::u8path(chosen.toStdString()))
+                    .lexically_relative(std::filesystem::weakly_canonical(assetRoot_));
+            if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
+                log("Choose a path inside this project's Assets folder.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtAnimatorDialog editor(this, assets, relative.generic_string(), &world_, selected_);
+            editor.exec();
+            scene_->update();
+        });
         file->addAction("Choose asset folder (read-only)...", this, [this] { chooseAssets(); });
+        file->addAction("Export game…", this, [this] {
+            if (assetRoot_.empty()) {
+                log("Open a scene first to establish its asset root.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtGameExportDialog dialog(
+                this,
+                assets,
+                assetRoot_,
+                std::string{},
+                [this](const std::string& levelName) -> std::string {
+                    if (levelName.empty()) {
+                        return ProjectIO::encode(
+                            world_, source_, scene_->camera(), scene_->meshes(), "Assets");
+                    }
+                    World loaded;
+                    std::string script, error;
+                    OrbitCamera pose;
+                    AssetManager levelAssets;
+                    levelAssets.root = assetRoot_;
+                    if (!ProjectIO::load(levelAssets.resolve(LevelSystem::path(levelName)).string(),
+                                         loaded,
+                                         script,
+                                         pose,
+                                         scene_->meshes(),
+                                         error)) {
+                        throw std::runtime_error(error);
+                    }
+                    return ProjectIO::encode(loaded, script, pose, scene_->meshes(), "Assets");
+                });
+            dialog.exec();
+        });
         file->addSeparator();
         file->addAction("Exit", this, [this] { close(); });
         auto* objects = menuBar()->addMenu("&Create");
@@ -1923,6 +2098,18 @@ class QtEditor final : public QMainWindow {
             view->addAction(panel->toggleViewAction());
         }
         view->addAction("Reset layout", this, [this] { restoreState(defaultLayout_, 1); });
+        auto* game = menuBar()->addMenu("&Game");
+        playAction_ = game->addAction("Play", this, [this] { startPlay(); });
+        playAction_->setShortcut(QKeySequence("F5"));
+        pauseAction_ = game->addAction("Pause", this, [this] { togglePause(); });
+        pauseAction_->setShortcut(QKeySequence("F6"));
+        stopAction_ = game->addAction("Stop", this, [this] { stopPlay(); });
+        stopAction_->setShortcut(QKeySequence("F7"));
+        pauseAction_->setEnabled(false);
+        stopAction_->setEnabled(false);
+        playTimer_ = new QTimer(this);
+        playTimer_->setInterval(16);
+        connect(playTimer_, &QTimer::timeout, this, [this] { playFrame(); });
         auto* tools = addToolBar("Scene tools");
         tools->setObjectName("qtSceneTools");
         auto* toolGroup = new QActionGroup(this);
@@ -2095,7 +2282,11 @@ class QtEditor final : public QMainWindow {
             }
         });
         documentTimer->start();
-        log("Experimental Qt editor: production renderer in Qt's context; native scene open/save and undo/redo. Native component authoring and isolated Inspector previews are available. Play/lifecycle, asset pipelines, terrain authoring, scripting tools and animation tools remain migration work.");
+        log("Experimental Qt editor: production renderer in Qt's context; native scene "
+            "open/save, undo/redo, component authoring, Inspector previews, asset "
+            "management, terrain authoring, Play mode, Luau script editing, Animator "
+            "controllers and game export. Lightmapping, occlusion and navmesh baking, the "
+            "profiler, the river editor and the animation timeline remain migration work.");
     }
     void showProjectLauncher() {
         QDialog dialog(this);
@@ -2283,6 +2474,9 @@ class QtEditor final : public QMainWindow {
 
   protected:
     void closeEvent(QCloseEvent* event) override {
+        if (play_.active()) {
+            stopPlay();
+        }
         if (!confirmDiscard()) {
             event->ignore();
             return;
