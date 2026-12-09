@@ -253,8 +253,8 @@ The Qt project shell now implements the existing editor's project-level workflow
 - Editor preferences use Qt application settings: glossy/dark/system themes,
   autosave interval, GPU instancing, grid plane/cells/spacing/position/color,
   scroll zoom speed, transform-handle visibility/size/opacity and component
-  gizmo-icon visibility (level and Game view), size and opacity. The viewport
-  consumes these preferences. ImGui style objects/custom TOML themes and
+  gizmo-icon visibility (level and Game view), size and opacity, always-show
+  colliders and raycast line thickness. The viewport consumes these preferences. ImGui style objects/custom TOML themes and
   SDL-specific window preferences are not portable Qt preferences.
 - Dirty comparisons include scene content, preserved source and editor camera;
   switching/closing recomputes state immediately. Autosave only updates an
@@ -1288,6 +1288,17 @@ lettered disc, as in the legacy viewport. These are editor icons, not asset
 thumbnails. **Editor preferences** has *Component icons*, *Component icons in
 Game view*, *Icon size* and *Icon opacity*; the model viewer, the clip preview
 and the detached Game window do not draw them.
+
+**Selected-object debug overlays.** While editing, the viewport draws the
+selected object's green collider (a mesh collider follows the object's model
+unless an explicit collision asset is set), vehicle wheels, decal projector
+box, raycast, audio-source range and camera frustum with the production
+renderer's debug passes. **Editor preferences → Always show colliders** draws
+every other object's collider faintly, and *Raycast line thickness* sets the
+selected raycast's width. **View → Show Game colliders** is a session toggle
+that draws every collider over the game view while Play runs (the legacy
+Debug menu's option). A malformed collider is reported in the Console without
+discarding the frame.
 
 **Separate Game window.** The **Game** menu has a checkable **Separate Game
 window** option (set it before Play, or switch while Play runs): Play then

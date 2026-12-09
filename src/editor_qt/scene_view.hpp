@@ -195,6 +195,9 @@ class QtSceneView final : public QOpenGLWidget {
     bool bounds(Entity entity, Vec3& low, Vec3& high) const;
     void pick(QPointF position, Qt::KeyboardModifiers modifiers);
     void drawOverlay();
+    // Collider, vehicle, decal, raycast, audio and camera overlays for the
+    // selected object (and every collider on request), drawn with the renderer.
+    void drawSelectionDebug(Renderer& renderer, const Mat4& viewProjection);
     // Component gizmo icons over the frame; frameVp_ is the matrix the
     // current frame was rendered with (editor or game camera).
     QtGizmoIcons gizmoIcons_;

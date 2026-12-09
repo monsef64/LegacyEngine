@@ -2442,6 +2442,17 @@ class QtEditor final : public QMainWindow {
         for (auto* panel : findChildren<QDockWidget*>()) {
             view->addAction(panel->toggleViewAction());
         }
+        auto* gameColliders = view->addAction("Show Game colliders");
+        gameColliders->setCheckable(true);
+        gameColliders->setChecked(preferences_.gameColliders);
+        gameColliders->setToolTip(
+            "Debug view while Play runs: every collider is drawn over the game view. "
+            "The selected object's collider, vehicle, raycast, decal, audio and camera "
+            "are drawn while editing; Editor preferences can show every collider.");
+        connect(gameColliders, &QAction::toggled, this, [this](bool enabled) {
+            preferences_.gameColliders = enabled;
+            applyPreferences();
+        });
         view->addAction("Reset layout", this, [this] { restoreState(defaultLayout_, 1); });
         view->addAction("Navigation…", this, [this] {
             if (assetRoot_.empty()) {

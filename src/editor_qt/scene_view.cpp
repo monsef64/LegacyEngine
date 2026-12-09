@@ -8,6 +8,7 @@
 #include "editor/scene_picking.hpp"
 #include "editor_qt/play_mode.hpp"
 #include "effects/environment.hpp"
+#include "models/collider_source.hpp"
 #include "rendering/graphics_context.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/shader_data.hpp"
@@ -229,6 +230,17 @@ void QtSceneView::paintGL() {
         auto grid = preferences_.grid;
         grid.visible = grid.visible && !playFrame_;
         renderer.drawEditorGrid(grid, vp);
+        if (playFrame_ ? preferences_.gameColliders : true) {
+            try {
+                drawSelectionDebug(renderer, vp);
+            } catch (const std::exception& error) {
+                // A malformed collider must not hide the rest of the frame, so
+                // this is reported without failing the view.
+                if (reportError) {
+                    reportError(QString::fromUtf8(error.what()));
+                }
+            }
+        }
         frameVp_ = vp;
         drawOverlay();
         if (profiler) {
@@ -966,6 +978,53 @@ void QtSceneView::buildHandles() {
                 planes_[axis].clear();
             }
         }
+    }
+}
+void QtSceneView::drawSelectionDebug(Renderer& renderer, const Mat4& viewProjection) {
+    if (playFrame_) {
+        // Debug view of the running game: every collider, like the legacy
+        // "Show Game Colliders" option.
+        world_.each<Transform, Collider>(
+            [&](Entity entity, const Transform& transform, const Collider& collider) {
+                renderer.drawCollider(
+                    transform, effectiveCollider(world_, entity, collider), viewProjection);
+            });
+        return;
+    }
+    if (preferences_.allColliders) {
+        world_.each<Transform, Collider>([&](Entity entity,
+                                             const Transform& transform,
+                                             const Collider& collider) {
+            if (entity != selected_) {
+                renderer.drawCollider(
+                    transform, effectiveCollider(world_, entity, collider), viewProjection, .25f);
+            }
+        });
+    }
+    if (!world_.alive(selected_) || !world_.has<Transform>(selected_)) {
+        return;
+    }
+    const auto& transform = world_.get<Transform>(selected_);
+    if (const auto* vehicle = world_.tryGet<Vehicle>(selected_)) {
+        renderer.drawVehicle(transform, *vehicle, viewProjection);
+    }
+    if (const auto* collider = world_.tryGet<Collider>(selected_)) {
+        renderer.drawCollider(
+            transform, effectiveCollider(world_, selected_, *collider), viewProjection);
+    }
+    if (const auto* decal = world_.tryGet<Decal>(selected_)) {
+        Collider projector;
+        projector.size = {decal->width, decal->height, decal->depth};
+        renderer.drawCollider(transform, projector, viewProjection);
+    }
+    if (const auto* query = world_.tryGet<Raycast>(selected_)) {
+        renderer.drawRaycast(transform, *query, viewProjection, preferences_.raycastThickness);
+    }
+    if (const auto* audio = world_.tryGet<AudioSource>(selected_)) {
+        renderer.drawAudioSource(transform, *audio, viewProjection);
+    }
+    if (const auto* camera = world_.tryGet<Camera>(selected_)) {
+        renderer.drawCamera(transform, *camera, viewProjection);
     }
 }
 void QtSceneView::drawOverlay() {

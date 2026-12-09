@@ -24,6 +24,10 @@ struct QtEditorPreferences {
     // Component gizmo icons (legacy "Show icons in Level / in Game").
     bool icons = true, iconsInGame = false;
     float iconSize = 36, iconOpacity = .9f;
+    // Collider overlays: every object's collider while editing, and all
+    // colliders during Play. gameColliders is a session toggle, not saved.
+    bool allColliders = false, gameColliders = false;
+    float raycastThickness = 2;
     void load() {
         QSettings s;
         s.beginGroup("editor");
@@ -42,6 +46,8 @@ struct QtEditorPreferences {
         handleOpacity = finite("handleOpacity", .9f, 0, 1);
         iconSize = finite("iconSize", 36, 8, 128);
         iconOpacity = finite("iconOpacity", .9f, 0, 1);
+        allColliders = s.value("allColliders", false).toBool();
+        raycastThickness = finite("raycastThickness", 2, 1, 8);
         grid.visible = s.value("gridVisible", true).toBool();
         grid.cells = std::clamp(s.value("gridCells", 64).toInt(), 2, 512);
         grid.plane = std::clamp(s.value("gridPlane", 0).toInt(), 0, 2);
@@ -66,6 +72,8 @@ struct QtEditorPreferences {
         s.setValue("iconsInGame", iconsInGame);
         s.setValue("iconSize", iconSize);
         s.setValue("iconOpacity", iconOpacity);
+        s.setValue("allColliders", allColliders);
+        s.setValue("raycastThickness", raycastThickness);
         s.setValue("gridVisible", grid.visible);
         s.setValue("gridCells", grid.cells);
         s.setValue("gridPlane", grid.plane);
@@ -113,6 +121,8 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
     auto* iconsInGame = checkbox("Component icons in Game view", current.iconsInGame);
     auto* iconSize = number("Icon size", current.iconSize, 8, 128, 0);
     auto* iconOpacity = number("Icon opacity", current.iconOpacity, 0, 1, 2);
+    auto* colliders = checkbox("Always show colliders", current.allColliders);
+    auto* raycast = number("Raycast line thickness (px)", current.raycastThickness, 1, 8, 1);
     auto* zoom = number("Scroll zoom speed", current.zoom, .1, 5, 2);
     auto* visible = checkbox("Scene grid", current.grid.visible);
     auto* plane = new QComboBox;
@@ -150,6 +160,8 @@ inline bool editQtPreferences(QWidget* parent, QtEditorPreferences& current) {
             next.iconsInGame = iconsInGame->isChecked();
             next.iconSize = float(iconSize->value());
             next.iconOpacity = float(iconOpacity->value());
+            next.allColliders = colliders->isChecked();
+            next.raycastThickness = float(raycast->value());
             next.zoom = float(zoom->value());
             next.grid.visible = visible->isChecked();
             next.grid.plane = plane->currentIndex();
