@@ -1561,6 +1561,13 @@ the editor's widgets through a Qt style sheet, and colour or style keys the
 legacy format does not know are reported in the preferences dialog. Colours
 without a Qt widget counterpart are accepted and ignored.
 
+**Keyboard shortcuts.** A shortcut audit against the legacy editor added the
+missing ones: **Delete** removes the selection while the Scene or the Hierarchy
+has focus (text fields keep the key for editing), **Ctrl+P** opens *Set parent /
+detach selection…* and **Ctrl+Shift+Z** redoes beside **Ctrl+Y**. Already
+present: **W/E/R** tools, **X** world/local space, **F** focus, **F5/F6/F7**
+Play/Stop/Check script, **Ctrl+Z/Y/D/C/V/O/S**, **Ctrl+Shift+S**, **Esc**.
+
 **Script autocomplete.** The Luau script editor completes what is typed: the
 engine API (globals, callbacks and types from `data/luau-api.json`), members
 after `.` or `:` from the Luau type definitions, the exported types and

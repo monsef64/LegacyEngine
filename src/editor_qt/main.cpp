@@ -2661,6 +2661,7 @@ class QtEditor final : public QMainWindow {
         undo_ = edit->addAction("Undo", this, [this] { undoRedo(false); });
         undo_->setShortcut(QKeySequence::Undo);
         redo_ = edit->addAction("Redo", this, [this] { undoRedo(true); });
+        redo_->setShortcuts({QKeySequence::Redo, QKeySequence("Ctrl+Shift+Z")});
         redo_->setShortcut(QKeySequence::Redo);
         auto* copy = edit->addAction("Copy selected forest", this, [this] { copySelection(); });
         auto* paste = edit->addAction("Paste object forest", this, [this] { pasteSelection(); });
@@ -2676,7 +2677,9 @@ class QtEditor final : public QMainWindow {
         auto* duplicate =
             edit->addAction("Duplicate selected forest", this, [this] { duplicateSelection(); });
         duplicate->setShortcut(QKeySequence("Ctrl+D"));
-        edit->addAction("Set parent / detach selection...", this, [this] { chooseParent(); });
+        auto* parent =
+            edit->addAction("Set parent / detach selection...", this, [this] { chooseParent(); });
+        parent->setShortcut(QKeySequence("Ctrl+P"));
 
         auto* assetMenu = menuBar()->addMenu("&Assets");
         auto* createAssets = assetMenu->addMenu("Create");
@@ -2977,7 +2980,7 @@ class QtEditor final : public QMainWindow {
         auto* focus = tools->addAction("Focus selected");
         focus->setShortcut(QKeySequence(Qt::Key_F));
         connect(focus, &QAction::triggered, this, [this] { scene_->focusSelection(); });
-        tools->addAction("Delete selected", this, [this] {
+        auto* deleteSelected = tools->addAction("Delete selected", this, [this] {
             if (components_ && !components_->confirmPending()) {
                 return;
             }
@@ -3003,6 +3006,12 @@ class QtEditor final : public QMainWindow {
                 rebuildHierarchy();
             }
         });
+        // Delete removes the selection while the Scene or Hierarchy has focus,
+        // as in the legacy editor; text fields keep the key for editing.
+        deleteSelected->setShortcut(QKeySequence::Delete);
+        deleteSelected->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        scene_->addAction(deleteSelected);
+        hierarchy_->addAction(deleteSelected);
         auto hierarchyChanged = [this] {
             if (refreshing_ || selectionUpdateQueued_) {
                 return;
