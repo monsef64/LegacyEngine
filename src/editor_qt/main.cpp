@@ -3695,16 +3695,24 @@ class QtEditor final : public QMainWindow {
         return image;
     }
     // Writes the window at thumbnail size as raw RGB bytes; the name carries
-    // "widthxheight".
+    // "widthxheight". The capture replaces the earlier one of the same name,
+    // so that each name is one image whatever sizes the window went through.
     void saveLayoutShot(const QString& directory, const char* name) {
         const auto image = captureWindow()
                                .scaled(480, 300, Qt::KeepAspectRatio, Qt::SmoothTransformation)
                                .convertToFormat(QImage::Format_RGB888);
-        QFile file(directory + '/' + QString::fromLatin1(name) + '-' +
-                   QString::number(image.width()) + 'x' + QString::number(image.height()) + ".rgb");
+        const auto prefix = QString::fromLatin1(name) + '-';
+        QDir(directory).remove(QDir(directory).entryList({prefix + "*.rgb"}, QDir::Files));
+        QFile file(directory + '/' + prefix + QString::number(image.width()) + 'x' +
+                   QString::number(image.height()) + ".rgb");
         if (file.open(QIODevice::WriteOnly)) {
-            file.write(reinterpret_cast<const char*>(image.constBits()),
-                       qsizetype(image.sizeInBytes()));
+            // QImage pads every scanline to a multiple of four bytes; the
+            // file holds the pixels only.
+            const auto* rows = image.constBits();
+            for (int y = 0; y < image.height(); ++y) {
+                file.write(reinterpret_cast<const char*>(rows + y * image.bytesPerLine()),
+                           qsizetype(image.width()) * 3);
+            }
         }
     }
     // Explicit opt-in CI smoke check. Runs the real window/event loop and engine
@@ -3758,8 +3766,15 @@ class QtEditor final : public QMainWindow {
                     }
                     require(varied, "Qt framebuffer is blank/uniform");
                 }
-                // Stages 0-4 check the arrangement at the default window size
-                // and at three smaller ones, then back at the default.
+                // The window at the start of every stage, as the last stage
+                // left it, for the CI thumbnails.
+                const auto shots = qEnvironmentVariable("LEGACY_QT_SCREENSHOT_DIR");
+                if (!shots.isEmpty() && center_->window() == this) {
+                    QDir().mkpath(shots);
+                    saveLayoutShot(shots, view == gameView_ ? "game" : "scene");
+                }
+                // Stages 0-4 check the arrangement at the default window size,
+                // at three other sizes, then back at the default.
                 const QSize sizes[]{QSize(1280, 800), QSize(1100, 700), QSize(960, 600)};
                 if (state->stage < 5) {
                     if (state->stage > 0) {
@@ -3773,11 +3788,6 @@ class QtEditor final : public QMainWindow {
                         }
                     }
                     checkLayout();
-                }
-                const auto shots = qEnvironmentVariable("LEGACY_QT_SCREENSHOT_DIR");
-                if (!shots.isEmpty()) {
-                    QDir().mkpath(shots);
-                    saveLayoutShot(shots, state->stage == 6 ? "game" : "scene");
                 }
                 if (state->stage < 5) {
                     if (state->stage < 3) {

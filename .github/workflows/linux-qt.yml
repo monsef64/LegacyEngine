@@ -273,10 +273,10 @@ jobs:
               frames = [l for l in lines if re.match(r'\s*#\d+\s', l)]
               exited = [l for l in lines if re.search(r'\[Inferior \d+ .*\] (exited|terminated)', l)]
               verdict = [l for l in lines if 'QT_SMOKE:' in l]
-              # The arrangement at the default size and at the smallest one checked
-              # (stages 0 and 3; stage 4 restores the default size again).
+              # The arrangement at every size the check visits: the default size,
+              # 1280x800, 1100x700, 960x600, then the default size again.
               layouts = [l for l in lines if 'QT_LAYOUT:' in l]
-              verdict += layouts[:1] + layouts[3:4]
+              verdict += layouts[:5]
               if name == 'plain start':
                   # The editor has no reason to quit by itself.
                   problem = None if status in (124, 137) else \
