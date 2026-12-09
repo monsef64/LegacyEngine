@@ -221,6 +221,9 @@ jobs:
           # Qt's default message handler drops qInfo() lines, including the smoke
           # check's verdict.
           export QT_FORCE_STDERR_LOGGING=1
+          # The smoke check writes window captures here for the thumbnail steps.
+          export LEGACY_QT_SCREENSHOT_DIR="$RUNNER_TEMP/shots"
+          rm -rf "$LEGACY_QT_SCREENSHOT_DIR"
           cd build-qt
           # Runs the editor under gdb for at most the given number of seconds and
           # prints the command's exit status: 124 or 137 mean the editor was still
@@ -270,6 +273,10 @@ jobs:
               frames = [l for l in lines if re.match(r'\s*#\d+\s', l)]
               exited = [l for l in lines if re.search(r'\[Inferior \d+ .*\] (exited|terminated)', l)]
               verdict = [l for l in lines if 'QT_SMOKE:' in l]
+              # The arrangement at the default size and at the smallest one checked
+              # (stages 0 and 3; stage 4 restores the default size again).
+              layouts = [l for l in lines if 'QT_LAYOUT:' in l]
+              verdict += layouts[:1] + layouts[3:4]
               if name == 'plain start':
                   # The editor has no reason to quit by itself.
                   problem = None if status in (124, 137) else \
@@ -281,9 +288,10 @@ jobs:
                   outcome = 'passed'
               summary = ['%s: exit status %d (%s)' % (name, status,
                                                        problem or outcome)]
-              summary += ['  ' + l.strip()[:300] for l in exited[:2] + verdict[:6]]
+              verdict = verdict[:8]
+              summary += ['  ' + l.strip()[:420] for l in exited[:2] + verdict]
               rest = [l for l in lines if l.strip() and l not in exited and l not in verdict
-                      and l not in signals and l not in frames]
+                      and l not in signals and l not in frames and 'QT_LAYOUT:' not in l]
               summary += ['  ' + l.strip()[:300] for l in rest[-10:]]
               if signals or problem:
                   failed = True
@@ -293,3 +301,13 @@ jobs:
                   emit('notice', 'Qt editor ' + name + ' ' + outcome, summary)
           sys.exit(1 if failed else 0)
           SUMMARY
+      # The captures are small indexed images carried in annotations, which can
+      # be read where job logs and artifacts cannot be downloaded.
+      - name: Publish the Scene tab thumbnail
+        if: success() || failure()
+        shell: bash
+        run: python3 tools/ci/publish_thumbnail.py "$RUNNER_TEMP/shots/scene" "Scene tab"
+      - name: Publish the Game tab thumbnail
+        if: success() || failure()
+        shell: bash
+        run: python3 tools/ci/publish_thumbnail.py "$RUNNER_TEMP/shots/game" "Game tab"
