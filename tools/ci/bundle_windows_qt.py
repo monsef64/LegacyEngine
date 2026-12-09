@@ -76,14 +76,32 @@ def main():
                 shutil.copy2(source, destination)
             queue.append(destination)
 
+    def pacman_owner(path):
+        """The pacman ownership line of an MSYS path, or None."""
+        result = subprocess.run(['pacman', '-Qo', path], text=True, encoding='utf-8',
+                                errors='replace', stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+        return result.stdout.strip() if result.returncode == 0 else None
+
     notices_packages = set()
-    for location in copied.values():
-        owner = subprocess.run(['pacman', '-Qo', location], text=True, encoding='utf-8',
-                               errors='replace', stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        if owner.returncode != 0:
-            raise RuntimeError(f'No package owns the bundled library {location}')
+    prefix = os.environ.get('MSYSTEM_PREFIX', '/ucrt64')
+    package_root = msys_path(root)
+    for name, location in copied.items():
+        # Files windeployqt copied into the package are not owned by any
+        # package there; their original in the Qt installation is.
+        lookup = location
+        if location.startswith(package_root + '/'):
+            candidates = [prefix + '/bin/' + name]
+            plugin_root = windows_path(prefix + '/lib/qt6/plugins')
+            if plugin_root.is_dir():
+                candidates += [msys_path(found) for found in plugin_root.rglob(name)]
+            lookup = next((candidate for candidate in candidates
+                           if pacman_owner(candidate)), location)
+        owner = pacman_owner(lookup)
+        if owner is None:
+            raise RuntimeError(f'No package owns the bundled library {lookup}')
         # "<path> is owned by <package> <version>"
-        fields = owner.stdout.strip().rsplit(' is owned by ', 1)[-1].split()
+        fields = owner.strip().rsplit(' is owned by ', 1)[-1].split()
         package = fields[0]
         if package in notices_packages:
             continue
