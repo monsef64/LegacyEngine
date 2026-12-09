@@ -3,6 +3,7 @@
 #include "editor/fix_project.hpp"
 #include "editor/object_forest.hpp"
 #include "editor_qt/animation_asset_dialog.hpp"
+#include "editor_qt/animator_dialog.hpp"
 #include "editor_qt/asset_creation.hpp"
 #include "editor_qt/asset_dependencies.hpp"
 #include "editor_qt/asset_file_move.hpp"
@@ -1289,7 +1290,8 @@ class QtEditor final : public QMainWindow {
                 } else if (Terrains::asset(path)) {
                     QtDocumentViewers::viewTerrainAsset(this, assets, path);
                 } else if (Animators::controllerAsset(path)) {
-                    QtDocumentViewers::viewControllerAsset(this, assets, path);
+                    QtAnimatorDialog editor(this, assets, path, &world_, selected_);
+                    editor.exec();
                 } else if (extension == ".luau" || extension == ".lua" || extension == ".ls") {
                     QtScriptEditor editor(this, assetRoot_, file);
                     editor.exec();
@@ -2019,6 +2021,32 @@ class QtEditor final : public QMainWindow {
         assetMenu->addAction("Import files…", this, [this] { importAssets(false); });
         assetMenu->addAction("Import folder…", this, [this] { importAssets(true); });
         assetMenu->addAction("Restore last trashed asset", this, [this] { restoreTrashedAsset(); });
+        assetMenu->addAction("New animator controller…", this, [this] {
+            if (assetRoot_.empty()) {
+                log("Open a scene first to establish its asset root.");
+                return;
+            }
+            const auto chosen = QFileDialog::getSaveFileName(
+                this,
+                "New animator controller",
+                QString::fromStdString((assetRoot_ / "Animations").u8string()),
+                "Animator controller (*.controller)");
+            if (chosen.isEmpty()) {
+                return;
+            }
+            const auto relative =
+                std::filesystem::weakly_canonical(std::filesystem::u8path(chosen.toStdString()))
+                    .lexically_relative(std::filesystem::weakly_canonical(assetRoot_));
+            if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
+                log("Choose a path inside this project's Assets folder.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtAnimatorDialog editor(this, assets, relative.generic_string(), &world_, selected_);
+            editor.exec();
+            scene_->update();
+        });
         file->addAction("Choose asset folder (read-only)...", this, [this] { chooseAssets(); });
         file->addSeparator();
         file->addAction("Exit", this, [this] { close(); });
