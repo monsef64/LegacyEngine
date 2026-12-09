@@ -97,6 +97,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
 #include <QSurfaceFormat>
@@ -227,11 +228,12 @@ class QtEditor final : public QMainWindow {
     QString lastPlayError_;
     QPlainTextEdit* console_ = nullptr;
     QFileSystemModel* files_ = nullptr;
-    // The Project panel (folder tree) and the Assets panel (contents of the
-    // folder chosen there) browse the same file model.
+    // The Project panel: its folder tree and the contents of the folder chosen
+    // there browse the same file model; the search field filters the contents.
     QTreeView* projectTree_ = nullptr;
     QListView* assets_ = nullptr;
     QLabel* assetPath_ = nullptr;
+    QLineEdit* assetSearch_ = nullptr;
     QToolButton* assetUp_ = nullptr;
     std::array<QDoubleSpinBox*, 9> transform_{};
     bool refreshing_ = false, dirty_ = false;
@@ -264,8 +266,8 @@ class QtEditor final : public QMainWindow {
         projectTree_->expand(root);
         browseAsset(root);
     }
-    // Shows a folder's contents in the Assets panel and selects the folder in
-    // the Project tree. Given a file, it only opens the file's folder.
+    // Shows a folder's contents next to the Project tree and selects the folder
+    // there. Given a file, it only opens the file's folder.
     void browseAsset(const QModelIndex& index) {
         const bool folder = files_->isDir(index);
         const QModelIndex target = folder ? index : index.parent();
@@ -273,6 +275,7 @@ class QtEditor final : public QMainWindow {
             return;
         }
         assets_->setRootIndex(target);
+        filterAssets();
         if (folder) {
             projectTree_->setCurrentIndex(target);
             projectTree_->scrollTo(target);
@@ -287,6 +290,19 @@ class QtEditor final : public QMainWindow {
                                 : files_->fileName(root) + " / " + relative);
         assetPath_->setToolTip(path);
         assetUp_->setEnabled(target != root && target.parent().isValid());
+    }
+    // The Project search: the rows of the current folder whose names do not
+    // contain the text are hidden. They keep their model indexes, so the asset
+    // commands are unaffected.
+    void filterAssets() {
+        const auto wanted = assetSearch_->text();
+        const auto root = assets_->rootIndex();
+        for (int row = 0; row < files_->rowCount(root); ++row) {
+            const auto index = files_->index(row, 0, root);
+            assets_->setRowHidden(row,
+                                  !wanted.isEmpty() && !files_->fileName(index).contains(
+                                                           wanted, Qt::CaseInsensitive));
+        }
     }
     // Selects an asset in the Assets panel, opening its folder first.
     void revealAsset(const QModelIndex& index) {
@@ -426,13 +442,17 @@ class QtEditor final : public QMainWindow {
         key = (std::uint64_t(entity.generation) << 32) | entity.index;
         return true;
     }
-    // A game view's editor-free setup (the legacy Game window's).
-    void configureGameView(QtSceneView& view) {
+    // A game view shows the game as it looks while it plays: none of the
+    // editor's grid, handles or object icons (the legacy Game window's setup).
+    QtEditorPreferences gamePreferences() const {
         auto preferences = preferences_;
         preferences.handles = false;
         preferences.grid.visible = false;
-        preferences.icons = false; // The Game view keeps only the Game-view icons.
-        view.setPreferences(preferences);
+        preferences.icons = false;
+        return preferences;
+    }
+    void configureGameView(QtSceneView& view) {
+        view.setPreferences(gamePreferences());
         view.setAssetRoot(assetRoot_);
         view.setShadowSettings(rendering_.shadows);
         view.playCamera =
@@ -2113,11 +2133,7 @@ class QtEditor final : public QMainWindow {
     void applyPreferences() {
         scene_->setPreferences(preferences_);
         if (gameView_) {
-            auto preferences = preferences_;
-            preferences.handles = false;
-            preferences.grid.visible = false;
-            preferences.icons = false;
-            gameView_->setPreferences(preferences);
+            gameView_->setPreferences(gamePreferences());
         }
         // Custom .toml themes (legacy format) from the engine and working
         // directories, then the built-in palettes.
@@ -2676,13 +2692,14 @@ class QtEditor final : public QMainWindow {
         history_ = std::make_unique<EditorHistory>(world_);
         setWindowTitle("LegacyEngine Qt — experimental editor");
         setDockOptions(AnimatedDocks | AllowNestedDocks | AllowTabbedDocks);
-        // Four regions, as in the reference layout: Hierarchy above
-        // Project/Console on the left, Inspector on the right (both the full
-        // height) and the Scene/Game tabs above the Assets panel in the middle.
-        // The bottom area owns neither bottom corner, so it ends where the two
-        // side columns begin. Every divider between regions is draggable.
-        setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+        // Panels as in the reference editor, their tabs along the top edge.
+        // Hierarchy fills the left above the Project panel; the Project panel
+        // runs under Hierarchy and the Scene/Game tabs up to the Inspector,
+        // which keeps the whole height on the right. Every divider between the
+        // panels is draggable, and so is the one inside the Project panel.
+        setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
         setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
+        setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
         scene_ = new QtSceneView(world_, this);
         // The Game view previews the active game camera while editing and shows
         // the game while Play is routed to it. Its own camera only serves scenes
@@ -2701,7 +2718,15 @@ class QtEditor final : public QMainWindow {
         configureGameView(*gameView_);
         gameLayout->addWidget(gameView_, 1);
         updateGameHint();
-        center_ = new QTabWidget;
+        // The Scene/Game tabs are the elastic part of the window: they ask for
+        // no more than their minimum size, so the panels keep their default
+        // share when the window is first laid out and the tabs take the rest.
+        struct Center : QTabWidget {
+            QSize sizeHint() const override {
+                return minimumSizeHint();
+            }
+        };
+        center_ = new Center;
         center_->setObjectName("qtCenter");
         center_->setDocumentMode(true);
         center_->addTab(scene_, "Scene");
@@ -2827,8 +2852,8 @@ class QtEditor final : public QMainWindow {
         files_->setIconProvider(new QtAssetIconProvider);
         files_->setReadOnly(true);
         files_->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
-        // Project: the folder tree. Choosing a folder shows its contents in the
-        // Assets panel; the two panels share the file model and its commands.
+        // Project: the folder tree on the left and, on the right, the contents
+        // of the folder chosen there with a search field above them.
         projectTree_ = new QTreeView;
         projectTree_->setObjectName("qtProjectTree");
         projectTree_->setModel(files_);
@@ -2838,9 +2863,7 @@ class QtEditor final : public QMainWindow {
         projectTree_->setAcceptDrops(false);
         projectTree_->setContextMenuPolicy(Qt::CustomContextMenu);
         projectTree_->setToolTip(
-            "Project folders. Click a folder to show its contents in the Assets panel.");
-        auto* projectDock = dock("Project", "qtProject", projectTree_, Qt::LeftDockWidgetArea);
-        splitDockWidget(hierarchyDock, projectDock, Qt::Vertical);
+            "Project folders. Click a folder to show its contents on the right.");
         connect(projectTree_, &QTreeView::clicked, this, [this](const QModelIndex& index) {
             if (files_->isDir(index)) {
                 browseAsset(index);
@@ -2857,12 +2880,10 @@ class QtEditor final : public QMainWindow {
                 &QWidget::customContextMenuRequested,
                 this,
                 [this](const QPoint& point) { showAssetMenu(*projectTree_, point); });
-
-        // Assets: the contents of the folder chosen in the Project panel.
-        auto* assetsPage = new QWidget;
-        auto* assetsLayout = new QVBoxLayout(assetsPage);
-        assetsLayout->setContentsMargins(4, 4, 4, 4);
-        assetsLayout->setSpacing(4);
+        auto* contents = new QWidget;
+        auto* contentsLayout = new QVBoxLayout(contents);
+        contentsLayout->setContentsMargins(4, 4, 4, 4);
+        contentsLayout->setSpacing(4);
         auto* pathRow = new QHBoxLayout;
         assetUp_ = new QToolButton;
         assetUp_->setObjectName("qtAssetsUp");
@@ -2875,7 +2896,14 @@ class QtEditor final : public QMainWindow {
         assetPath_->setSizePolicy(QSizePolicy::Ignored,
                                   QSizePolicy::Preferred); // Never widens the panel.
         pathRow->addWidget(assetPath_, 1);
-        assetsLayout->addLayout(pathRow);
+        assetSearch_ = new QLineEdit;
+        assetSearch_->setObjectName("qtAssetSearch");
+        assetSearch_->setPlaceholderText("Search");
+        assetSearch_->setClearButtonEnabled(true);
+        assetSearch_->setToolTip(
+            "Show only the items in this folder whose names contain the text (Ctrl+F).");
+        pathRow->addWidget(assetSearch_, 2);
+        contentsLayout->addLayout(pathRow);
         assets_ = new QListView;
         assets_->setObjectName("qtAssetsView");
         assets_->setModel(files_);
@@ -2890,8 +2918,17 @@ class QtEditor final : public QMainWindow {
         assets_->setDragEnabled(false);
         assets_->setAcceptDrops(false);
         assets_->setContextMenuPolicy(Qt::CustomContextMenu);
-        assetsLayout->addWidget(assets_, 1);
-        auto* assetsDock = dock("Assets", "qtAssets", assetsPage, Qt::BottomDockWidgetArea);
+        contentsLayout->addWidget(assets_, 1);
+        auto* projectSplit = new QSplitter(Qt::Horizontal);
+        projectSplit->setObjectName("qtProjectSplit");
+        projectSplit->setChildrenCollapsible(false);
+        projectSplit->addWidget(projectTree_);
+        projectSplit->addWidget(contents);
+        // The folder tree keeps its width; the contents take the rest.
+        projectSplit->setStretchFactor(0, 0);
+        projectSplit->setStretchFactor(1, 1);
+        projectSplit->setSizes({190, 610});
+        auto* projectDock = dock("Project", "qtProject", projectSplit, Qt::BottomDockWidgetArea);
         setAssetRoot(QDir::currentPath());
         connect(assetUp_, &QToolButton::clicked, this, [this] {
             browseAsset(assets_->rootIndex().parent());
@@ -2900,6 +2937,15 @@ class QtEditor final : public QMainWindow {
         connect(assetUp, &QShortcut::activated, this, [this] {
             browseAsset(assets_->rootIndex().parent());
         });
+        // The search shortcut belongs to the Project panel, like the other
+        // panel shortcuts; it does not take the key from other panels.
+        auto* assetFind = new QShortcut(QKeySequence("Ctrl+F"), projectDock);
+        assetFind->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(assetFind, &QShortcut::activated, this, [this] {
+            assetSearch_->setFocus(Qt::ShortcutFocusReason);
+            assetSearch_->selectAll();
+        });
+        connect(assetSearch_, &QLineEdit::textChanged, this, [this] { filterAssets(); });
         connect(assets_, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& index) {
             if (files_->isDir(index)) {
                 browseAsset(index);
@@ -2911,11 +2957,11 @@ class QtEditor final : public QMainWindow {
             showAssetMenu(*assets_, point);
         });
         assets_->setToolTip(
-            "Contents of the folder chosen in the Project panel. Double-click opens an explicit viewer/editor; double-click a folder to open it. Right-click models/prefabs to place; materials to assign. No model/prefab thumbnails are generated.");
+            "Contents of the folder chosen in the folder tree. Double-click opens an explicit viewer/editor; double-click a folder to open it. Right-click models/prefabs to place; materials to assign. No model/prefab thumbnails are generated.");
         console_ = new QPlainTextEdit;
         console_->setReadOnly(true);
         console_->setMaximumBlockCount(1000);
-        auto* consoleDock = dock("Console", "qtConsole", console_, Qt::LeftDockWidgetArea);
+        auto* consoleDock = dock("Console", "qtConsole", console_, Qt::BottomDockWidgetArea);
         tabifyDockWidget(projectDock, consoleDock);
         projectDock->raise();
         scene_->reportError = [this](const QString& message) { log("Viewport: " + message); };
@@ -2934,7 +2980,7 @@ class QtEditor final : public QMainWindow {
             Terrains::cdlodTimers = enabled;
         });
         addDockWidget(Qt::BottomDockWidgetArea, profilerDock_);
-        tabifyDockWidget(assetsDock, profilerDock_);
+        tabifyDockWidget(projectDock, profilerDock_);
         profilerDock_->hide();
         scene_->profiler = &profiler_;
         scene_->framePainted = [this] { paintEnded_ = FrameProfiler::Clock::now(); };
@@ -3443,10 +3489,15 @@ class QtEditor final : public QMainWindow {
                 rebuildHierarchy();
             }
         });
-        // Proportions of the default arrangement; the dividers stay draggable.
-        resizeDocks({hierarchyDock, projectDock}, {340, 230}, Qt::Vertical);
-        resizeDocks({hierarchyDock, inspectorDock}, {230, 330}, Qt::Horizontal);
-        resizeDocks({assetsDock}, {190}, Qt::Vertical);
+        // Proportions of the default arrangement, as in the reference editor:
+        // Hierarchy takes about a fifth of the width and the Inspector about a
+        // quarter, the Project panel about a third of the height. The Scene
+        // view takes the rest of the window and absorbs later resizing.
+        const QSize opening = openingSize();
+        resizeDocks({hierarchyDock, inspectorDock},
+                    {opening.width() * 19 / 100, opening.width() * 24 / 100},
+                    Qt::Horizontal);
+        resizeDocks({projectDock}, {opening.height() * 36 / 100}, Qt::Vertical);
         defaultLayout_ = saveState(layoutVersion);
         QSettings settings;
         const bool restored = restoreGeometry(settings.value("window/geometry").toByteArray());
@@ -3556,26 +3607,35 @@ class QtEditor final : public QMainWindow {
         if (restored && screen && available.contains(frameGeometry())) {
             return;
         }
-        const QSize wanted(qBound(1024, available.width() * 4 / 5, available.width()),
-                           qBound(680, available.height() * 9 / 10, available.height()));
-        setGeometry(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, wanted, available));
+        setGeometry(
+            QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, openingSize(), available));
+    }
+    // The size the window opens at: four fifths of the desktop's width and nine
+    // tenths of its height, and never less than 1024x680. The default panel
+    // sizes are derived from it.
+    QSize openingSize() const {
+        const auto* screen = QGuiApplication::primaryScreen();
+        if (!screen) {
+            return QSize(1024, 680);
+        }
+        const QRect available = screen->availableGeometry();
+        return QSize(qBound(1024, available.width() * 4 / 5, available.width()),
+                     qBound(680, available.height() * 9 / 10, available.height()));
     }
     // The arrangement of the window, checked by the smoke check at every window
-    // size: the left column (Hierarchy above Project/Console), the right column
-    // (Inspector, the full height) and, between them, the Scene/Game tabs above
-    // the Assets panel.
+    // size: Hierarchy above the Project panel on the left, the Scene/Game tabs
+    // above it in the middle, the Project panel running under both up to the
+    // Inspector, which keeps the whole height on the right.
     void checkLayout() {
         const auto rect = [this](QWidget* widget) {
             return QRect(widget->mapTo(this, QPoint(0, 0)), widget->size());
         };
         const auto hierarchy = rect(findChild<QDockWidget*>("qtHierarchy"));
         const auto project = rect(findChild<QDockWidget*>("qtProject"));
-        const auto console = rect(findChild<QDockWidget*>("qtConsole"));
         const auto inspector = rect(findChild<QDockWidget*>("qtInspector"));
-        const auto assets = rect(findChild<QDockWidget*>("qtAssets"));
         const auto tabs = rect(center_);
         qInfo("QT_LAYOUT: window %dx%d, minimum %dx%d; Hierarchy %d,%d %dx%d; Project %d,%d %dx%d; "
-              "Inspector %d,%d %dx%d; Scene/Game %d,%d %dx%d; Assets %d,%d %dx%d",
+              "Inspector %d,%d %dx%d; Scene/Game %d,%d %dx%d; folder tree %dx%d, contents %dx%d",
               width(),
               height(),
               minimumWidth(),
@@ -3596,20 +3656,30 @@ class QtEditor final : public QMainWindow {
               tabs.y(),
               tabs.width(),
               tabs.height(),
-              assets.x(),
-              assets.y(),
-              assets.width(),
-              assets.height());
+              projectTree_->width(),
+              projectTree_->height(),
+              assets_->width(),
+              assets_->height());
         const auto aboutEqual = [](int a, int b) { return std::abs(a - b) <= 6; };
+        // A panel's tabs are drawn above its dock, so the dock starts lower
+        // than the Scene/Game tabs and above the Project panel; a divider is
+        // that tab row plus the splitter.
+        const auto divided = [](int lower, int upper) {
+            return lower >= upper + 6 && lower <= upper + 48;
+        };
+        auto* panel = findChild<QDockWidget*>("qtProject");
         const bool arranged =
-            aboutEqual(hierarchy.left(), project.left()) &&
-            hierarchy.bottom() <= project.top() + 6 && aboutEqual(console.top(), project.top()) &&
-            aboutEqual(hierarchy.top(), inspector.top()) &&
-            aboutEqual(project.bottom(), inspector.bottom()) &&
-            aboutEqual(inspector.right(), width()) && tabs.left() >= project.right() - 6 &&
-            tabs.left() <= project.right() + 16 && assets.top() >= tabs.bottom() - 6 &&
-            aboutEqual(assets.bottom(), project.bottom()) && assets.left() >= project.right() - 6 &&
-            assets.right() <= inspector.left() + 16 && center_->count() == 2 &&
+            // The Project panel spans Hierarchy and the Scene/Game tabs.
+            hierarchy.left() <= 2 && project.left() <= 2 &&
+            aboutEqual(project.right(), tabs.right()) &&
+            aboutEqual(project.bottom(), inspector.bottom()) && inspector.right() >= width() - 2 &&
+            divided(project.top(), hierarchy.bottom()) && divided(project.top(), tabs.bottom()) &&
+            // Hierarchy and the Inspector are columns beside the Scene/Game tabs.
+            divided(hierarchy.top(), tabs.top()) && aboutEqual(hierarchy.top(), inspector.top()) &&
+            hierarchy.right() < tabs.left() && inspector.left() > tabs.right() &&
+            project.right() < inspector.left() &&
+            tabifiedDockWidgets(panel).contains(findChild<QDockWidget*>("qtConsole")) &&
+            projectTree_->width() >= 120 && assets_->width() >= 200 && center_->count() == 2 &&
             center_->tabText(0) == "Scene" && center_->tabText(1) == "Game";
         if (!arranged) {
             throw std::runtime_error("The window is not arranged as specified (see QT_LAYOUT)");
@@ -3752,6 +3822,18 @@ class QtEditor final : public QMainWindow {
                                     transform->position.x == before + 2;
                     });
                     require(restored && !dirty_, "Save/load did not preserve edited object");
+                    // The Project search hides the items that do not match.
+                    const int items = files_->rowCount(assets_->rootIndex());
+                    assetSearch_->setText(QString(16, u'z'));
+                    bool filtered = true;
+                    for (int row = 0; row < items; ++row) {
+                        filtered &= assets_->isRowHidden(row);
+                    }
+                    assetSearch_->clear();
+                    for (int row = 0; row < items; ++row) {
+                        filtered &= !assets_->isRowHidden(row);
+                    }
+                    require(filtered, "The Project search did not filter the folder");
                     qInfo(
                         "QT_SMOKE: rendering, hierarchy selection, transform, undo/redo and save/load passed");
                     center_->setCurrentWidget(gamePage_);
