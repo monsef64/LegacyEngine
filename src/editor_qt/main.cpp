@@ -83,7 +83,6 @@
 #include <QImage>
 #include <QInputDialog>
 #include <QItemSelectionModel>
-#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -284,6 +283,16 @@ class QtEditor final : public QMainWindow {
     }
     // Shows a folder's contents next to the Project tree and selects the folder
     // there. Given a file, it only opens the file's folder.
+    // Opens an item of the Project panel's contents, as a double-click or
+    // Enter does: a folder shows its contents, a file opens in its viewer or
+    // editor.
+    void openAssetItem(const QModelIndex& index) {
+        if (files_->isDir(index)) {
+            browseAsset(index);
+        } else {
+            openAsset(index);
+        }
+    }
     void browseAsset(const QModelIndex& index) {
         const bool folder = files_->isDir(index);
         const QModelIndex target = folder ? index : index.parent();
@@ -2975,21 +2984,14 @@ class QtEditor final : public QMainWindow {
             assetSearch_->selectAll();
         });
         connect(assetSearch_, &QLineEdit::textChanged, this, [this] { filterAssets(); });
-        const auto openAssetItem = [this](const QModelIndex& index) {
-            if (files_->isDir(index)) {
-                browseAsset(index);
-            } else {
-                openAsset(index);
-            }
-        };
-        connect(assets_, &QAbstractItemView::doubleClicked, this, openAssetItem);
+        connect(assets_, &QAbstractItemView::doubleClicked, this, &QtEditor::openAssetItem);
         // Enter opens the current item, as a double-click does.
         for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
             auto* enter = new QShortcut(QKeySequence(key), assets_);
             // Only while the assets have the focus: Enter belongs to a
             // button or a field that has it.
             enter->setContext(Qt::WidgetWithChildrenShortcut);
-            connect(enter, &QShortcut::activated, this, [this, openAssetItem] {
+            connect(enter, &QShortcut::activated, this, [this] {
                 openAssetItem(assets_->currentIndex());
             });
         }
@@ -3988,13 +3990,12 @@ class QtEditor final : public QMainWindow {
                         folder = files_->isDir(index) ? index : QModelIndex();
                     }
                     if (folder.isValid()) {
+                        // What Enter and a double-click call; a key cannot
+                        // be sent to the window from within the process.
                         const auto before = assets_->rootIndex();
                         assets_->setCurrentIndex(folder);
-                        assets_->setFocus();
-                        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-                        QApplication::sendEvent(assets_, &enter);
-                        require(assets_->rootIndex() == folder,
-                                "Enter did not open the asset folder");
+                        openAssetItem(assets_->currentIndex());
+                        require(assets_->rootIndex() == folder, "Opening the asset folder failed");
                         browseAsset(before);
                     }
                     qInfo(
