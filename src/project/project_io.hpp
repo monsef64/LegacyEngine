@@ -1203,7 +1203,7 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
     // Validate the document envelope before attempting property repair.
     require(document.is_object() && document.at("format") == "LegacyEngine" &&
             document.at("version").is_number_integer() && document.at("version").get<int>() >= 9 &&
-            document.at("version").get<int>() <= 34 && document.at("objects").is_array() &&
+            document.at("version").get<int>() <= 35 && document.at("objects").is_array() &&
             document.at("objects").size() <= maxObjects);
     auto tryDecode = [&](const Json& candidate, Loaded& target) {
         try {

@@ -2,9 +2,11 @@
 #include "prefabs/prefab.hpp"
 #include "terrain/terrain.hpp"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <set>
+#include <vector>
 
 namespace Terrains {
 // Painted prefab trees are ordinary derived ECS hierarchies: the usual renderer
@@ -20,10 +22,71 @@ class TreePrefabs {
         Entity root{};
         std::string error;
     };
+    struct TerrainStamp {
+        Entity entity{};
+        unsigned identity = 0, revision = 0;
+        std::uint64_t assetHash = 0;
+        Transform pose{};
+        bool hasTransform = false;
+    };
     std::map<std::string, Prototype> prototypes_;
-    bool pending_ = false;
+    std::vector<TerrainStamp> terrainState_, terrainScratch_;
+    bool hasTerrainState_ = false, pending_ = false;
     std::filesystem::path assetRoot_;
     std::string lastError_;
+    static std::uint64_t hashAsset(const std::string& asset) {
+        std::uint64_t hash = 14695981039346656037ull;
+        for (unsigned char byte : asset) {
+            hash = (hash ^ byte) * 1099511628211ull;
+        }
+        return hash ^ std::uint64_t(asset.size());
+    }
+    static bool samePose(const Transform& a, const Transform& b) {
+        return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale &&
+               a.isStatic == b.isStatic;
+    }
+    bool captureTerrainState(const World& world) {
+        terrainScratch_.clear();
+        world.eachReadOnly<Terrain>([&](Entity entity, const Terrain& terrain) {
+            if (world.has<TerrainTreeMember>(entity)) {
+                return;
+            }
+            TerrainStamp stamp;
+            stamp.entity = entity;
+            stamp.identity = terrain.data ? terrain.data->identity : 0;
+            stamp.revision = terrain.data ? terrain.data->revision : 0;
+            stamp.assetHash = hashAsset(terrain.asset);
+            if (const auto* transform = world.tryGet<Transform>(entity)) {
+                stamp.pose = *transform;
+                stamp.hasTransform = true;
+            }
+            terrainScratch_.push_back(stamp);
+        });
+        if (hasTerrainState_ && terrainScratch_.size() == terrainState_.size()) {
+            bool same = true;
+            for (std::size_t i = 0; i < terrainScratch_.size(); ++i) {
+                const auto& a = terrainScratch_[i];
+                const auto& b = terrainState_[i];
+                same &= a.entity == b.entity && a.identity == b.identity &&
+                        a.revision == b.revision && a.assetHash == b.assetHash &&
+                        a.hasTransform == b.hasTransform &&
+                        (!a.hasTransform || samePose(a.pose, b.pose));
+            }
+            if (same) {
+                return false;
+            }
+        }
+        terrainState_.swap(terrainScratch_);
+        hasTerrainState_ = true;
+        return true;
+    }
+    bool prototypeCheckDue() const {
+        const auto now = Clock::now();
+        return std::any_of(prototypes_.begin(), prototypes_.end(), [&](const auto& item) {
+            return item.second.checked == Clock::time_point{} ||
+                   now - item.second.checked >= std::chrono::seconds(1);
+        });
+    }
     static std::uint64_t id(Entity e) {
         return (std::uint64_t(e.generation) << 32) | e.index;
     }
@@ -133,12 +196,19 @@ class TreePrefabs {
     bool streaming() const {
         return pending_;
     }
-    void update(World& world, AssetManager& assets, const ProjectIO::Meshes& meshes) {
-        pending_ = false;
-        if (assetRoot_ != assets.root) {
+    // Returns true when this update propagated hierarchy changes itself.
+    bool update(World& world, AssetManager& assets, const ProjectIO::Meshes& meshes) {
+        const bool rootChanged = assetRoot_ != assets.root;
+        if (rootChanged) {
             prototypes_.clear();
             assetRoot_ = assets.root;
+            hasTerrainState_ = false;
         }
+        const bool terrainChanged = captureTerrainState(world);
+        if (!rootChanged && !terrainChanged && !pending_ && !prototypeCheckDue()) {
+            return false;
+        }
+        pending_ = false;
         std::string error;
         using Key = std::pair<std::uint64_t, std::string>;
         std::multimap<Key, Entity> existing;
@@ -250,6 +320,7 @@ class TreePrefabs {
             }
             lastError_ = std::move(error);
         }
+        return true;
     }
 };
 } // namespace Terrains

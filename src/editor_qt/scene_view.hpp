@@ -134,6 +134,18 @@ class QtSceneView final : public QOpenGLWidget {
     void setPlayMode(QtPlayMode* play) {
         play_ = play;
     }
+    void setGameView(bool gameView) {
+        if (isGameView_ == gameView) {
+            return;
+        }
+        isGameView_ = gameView;
+        if (gameView) {
+            orientationDrag_ = false;
+            orientationHover_ = false;
+            hoverAxis_ = -1;
+        }
+        update();
+    }
     void endPlayCapture();
     void beginPlayCapture();
     bool playCursorCaptured() const {
@@ -275,7 +287,7 @@ class QtSceneView final : public QOpenGLWidget {
     Vec3 lightDragOrigin_{}, lightDragAxis_{};
     float lightDragFactor_ = 1;
     bool riverPointAt(QPointF position, int& index) const;
-    bool playCaptured_ = false, playFrame_ = false;
+    bool playCaptured_ = false, playFrame_ = false, isGameView_ = false;
     QPointF playLast_{};
     void feedPlayButton(Qt::MouseButton button, bool down);
     void feedPlayKey(int key, bool down);

@@ -212,18 +212,21 @@ void QtSceneView::paintGL() {
         const int w = qRound(width() * devicePixelRatioF()),
                   h = qRound(height() * devicePixelRatioF());
         auto& renderer = backend_->renderer;
+        bool treeHierarchyUpdated = false;
         if (!assetRoot_.empty()) {
             backend_->assets.root = assetRoot_;
             renderer.setAssetRoot(assetRoot_);
             Terrains::update(world_, backend_->assets);
-            backend_->trees.update(world_, backend_->assets, meshes_);
+            treeHierarchyUpdated = backend_->trees.update(world_, backend_->assets, meshes_);
         }
         world_.eachMutable<MeshRenderer>([&](Entity, MeshRenderer& mesh) {
             if (mesh.model.empty() && mesh.mesh && mesh.mesh.index() < meshes_.size()) {
                 mesh.mesh = meshes_[mesh.mesh.index()];
             }
         });
-        updateHierarchy(world_);
+        if (!treeHierarchyUpdated) {
+            updateHierarchy(world_);
+        }
         renderer.gpuInstancing = preferences_.instancing;
         renderer.setShadowSettings(shadowSettings_);
         renderer.beginFrame();
@@ -254,7 +257,10 @@ void QtSceneView::paintGL() {
                 renderer.drawNavigation(*lines, vp);
             }
         }
-        if (playFrame_ ? preferences_.gameColliders : true) {
+        const bool showSelectionDebug =
+            isGameView_ ? (play_ && play_->active() && preferences_.gameColliders)
+                        : (playFrame_ ? preferences_.gameColliders : true);
+        if (showSelectionDebug) {
             try {
                 drawSelectionDebug(renderer, vp);
             } catch (const std::exception& error) {
@@ -267,7 +273,7 @@ void QtSceneView::paintGL() {
         }
         // The selected camera's own view, outside Play.
         cameraPreviewRect_ = {};
-        if (!playFrame_ && preferences_.cameraPreview && world_.alive(selected_) &&
+        if (!isGameView_ && !playFrame_ && preferences_.cameraPreview && world_.alive(selected_) &&
             world_.has<Camera>(selected_) && world_.has<Transform>(selected_)) {
             try {
                 drawCameraPreview(renderer);
@@ -1277,7 +1283,7 @@ void QtSceneView::drawOverlay() {
                          preferences_.iconOpacity,
                          preferences_.iconSize);
     }
-    if (playFrame_) {
+    if (playFrame_ || isGameView_) {
         return;
     }
     drawOrientation(painter);
@@ -1462,6 +1468,9 @@ std::array<QtSceneView::OrientationEnd, 6> QtSceneView::orientationEnds() const 
     return ends;
 }
 int QtSceneView::orientationAt(QPointF position) const {
+    if (isGameView_) {
+        return -1;
+    }
     const auto rect = orientationRect();
     const QPointF centre(rect.x() + rect.width() * .5, rect.y() + rect.height() * .45);
     if (std::abs(position.x() - centre.x()) <= 9 && std::abs(position.y() - centre.y()) <= 9) {
@@ -1534,7 +1543,7 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     }
     // The orientation widget owns left presses inside its corner; right-drag
     // remains viewport free-look everywhere.
-    if (event->button() == Qt::LeftButton && !playFrame_ && width() >= 100 &&
+    if (event->button() == Qt::LeftButton && !isGameView_ && !playFrame_ && width() >= 100 &&
         height() >= 100 && orientationRect().contains(event->position())) {
         orientationDrag_ = true;
         orientationDragged_ = false;
@@ -1578,8 +1587,9 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
         }
     }
     if (event->button() == Qt::RightButton && !(event->modifiers() & Qt::AltModifier)) {
-        const bool overOrientation = !playFrame_ && width() >= 100 && height() >= 100 &&
-                                     orientationRect().contains(event->position());
+        const bool overOrientation =
+            !isGameView_ && !playFrame_ && width() >= 100 && height() >= 100 &&
+            orientationRect().contains(event->position());
         int index = -1;
         auto* river = world_.tryGet<River>(selected_);
         if (!overOrientation && river && river->editCurve && river->points.size() > 2 &&
@@ -1744,7 +1754,7 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     if (ready_ && !playFrame_) {
         if (event->buttons() == Qt::NoButton) {
             // Hover help for the orientation widget.
-            const bool hover = orientationRect().contains(event->position());
+            const bool hover = !isGameView_ && orientationRect().contains(event->position());
             if (hover && !orientationHover_) {
                 orientationHover_ = true;
                 QToolTip::showText(event->globalPosition().toPoint(),
