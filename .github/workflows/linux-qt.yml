@@ -276,7 +276,9 @@ jobs:
               # The arrangement at every size the check visits: the default size,
               # 1280x800, 1100x700, 960x600, then the default size again.
               layouts = [l for l in lines if 'QT_LAYOUT:' in l]
-              verdict += layouts[:5]
+              # The controls the accessibility audit found without a name.
+              a11y = [l for l in lines if 'QT_A11Y:' in l]
+              verdict += layouts[:5] + a11y[:12]
               if name == 'plain start':
                   # The editor has no reason to quit by itself.
                   problem = None if status in (124, 137) else \
@@ -288,10 +290,11 @@ jobs:
                   outcome = 'passed'
               summary = ['%s: exit status %d (%s)' % (name, status,
                                                        problem or outcome)]
-              verdict = verdict[:10]
+              verdict = verdict[:24]
               summary += ['  ' + l.strip()[:420] for l in exited[:2] + verdict]
               rest = [l for l in lines if l.strip() and l not in exited and l not in verdict
-                      and l not in signals and l not in frames and 'QT_LAYOUT:' not in l]
+                      and l not in signals and l not in frames and 'QT_LAYOUT:' not in l
+                      and 'QT_A11Y:' not in l]
               summary += ['  ' + l.strip()[:300] for l in rest[-10:]]
               if signals or problem:
                   failed = True

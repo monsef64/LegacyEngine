@@ -56,11 +56,16 @@
 #include "project/project_io.hpp"
 #include "scene/scene_camera.hpp"
 #include "terrain/terrain_renderer.hpp"
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -94,6 +99,7 @@
 #include <QQuaternion>
 #include <QScreen>
 #include <QScrollArea>
+#include <QSet>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -101,8 +107,10 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QSurfaceFormat>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
@@ -3722,6 +3730,59 @@ class QtEditor final : public QMainWindow {
             }
         }
     }
+    // Lists the controls a screen reader cannot name, for the accessibility
+    // audit of the smoke check: controls that take input or focus and have no
+    // accessible name, text, buddy label, title or tooltip. It only reports.
+    void auditAccessibility() {
+        QSet<QWidget*> labelled;
+        for (auto* label : findChildren<QLabel*>()) {
+            if (label->buddy() && !label->text().isEmpty()) {
+                labelled.insert(label->buddy());
+            }
+        }
+        const auto takesInput = [](QWidget* widget) {
+            return qobject_cast<QAbstractButton*>(widget) ||
+                   qobject_cast<QAbstractSpinBox*>(widget) ||
+                   qobject_cast<QAbstractItemView*>(widget) || qobject_cast<QComboBox*>(widget) ||
+                   qobject_cast<QLineEdit*>(widget) || qobject_cast<QAbstractSlider*>(widget) ||
+                   qobject_cast<QTabBar*>(widget) || qobject_cast<QPlainTextEdit*>(widget) ||
+                   qobject_cast<QTextEdit*>(widget) || qobject_cast<QDockWidget*>(widget) ||
+                   qobject_cast<QToolBar*>(widget);
+        };
+        for (auto* widget : findChildren<QWidget*>()) {
+            if (!takesInput(widget) || !widget->accessibleName().isEmpty() ||
+                !widget->accessibleDescription().isEmpty() || !widget->toolTip().isEmpty() ||
+                labelled.contains(widget)) {
+                continue;
+            }
+            if (const auto* button = qobject_cast<QAbstractButton*>(widget);
+                button && !button->text().isEmpty()) {
+                continue;
+            }
+            if (const auto* bar = qobject_cast<QTabBar*>(widget)) {
+                bool named = bar->count() > 0;
+                for (int index = 0; named && index < bar->count(); ++index) {
+                    named = !bar->tabText(index).isEmpty();
+                }
+                if (named) {
+                    continue;
+                }
+            }
+            if (const auto* titled = qobject_cast<QDockWidget*>(widget)) {
+                if (!titled->windowTitle().isEmpty()) {
+                    continue;
+                }
+            }
+            if (const auto* bar = qobject_cast<QToolBar*>(widget);
+                bar && !bar->windowTitle().isEmpty()) {
+                continue;
+            }
+            qInfo("QT_A11Y: unnamed %s \"%s\"%s",
+                  widget->metaObject()->className(),
+                  widget->objectName().toUtf8().constData(),
+                  widget->isVisible() ? "" : " (hidden)");
+        }
+    }
     // Explicit opt-in CI smoke check. Runs the real window/event loop and engine
     // renderer; normal editor launches never execute this path.
     void startSmokeCheck() {
@@ -3902,6 +3963,7 @@ class QtEditor final : public QMainWindow {
                     require(scene_->contextInitializations() > state->contexts,
                             "Returning the tabs did not recreate the Qt context");
                     qInfo("QT_SMOKE: context recreation and framebuffer readback passed");
+                    auditAccessibility();
                     qInfo("QT_SMOKE: PASS");
                     timer->stop();
                     dirty_ = false;
