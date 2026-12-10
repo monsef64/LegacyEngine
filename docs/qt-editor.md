@@ -121,9 +121,12 @@ plugins and licensing before distribution.
   the default until the release integration lands.
 - Full interactive viewport/driver validation across GPUs, context recreation
   and remote desktops.
-- A Qt test package for macOS (Linux and Windows exist), production Qt
-  deployment for all platforms, accessibility/keyboard audits and performance
-  comparisons against the ImGui editor.
+- A Qt test package for macOS (Linux and Windows exist) and production Qt
+  deployment for all platforms.
+- Accessibility with real screen readers on each platform. The smoke check
+  audits control names, and keyboard access is described under [Reference
+  layout](#reference-layout); NVDA, VoiceOver and Orca have not been run.
+- Performance comparisons against the ImGui editor.
 
 Keep shipping targets intact until these items are migrated and validated.
 
@@ -157,7 +160,8 @@ with software OpenGL. This opt-in check exercises framebuffer readback, hierarch
 selection, native transform editing, undo/redo, scene save/load, context
 recreation by moving the viewport between top-level windows, the window
 arrangement at four window sizes, a moved divider with the Reset layout command, the
-Project search and the Game tab. It exits nonzero on failure or timeout and uses a temporary scene/settings directory. It does not
+Project search and the Game tab. It ends by listing the controls a screen reader cannot name,
+without failing on them. It exits nonzero on failure or timeout and uses a temporary scene/settings directory. It does not
 validate real GPU drivers, Wayland sessions, interactive gizmo accuracy, or all
 component/asset workflows; those still require manual validation.
 
@@ -1667,6 +1671,19 @@ goes to the Scene view, so a panel that had shrunk stays smaller until its
 divider is dragged or **Reset layout** is used. The Inspector is never narrower
 than 230 px, so its fields stay readable. A dragged divider keeps its place
 while the window is resized.
+
+**Keyboard and screen readers.** Every menu has a mnemonic, and the View menu
+shows or hides each panel. The toolbar's commands have tooltips naming their
+shortcuts, and the panels, views and fields carry names for screen readers. In
+the Project panel, Enter opens the current asset or folder and Alt+Up goes to
+the parent folder. Both act only while the panel has the focus, so Enter still
+belongs to a button or a text field that has it. Tab and Shift+Tab move through
+the controls, the arrow keys move within lists and tab bars, and Ctrl+Tab and
+Ctrl+Shift+Tab switch the Scene and Game tabs. The smoke check ends with an
+audit that lists the controls taking input or focus without an accessible
+name, text, buddy label, title or tooltip; the window it checks has none.
+Screen readers themselves (NVDA, VoiceOver, Orca) and a high-contrast theme
+have not been tried with the editor yet.
 
 The window position and the arrangement are saved when the editor closes. A
 saved position is used only while the whole window lies on a connected screen;
