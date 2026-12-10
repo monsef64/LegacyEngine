@@ -263,7 +263,7 @@ inline void saveAll(World& world, const AssetManager& assets) {
     });
 }
 inline void update(World& world, const AssetManager& assets) {
-    world.each<Terrain>([&](Entity, Terrain& t) {
+    world.eachMutable<Terrain>([&](Entity, Terrain& t) {
         try {
             load(t, assets);
         } catch (const std::exception& e) {

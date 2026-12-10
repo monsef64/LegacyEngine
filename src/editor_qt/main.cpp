@@ -6,6 +6,7 @@
 #include "animation/animation_component.hpp"
 #include "core/resource_budget.hpp"
 #include "core/streaming_budget.hpp"
+#include "editor/create_objects.hpp"
 #include "editor/editor_history.hpp"
 #include "editor/fix_project.hpp"
 #include "editor/object_forest.hpp"
@@ -98,6 +99,7 @@
 #include <QMessageBox>
 #include <QOpenGLContext>
 #include <QPainter>
+#include <QPalette>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPolygonF>
@@ -166,10 +168,9 @@ QIcon transportIcon(int kind) {
     return icon;
 }
 
-// Compact, theme-independent icons for the viewport tools. Axis colours match
-// the in-scene handles while the shape stays readable on either palette.
-QIcon sceneToolIcon(int tool) {
-    static const QColor axes[]{QColor(225, 82, 70), QColor(82, 190, 106), QColor(80, 145, 235)};
+// Compact viewport-tool icons use one high-contrast color from the active theme;
+// unlike the in-scene gizmo, the toolbar glyphs are not separate world axes.
+QIcon sceneToolIcon(int tool, const QColor& axisColor) {
     QIcon icon;
     for (const int size : {16, 24, 32, 48}) {
         QPixmap pixmap(size, size);
@@ -186,12 +187,12 @@ QIcon sceneToolIcon(int tool) {
                 const qreal length = std::hypot(delta.x(), delta.y());
                 const QPointF direction(delta.x() / length, delta.y() / length);
                 const QPointF normal(-direction.y(), direction.x());
-                painter.setPen(QPen(axes[axis], std::max(1.4, 2.7 * unit), Qt::SolidLine,
+                painter.setPen(QPen(axisColor, std::max(1.4, 2.7 * unit), Qt::SolidLine,
                                     Qt::RoundCap, Qt::RoundJoin));
                 const QPointF tip = ends[axis];
                 const QPointF base = tip - direction * (5.5 * unit);
                 painter.drawLine(starts[axis], base);
-                painter.setBrush(axes[axis]);
+                painter.setBrush(axisColor);
                 painter.drawPolygon(QPolygonF{tip,
                                               base + normal * (2.8 * unit),
                                               base - normal * (2.8 * unit)});
@@ -200,9 +201,9 @@ QIcon sceneToolIcon(int tool) {
             painter.setPen(QPen(QColor(245, 245, 245), std::max(1.2, 1.8 * unit)));
             painter.setBrush(QColor(70, 76, 86));
             painter.drawEllipse(QPointF(c, c), 2.7 * unit, 2.7 * unit);
-        } else if (tool == 1) { // Rotate: three coloured arcs around a pivot.
+        } else if (tool == 1) { // Rotate: three arcs around a pivot.
             for (int axis = 0; axis < 3; ++axis) {
-                painter.setPen(QPen(axes[axis], std::max(1.5, 3.0 * unit), Qt::SolidLine,
+                painter.setPen(QPen(axisColor, std::max(1.5, 3.0 * unit), Qt::SolidLine,
                                     Qt::RoundCap, Qt::RoundJoin));
                 const int start = 30 * 16 + axis * 120 * 16;
                 painter.drawArc(QRectF(c - r, c - r, 2 * r, 2 * r), start, 84 * 16);
@@ -210,15 +211,15 @@ QIcon sceneToolIcon(int tool) {
             painter.setPen(QPen(QColor(238, 241, 247), std::max(1.2, 1.7 * unit)));
             painter.setBrush(QColor(70, 76, 86));
             painter.drawEllipse(QPointF(c, c), 2.7 * unit, 2.7 * unit);
-        } else { // Scale: coloured axes with square end handles.
+        } else { // Scale: axes with square end handles.
             const QPointF starts[]{{c, c}, {c, c}, {c, c}};
             const QPointF ends[]{{size * .88, c}, {c, size * .12}, {size * .25, size * .75}};
             for (int axis = 0; axis < 3; ++axis) {
-                painter.setPen(QPen(axes[axis], std::max(1.4, 2.5 * unit), Qt::SolidLine,
+                painter.setPen(QPen(axisColor, std::max(1.4, 2.5 * unit), Qt::SolidLine,
                                     Qt::SquareCap, Qt::MiterJoin));
                 painter.drawLine(starts[axis], ends[axis]);
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(axes[axis]);
+                painter.setBrush(axisColor);
                 const qreal handle = 4.2 * unit;
                 painter.drawRect(QRectF(ends[axis].x() - handle * .5,
                                         ends[axis].y() - handle * .5,
@@ -284,6 +285,8 @@ class QtEditor final : public QMainWindow {
     QTimer* playTimer_ = nullptr;
     QElapsedTimer playClock_;
     QAction *playAction_ = nullptr, *pauseAction_ = nullptr, *stopAction_ = nullptr;
+    std::array<QAction*, 3> sceneToolActions_{};
+    QColor sceneToolIconColor_ = QtThemes::light().text;
     // Where Play shows the game.
     enum class PlayTarget { GameTab, Viewport, SeparateWindow };
     PlayTarget playTarget_ = PlayTarget::GameTab;
@@ -552,6 +555,7 @@ class QtEditor final : public QMainWindow {
         return preferences;
     }
     void configureGameView(QtSceneView& view) {
+        view.setGameView(true);
         view.setPreferences(gamePreferences());
         view.setAssetRoot(assetRoot_);
         view.setShadowSettings(rendering_.shadows);
@@ -1033,6 +1037,263 @@ class QtEditor final : public QMainWindow {
             rebuildHierarchy();
         }
     }
+    void createHierarchyObject(int type, Entity parent) {
+        if (play_.active() || !validEditorObjectType(type) || !world_.has<Transform>(parent) ||
+            (components_ && !components_->confirmPending())) {
+            return;
+        }
+        const std::size_t extra = type == 22 ? 10 : 1;
+        if (world_.entities().size() + extra > ProjectIO::maxObjects) {
+            log("Scene object limit reached");
+            return;
+        }
+        scene_->cancelManipulation();
+        const auto oldSelected = selected_;
+        const auto oldSelection = selection_;
+        auto before = world_.snapshot();
+        try {
+            const auto& parentPose = world_.get<Transform>(parent);
+            const Vec3 position =
+                parentPose.position + rotateVector(parentPose.rotation, Vec3{0, 1.5f, 0});
+            const auto& meshes = scene_->meshes(); // Grid, plane, cube, sphere, capsule, cone.
+            const auto child = createEditorObject(
+                world_, type, position, meshes[2], meshes[3], meshes[4], meshes[5], meshes[1]);
+            if (!world_.alive(child) || !::setParent(world_, child, parent)) {
+                throw std::runtime_error("Cannot create child under the selected object");
+            }
+            selected_ = child;
+            selection_ = {child};
+            updateHierarchy(world_);
+            edited();
+            rebuildHierarchy();
+            scene_->focusSelection();
+        } catch (const std::exception& error) {
+            world_.adopt(std::move(*before));
+            selected_ = oldSelected;
+            selection_ = oldSelection;
+            log("Create child failed: " + QString::fromUtf8(error.what()));
+            rebuildHierarchy();
+        }
+    }
+    void renameHierarchyObject(Entity entity) {
+        if (play_.active() || !world_.has<Transform>(entity) ||
+            (components_ && !components_->confirmPending())) {
+            return;
+        }
+        scene_->cancelManipulation();
+        const auto* current = world_.tryGet<ObjectName>(entity);
+        const bool hadName = current != nullptr;
+        const std::string previousName = current ? current->value : std::string{};
+        const QString initial = hadName ? QString::fromStdString(previousName)
+                                        : QString("Object %1").arg(entity.index);
+        bool accepted = false;
+        const QString name = QInputDialog::getText(
+            this, "Rename object", "Object name", QLineEdit::Normal, initial, &accepted);
+        const std::string replacement = name.toStdString();
+        if (!accepted || (hadName && replacement == previousName) ||
+            !world_.has<Transform>(entity)) {
+            return;
+        }
+        selected_ = entity;
+        if (std::find(selection_.begin(), selection_.end(), entity) == selection_.end()) {
+            selection_ = {entity};
+        }
+        if (auto* objectName = world_.tryGet<ObjectName>(entity)) {
+            objectName->value = replacement;
+        } else {
+            world_.add(entity, ObjectName{replacement});
+        }
+        edited();
+        rebuildHierarchy();
+    }
+    void unparentHierarchySelection() {
+        if (play_.active() || (components_ && !components_->confirmPending())) {
+            return;
+        }
+        scene_->cancelManipulation();
+        normalizeSelection();
+        const auto roots = QtSelection::roots(world_, selection_);
+        if (std::none_of(roots.begin(), roots.end(), [&](Entity entity) {
+                return getParent(world_, entity) != Entity{};
+            })) {
+            return;
+        }
+        auto before = world_.snapshot();
+        try {
+            for (auto entity : roots) {
+                if (!::setParent(world_, entity, {})) {
+                    throw std::runtime_error("Cannot unparent selected object");
+                }
+            }
+            edited();
+            rebuildHierarchy();
+        } catch (const std::exception& error) {
+            world_.adopt(std::move(*before));
+            log("Unparent failed: " + QString::fromUtf8(error.what()));
+            rebuildHierarchy();
+        }
+    }
+    void deleteHierarchySelection() {
+        if (play_.active()) {
+            log("Stop Play before deleting the selection: the Play scene is not the edit scene.");
+            return;
+        }
+        if (components_ && !components_->confirmPending()) {
+            return;
+        }
+        normalizeSelection();
+        if (!world_.alive(selected_)) {
+            return;
+        }
+        scene_->cancelManipulation();
+        const auto roots = QtSelection::roots(world_, selection_);
+        for (auto entity : roots) {
+            destroyHierarchy(world_, entity);
+        }
+        selected_ = {};
+        selection_.clear();
+        edited();
+        rebuildHierarchy();
+    }
+    void createVehicleWheelMeshes(Entity vehicle) {
+        if (play_.active() || !world_.has<Vehicle>(vehicle) ||
+            (components_ && !components_->confirmPending())) {
+            return;
+        }
+        scene_->cancelManipulation();
+        const auto beforeCount = world_.entities().size();
+        auto before = world_.snapshot();
+        try {
+            Vehicles::createWheelMeshes(world_, vehicle, scene_->meshes()[3]);
+            if (world_.entities().size() != beforeCount) {
+                updateHierarchy(world_);
+                edited();
+                rebuildHierarchy();
+            }
+        } catch (const std::exception& error) {
+            world_.adopt(std::move(*before));
+            log("Create wheel meshes failed: " + QString::fromUtf8(error.what()));
+            rebuildHierarchy();
+        }
+    }
+    void showHierarchyContextMenu(const QPoint& position) {
+        auto* item = hierarchy_->itemAt(position);
+        if (!item) {
+            return;
+        }
+        const Entity context{std::uint16_t(item->data(0, Qt::UserRole).toUInt()),
+                             std::uint16_t(item->data(0, Qt::UserRole + 1).toUInt())};
+        if (!world_.has<Transform>(context) || world_.has<TerrainTreeMember>(context)) {
+            return;
+        }
+        if (!play_.active() && components_ && !components_->confirmPending()) {
+            rebuildHierarchy();
+            return;
+        }
+        const auto previousBatch = hierarchy_->selectedItems();
+        const bool clickedSelected =
+            std::find(previousBatch.begin(), previousBatch.end(), item) != previousBatch.end();
+        refreshing_ = true;
+        if (!clickedSelected) {
+            hierarchy_->clearSelection();
+            hierarchy_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+            item->setSelected(true);
+        } else {
+            hierarchy_->setCurrentItem(item, 0, QItemSelectionModel::NoUpdate);
+        }
+        refreshing_ = false;
+        scene_->cancelManipulation();
+        selection_.clear();
+        for (auto* selectedItem : hierarchy_->selectedItems()) {
+            selection_.push_back(
+                {std::uint16_t(selectedItem->data(0, Qt::UserRole).toUInt()),
+                 std::uint16_t(selectedItem->data(0, Qt::UserRole + 1).toUInt())});
+        }
+        selection_ = QtSelection::clean(world_, selection_);
+        selected_ = context;
+        if (std::find(selection_.begin(), selection_.end(), context) == selection_.end()) {
+            selection_.push_back(context);
+        }
+        scene_->setSelection(selected_, selection_);
+        refreshInspector();
+
+        const bool canEdit = !play_.active();
+        QMenu menu(this);
+        auto* createChild = menu.addMenu("Create child");
+        auto addCreateAction = [](QMenu* target, const char* label, int type) {
+            auto* action = target->addAction(QString::fromUtf8(label));
+            action->setData(type);
+        };
+        auto* audio = createChild->addMenu("Audio");
+        addCreateAction(audio, "Audio Source", 6);
+        auto* cameras = createChild->addMenu("Cameras");
+        addCreateAction(cameras, "Camera", 5);
+        addCreateAction(cameras, "FPS", 13);
+        addCreateAction(cameras, "TPS", 24);
+        addCreateAction(createChild, "Character Controller", 12);
+        addCreateAction(createChild, "Empty GameObject", 0);
+        auto* environment = createChild->addMenu("Environment");
+        addCreateAction(environment, "Clouds", 19);
+        addCreateAction(environment, "Fog", 20);
+        addCreateAction(environment, "River", 21);
+        addCreateAction(environment, "Skybox", 11);
+        addCreateAction(environment, "Terrain", 18);
+        addCreateAction(environment, "Water", 23);
+        addCreateAction(createChild, "Laser", 16);
+        auto* lights = createChild->addMenu("Lights");
+        addCreateAction(lights, "DirectionalLight", 7);
+        addCreateAction(lights, "PointLight", 8);
+        addCreateAction(lights, "SpotLight", 9);
+        addCreateAction(createChild, "LightShafts", 17);
+        addCreateAction(createChild, "Particles", 15);
+        addCreateAction(createChild, "Raycast", 14);
+        auto* shapes = createChild->addMenu("Shape");
+        addCreateAction(shapes, "Capsule", 1);
+        addCreateAction(shapes, "Cone", 2);
+        addCreateAction(shapes, "Cube", 3);
+        addCreateAction(shapes, "Plane", 10);
+        addCreateAction(shapes, "Sphere", 4);
+        addCreateAction(createChild, "Vehicle", 22);
+        createChild->setEnabled(canEdit);
+
+        menu.addSeparator();
+        auto* rename = menu.addAction("Rename...");
+        rename->setShortcut(QKeySequence(Qt::Key_F2));
+        auto* duplicate = menu.addAction("Duplicate");
+        auto* unparent = menu.addAction("Unparent");
+        const auto roots = QtSelection::roots(world_, selection_);
+        unparent->setEnabled(canEdit && std::any_of(roots.begin(), roots.end(), [&](Entity entity) {
+                               return getParent(world_, entity) != Entity{};
+                           }));
+        QAction* wheelMeshes = nullptr;
+        if (world_.has<Vehicle>(context)) {
+            wheelMeshes = menu.addAction("Create wheel meshes");
+        }
+        auto* remove = menu.addAction("Delete");
+        rename->setEnabled(canEdit);
+        duplicate->setEnabled(canEdit && !selection_.empty());
+        if (wheelMeshes) {
+            wheelMeshes->setEnabled(canEdit);
+        }
+        remove->setEnabled(canEdit && !selection_.empty());
+        QAction* chosen = menu.exec(hierarchy_->viewport()->mapToGlobal(position));
+        if (!chosen) {
+            return;
+        }
+        if (chosen == rename) {
+            renameHierarchyObject(context);
+        } else if (chosen == duplicate) {
+            duplicateSelection();
+        } else if (chosen == unparent) {
+            unparentHierarchySelection();
+        } else if (chosen == wheelMeshes) {
+            createVehicleWheelMeshes(context);
+        } else if (chosen == remove) {
+            deleteHierarchySelection();
+        } else if (chosen->data().isValid()) {
+            createHierarchyObject(chosen->data().toInt(), context);
+        }
+    }
     void chooseParent() {
         if (!components_->confirmPending()) {
             return;
@@ -1448,8 +1709,7 @@ class QtEditor final : public QMainWindow {
         auto entity = world_.create();
         world_.add(entity, ObjectName{name.toStdString()});
         world_.add(entity, Transform{{0, .5f, 0}});
-        world_.add(entity,
-                   MeshRenderer{scene_->meshes().at(std::size_t(mesh)), {.58f, .76f, .91f}});
+        world_.add(entity, MeshRenderer{scene_->meshes().at(std::size_t(mesh))});
         selected_ = entity;
         adoptIntoEditingPrefab(entity);
         edited();
@@ -2278,17 +2538,30 @@ class QtEditor final : public QMainWindow {
                 return entry.path.string() == preferences_.customTheme;
             });
         const auto& builtin = QtThemes::builtin();
+        QColor iconColor = qApp->palette().color(QPalette::ButtonText);
         if (found != custom.end()) {
             qApp->setStyleSheet(QtThemes::styleSheet(found->colors));
+            iconColor = QColor(QtThemes::hex(found->colors.text, found->colors.window));
         } else if (preferences_.theme >= 3 && preferences_.theme < 3 + int(builtin.size())) {
-            qApp->setStyleSheet(
-                QtThemes::styleSheet(builtin[size_t(preferences_.theme - 3)].second));
+            const auto& colors = builtin[size_t(preferences_.theme - 3)].second;
+            qApp->setStyleSheet(QtThemes::styleSheet(colors));
+            iconColor = QColor(QtThemes::hex(colors.text, colors.window));
         } else if (preferences_.theme == 0) {
-            qApp->setStyleSheet(QtThemes::styleSheet(QtThemes::light()));
+            const auto colors = QtThemes::light();
+            qApp->setStyleSheet(QtThemes::styleSheet(colors));
+            iconColor = QColor(QtThemes::hex(colors.text, colors.window));
         } else if (preferences_.theme == 1) {
-            qApp->setStyleSheet(QtThemes::styleSheet(QtThemes::dark()));
+            const auto colors = QtThemes::dark();
+            qApp->setStyleSheet(QtThemes::styleSheet(colors));
+            iconColor = QColor(QtThemes::hex(colors.text, colors.window));
         } else {
             qApp->setStyleSheet({});
+        }
+        sceneToolIconColor_ = iconColor;
+        for (int i = 0; i < int(sceneToolActions_.size()); ++i) {
+            if (sceneToolActions_[size_t(i)]) {
+                sceneToolActions_[size_t(i)]->setIcon(sceneToolIcon(i, sceneToolIconColor_));
+            }
         }
     }
     void editorPreferences() {
@@ -2639,6 +2912,79 @@ class QtEditor final : public QMainWindow {
             QMessageBox::warning(this, "Backup failed", QString::fromUtf8(error.what()));
         }
     }
+    std::pair<std::filesystem::path, std::size_t>
+    repairProjectDocuments(const std::filesystem::path& project,
+                           std::filesystem::path assetsRoot,
+                           bool recoverProjectDocument,
+                           const std::filesystem::path& existingBackup = {}) {
+        const auto backup = existingBackup.empty() ? backupProject(project) : existingBackup;
+        if (recoverProjectDocument) {
+            std::string assetDirectory, error;
+            if (!::fixProjectFile(project, scene_->meshes(), assetDirectory, error)) {
+                throw std::runtime_error("Project document could not be repaired: " + error);
+            }
+            assetsRoot =
+                project.parent_path() /
+                std::filesystem::u8path(assetDirectory.empty() ? "Assets" : assetDirectory);
+        }
+        AssetManager assets;
+        assets.root = std::move(assetsRoot);
+        const auto repairedAssets =
+            fixProjectAssets(assets, scene_->meshes(), recoverProjectDocument);
+        return {backup, repairedAssets};
+    }
+    bool repairRecentProject(const QString& pathText) {
+        const auto project = std::filesystem::absolute(
+            std::filesystem::u8path(pathText.toStdString())).lexically_normal();
+        if (AssetManager::extension(project) != ".legacy" ||
+            !std::filesystem::is_regular_file(project)) {
+            QMessageBox::warning(this,
+                                 "Fix project failed",
+                                 "Choose an existing LegacyEngine project from the recent list.");
+            return false;
+        }
+        if (QMessageBox::question(
+                this,
+                "Repair recent project?",
+                "Create a full project backup, recover invalid authored properties in the project "
+                "document, then run the existing repair on supported .level and .prefab assets? "
+                "Corrupt or unsupported document envelopes cannot be guessed at. Repair is not "
+                "undoable with scene Undo.",
+                QMessageBox::Yes | QMessageBox::Cancel,
+                QMessageBox::Cancel) != QMessageBox::Yes) {
+            return false;
+        }
+        try {
+            const bool sameProject =
+                !projectFile_.empty() &&
+                std::filesystem::weakly_canonical(project) ==
+                    std::filesystem::weakly_canonical(projectFile_);
+            const auto backup = backupProject(project);
+            if (sameProject) {
+                if (play_.active()) {
+                    stopPlay();
+                }
+                if (!exitPrefabMode(true) || !saveProject()) {
+                    return false;
+                }
+            }
+            const auto repaired = repairProjectDocuments(project, {}, true, backup);
+            QMessageBox::information(
+                this,
+                "Repair complete",
+                QString("Project recovery finished. Repaired %1 scene/prefab asset document(s).\n\n"
+                        "Backup: %2")
+                    .arg(qulonglong(repaired.second))
+                    .arg(QString::fromStdString(repaired.first.u8string())));
+            if (levels_ && sameProject) {
+                levels_->refreshLevels();
+            }
+            return true;
+        } catch (const std::exception& error) {
+            QMessageBox::warning(this, "Fix project failed", QString::fromUtf8(error.what()));
+            return false;
+        }
+    }
     void repairProject() {
         if (projectFile_.empty()) {
             QMessageBox::information(this, "Fix project", "Open or create a project first.");
@@ -2656,12 +3002,9 @@ class QtEditor final : public QMainWindow {
             return;
         }
         try {
-            const auto backup = backupProject(projectFile_);
-            AssetManager assets;
-            assets.root = assetRoot_;
-            fixProjectAssets(assets, scene_->meshes());
-            log("Project asset repair finished. Backup: " +
-                QString::fromStdString(backup.u8string()));
+            const auto repaired = repairProjectDocuments(projectFile_, assetRoot_, false);
+            log("Project asset repair finished (" + QString::number(qulonglong(repaired.second)) +
+                " changed). Backup: " + QString::fromStdString(repaired.first.u8string()));
             levels_->refreshLevels();
         } catch (const std::exception& error) {
             QMessageBox::warning(this, "Fix project failed", QString::fromUtf8(error.what()));
@@ -3495,8 +3838,10 @@ class QtEditor final : public QMainWindow {
         const char* toolNames[]{"Move", "Rotate", "Scale"};
         const char* toolHints[]{"Move tool (W)", "Rotate tool (E)", "Scale tool (R)"};
         for (int i = 0; i < 3; ++i) {
-            auto* action = tools->addAction(sceneToolIcon(i), QString::fromUtf8(toolNames[i]));
+            auto* action = tools->addAction(
+                sceneToolIcon(i, sceneToolIconColor_), QString::fromUtf8(toolNames[i]));
             toolActions[i] = action;
+            sceneToolActions_[size_t(i)] = action;
             action->setCheckable(true);
             if (auto* button = qobject_cast<QToolButton*>(tools->widgetForAction(action))) {
                 button->setToolButtonStyle(Qt::ToolButtonIconOnly);
@@ -3562,34 +3907,7 @@ class QtEditor final : public QMainWindow {
         focus->setToolTip("Frame the selected objects in the Scene view (F).");
         connect(focus, &QAction::triggered, this, [this] { scene_->focusSelection(); });
         auto* deleteSelected = tools->addAction("Delete selected", this, [this] {
-            if (play_.active()) { // Deleting edits the document; prefab mode allows it.
-                log("Stop Play before deleting the selection: the Play scene is not the edit scene.");
-                return;
-            }
-            if (components_ && !components_->confirmPending()) {
-                return;
-            }
-            if (world_.alive(selected_)) {
-                // Delete the selected subtree; authored children never become orphans.
-                scene_->cancelManipulation();
-                normalizeSelection();
-                std::vector<Entity> pending = QtSelection::roots(world_, selection_);
-                for (std::size_t i = 0; i < pending.size(); ++i) {
-                    const auto parent = pending[i];
-                    world_.eachReadOnly<Parent>([&](Entity e, const Parent& value) {
-                        if (value.entity == parent &&
-                            std::find(pending.begin(), pending.end(), e) == pending.end()) {
-                            pending.push_back(e);
-                        }
-                    });
-                }
-                for (auto it = pending.rbegin(); it != pending.rend(); ++it) {
-                    world_.destroy(*it);
-                }
-                selected_ = {};
-                edited();
-                rebuildHierarchy();
-            }
+            deleteHierarchySelection();
         });
         // Delete removes the selection while the Scene or Hierarchy has focus,
         // as in the legacy editor; text fields keep the key for editing.
@@ -3670,6 +3988,11 @@ class QtEditor final : public QMainWindow {
                 this,
                 [hierarchyChanged](QTreeWidgetItem*, QTreeWidgetItem*) { hierarchyChanged(); });
         connect(hierarchy_, &QTreeWidget::itemSelectionChanged, this, hierarchyChanged);
+        hierarchy_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(hierarchy_,
+                &QWidget::customContextMenuRequested,
+                this,
+                [this](const QPoint& position) { showHierarchyContextMenu(position); });
         connect(name_, &QLineEdit::editingFinished, this, [this] {
             if (refreshing_) {
                 return;
@@ -3745,9 +4068,13 @@ class QtEditor final : public QMainWindow {
         auto* create = new QPushButton("New project...");
         auto* open = new QPushButton("Open project...");
         auto* openRecent = new QPushButton("Open selected recent project");
+        auto* repairRecent = new QPushButton("Repair selected recent project...");
+        repairRecent->setToolTip(
+            "Create a full backup, recover invalid project properties, then repair supported "
+            ".level and .prefab assets.");
         auto* clear = new QPushButton("Clear recent list");
         auto* cancel = new QPushButton("Continue in editor");
-        for (auto* button : {create, open, openRecent, clear, cancel}) {
+        for (auto* button : {create, open, openRecent, repairRecent, clear, cancel}) {
             layout->addWidget(button);
         }
         connect(create, &QPushButton::clicked, &dialog, [&] {
@@ -3767,7 +4094,38 @@ class QtEditor final : public QMainWindow {
                 dialog.accept();
             }
         };
+        auto updateRecentActions = [recent, openRecent, repairRecent] {
+            const auto* item = recent->currentItem();
+            const bool available = item && (item->flags() & Qt::ItemIsEnabled);
+            openRecent->setEnabled(available);
+            const auto path = available
+                                  ? std::filesystem::u8path(
+                                        item->data(Qt::UserRole).toString().toStdString())
+                                  : std::filesystem::path{};
+            repairRecent->setEnabled(available && AssetManager::extension(path) == ".legacy");
+        };
+        connect(recent,
+                &QListWidget::currentItemChanged,
+                &dialog,
+                [updateRecentActions](QListWidgetItem*, QListWidgetItem*) {
+                    updateRecentActions();
+                });
+        updateRecentActions();
         connect(openRecent, &QPushButton::clicked, &dialog, selected);
+        connect(repairRecent, &QPushButton::clicked, &dialog, [&] {
+            const auto* item = recent->currentItem();
+            if (!item || !(item->flags() & Qt::ItemIsEnabled)) {
+                return;
+            }
+            const auto path = item->data(Qt::UserRole).toString();
+            if (repairRecentProject(path)) {
+                const auto* current = recent->currentItem();
+                if (current) {
+                    const auto exact = current->data(Qt::UserRole).toString();
+                    current->setText(exact + " (repaired)");
+                }
+            }
+        });
         connect(recent, &QListWidget::itemDoubleClicked, &dialog, [&](QListWidgetItem*) {
             selected();
         });
