@@ -25,7 +25,7 @@ move(const AssetManager& assets, const std::string& source, const std::string& d
     if (extension == ".level" || extension == ".legacy" ||
         (source.size() >= 12 && source.compare(source.size() - 12, 12, ".import.json") == 0)) {
         throw std::runtime_error(
-            "Scene/project files and independent import sidecars are not supported by this action");
+            "Level/project files and independent import sidecars are not supported by this action");
     }
     if (extension != AssetManager::extension(destination)) {
         throw std::runtime_error("Keep the existing file extension");

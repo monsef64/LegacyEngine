@@ -252,13 +252,13 @@ class QtComponentPanel final : public QWidget {
                     "Physics: mass, drag and velocities are validated on Apply. Kinematic bodies are controlled by authored motion rather than dynamic simulation.";
             } else if (name == "Camera") {
                 guidance =
-                    "Camera: viewport is normalized X/Y/width/height, not RGBA. Target object is selected separately using generation-safe scene handles.";
+                    "Camera: viewport is normalized X/Y/width/height, not RGBA. Target object is selected separately using generation-safe level handles.";
             } else if (name == "AudioSource") {
                 guidance =
-                    "Audio: select a project-relative clip. Editing is draft-only; the explicit audition action previews the raw clip without running scene audio.";
+                    "Audio: select a project-relative clip. Editing is draft-only; the explicit audition action previews the raw clip without running level audio.";
             } else if (name == "Raycast") {
                 guidance =
-                    "Query: select line, line-of-sight fan or sphere overlap. Query layers use the project registry; the explicit preview action runs the query on a frozen scene snapshot.";
+                    "Query: select line, line-of-sight fan or sphere overlap. Query layers use the project registry; the explicit preview action runs the query on a frozen level snapshot.";
             } else {
                 guidance =
                     "Component properties are draft-only until Apply. Specialized asset, terrain, and animation tools are available from their dedicated editor panels.";
@@ -373,9 +373,9 @@ class QtComponentPanel final : public QWidget {
         layout->addWidget(guidance_);
         referenceLabel_ = new QLabel;
         reference_ = new QComboBox;
-        reference_->setAccessibleName("Draft scene reference");
+        reference_->setAccessibleName("Draft level reference");
         reference_->setToolTip(
-            "Draft-only scene reference. IDs include generations. Missing targets are cleared on Apply. Choose source bone/node explicitly to load skeleton metadata.");
+            "Draft-only level reference. IDs include generations. Missing targets are cleared on Apply. Choose source bone/node explicitly to load skeleton metadata.");
         referenceLabel_->hide();
         reference_->hide();
         layout->addWidget(referenceLabel_);
@@ -587,7 +587,7 @@ class QtComponentPanel final : public QWidget {
                     if (QMessageBox::question(
                             this,
                             "Reset component draft",
-                            "Replace this component draft with defaults? Nothing changes in the scene until Apply.",
+                            "Replace this component draft with defaults? Nothing changes in the level until Apply.",
                             QMessageBox::Yes | QMessageBox::Cancel,
                             QMessageBox::Cancel) != QMessageBox::Yes) {
                         return;

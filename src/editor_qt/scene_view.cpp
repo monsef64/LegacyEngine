@@ -33,6 +33,7 @@
 #include <QWheelEvent>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <exception>
 #include <limits>
 #include <map>
@@ -322,6 +323,73 @@ Vec3 axisVector(int axis) {
 }
 float& axisValue(Vec3& value, int axis) {
     return axis == 0 ? value.x : axis == 1 ? value.y : value.z;
+}
+// Keep viewport axis artwork separate from endpoint construction and hit testing:
+// the projected endpoints remain the interaction geometry for both gizmos.
+void drawOutlinedAxisArrow(QPainter& painter,
+                           QPointF origin,
+                           QPointF tip,
+                           const QColor& color,
+                           qreal strokeWidth,
+                           qreal headScale,
+                           qreal minHeadLength,
+                           qreal maxHeadLength) {
+    const QPointF delta = tip - origin;
+    const qreal length = std::hypot(delta.x(), delta.y());
+    if (length <= 1e-3) {
+        return;
+    }
+    const QPointF direction = delta / length;
+    const QPointF perpendicular(-direction.y(), direction.x());
+    const qreal headLength =
+        std::min(length * .45, std::clamp(length * headScale, minHeadLength, maxHeadLength));
+    const QPointF base = tip - direction * headLength;
+    QPolygonF head;
+    head << tip << base + perpendicular * (headLength * .46)
+         << base - perpendicular * (headLength * .46);
+
+    const QColor outline(18, 21, 27, 230);
+    painter.save();
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(outline, strokeWidth + 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawLine(origin, base);
+    painter.setPen(QPen(color, strokeWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawLine(origin, base);
+    painter.setBrush(color);
+    painter.setPen(QPen(outline, 1.25));
+    painter.drawPolygon(head);
+    painter.restore();
+}
+QPointF orientationWidgetCenter(const QRectF& rect) {
+    // Keep the compact axis artwork tucked into the top-right of its larger
+    // hit region, matching the classic scene-view orientation indicator.
+    return {rect.right() - 44, rect.top() + 44};
+}
+void drawTransformAxisGizmo(QPainter& painter,
+                            QPointF origin,
+                            const std::array<QPointF, 3>& ends,
+                            const std::array<bool, 3>& visible,
+                            const std::array<QColor, 3>& colors,
+                            int dragAxis,
+                            int hoverAxis) {
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!visible[size_t(axis)]) {
+            continue;
+        }
+        const QColor color = axis == dragAxis || axis == hoverAxis ? QColor(255, 219, 90)
+                                                                   : colors[size_t(axis)];
+        drawOutlinedAxisArrow(painter, origin, ends[size_t(axis)], color, 3.4, .18, 8, 19);
+    }
+
+    // The outlined center cube remains a direct visual cue for the free-move
+    // handle; its clickable area is still owned by handleAt().
+    const bool active = dragAxis == 6 || hoverAxis == 6;
+    const QRectF cube(origin.x() - 10, origin.y() - 10, 20, 20);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(QColor(18, 21, 27, 235), 3));
+    painter.drawRect(cube);
+    painter.setPen(QPen(active ? QColor(255, 219, 90) : QColor(235, 242, 250, 245), 1.25));
+    painter.drawRect(cube.adjusted(1, 1, -1, -1));
 }
 } // namespace
 void QtSceneView::setSelection(Entity entity, const std::vector<Entity>& batch) {
@@ -1365,7 +1433,8 @@ void QtSceneView::drawOverlay() {
         return;
     }
     painter.setOpacity(preferences_.handleOpacity);
-    const QColor colors[]{QColor(238, 91, 85), QColor(99, 210, 110), QColor(87, 163, 246)};
+    const std::array<QColor, 3> colors{
+        QColor(238, 91, 85), QColor(99, 210, 110), QColor(87, 163, 246)};
     if (tool_ == Tool::Rotate) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(dragAxis_ == 7 || hoverAxis_ == 7 ? QColor(255, 219, 90, 75)
@@ -1392,40 +1461,45 @@ void QtSceneView::drawOverlay() {
             painter.setBrush(color);
             painter.drawPolygon(planes_[plane]);
         }
-        for (int axis = 0; axis < 3; ++axis) {
-            auto& end = gizmoEnds_[axis];
-            if (!gizmoVisible_[axis]) {
-                continue;
+        if (tool_ == Tool::Move) {
+            drawTransformAxisGizmo(
+                painter, gizmoOrigin_, gizmoEnds_, gizmoVisible_, colors, dragAxis_, hoverAxis_);
+        } else {
+            for (int axis = 0; axis < 3; ++axis) {
+                auto& end = gizmoEnds_[axis];
+                if (!gizmoVisible_[axis]) {
+                    continue;
+                }
+                const auto color = axis == dragAxis_ || axis == hoverAxis_ ? QColor(255, 219, 90)
+                                                                            : colors[axis];
+                painter.setPen(QPen(color.darker(190), 8));
+                painter.drawLine(gizmoOrigin_, end);
+                painter.setPen(QPen(color.lighter(125), 4));
+                painter.drawLine(gizmoOrigin_, end);
+                QLinearGradient gloss(end - QPointF(0, 6), end + QPointF(0, 6));
+                gloss.setColorAt(0, color.lighter(180));
+                gloss.setColorAt(.45, color.lighter(120));
+                gloss.setColorAt(.55, color);
+                gloss.setColorAt(1, color.darker(150));
+                painter.setBrush(gloss);
+                painter.setPen(QPen(color.darker(180), 1));
+                if (tool_ == Tool::Scale) {
+                    painter.drawRect(QRectF(end - QPointF(7, 7), QSizeF(14, 14)));
+                } else {
+                    painter.drawEllipse(end, 7, 7);
+                }
+                painter.setPen(Qt::white);
+                painter.drawText(end + QPointF(8, -8), QString(QChar('X' + axis)));
             }
-            const auto color = axis == dragAxis_ || axis == hoverAxis_ ? QColor(255, 219, 90)
-                                                                        : colors[axis];
-            painter.setPen(QPen(color.darker(190), 8));
-            painter.drawLine(gizmoOrigin_, end);
-            painter.setPen(QPen(color.lighter(125), 4));
-            painter.drawLine(gizmoOrigin_, end);
-            QLinearGradient gloss(end - QPointF(0, 6), end + QPointF(0, 6));
-            gloss.setColorAt(0, color.lighter(180));
-            gloss.setColorAt(.45, color.lighter(120));
-            gloss.setColorAt(.55, color);
-            gloss.setColorAt(1, color.darker(150));
-            painter.setBrush(gloss);
-            painter.setPen(QPen(color.darker(180), 1));
-            if (tool_ == Tool::Scale) {
-                painter.drawRect(QRectF(end - QPointF(7, 7), QSizeF(14, 14)));
-            } else {
-                painter.drawEllipse(end, 7, 7);
-            }
-            painter.setPen(Qt::white);
-            painter.drawText(end + QPointF(8, -8), QString(QChar('X' + axis)));
+            QLinearGradient center(gizmoOrigin_ - QPointF(0, 7), gizmoOrigin_ + QPointF(0, 7));
+            center.setColorAt(0, Qt::white);
+            center.setColorAt(.5, dragAxis_ == 6 || hoverAxis_ == 6 ? QColor(255, 219, 90)
+                                                                    : QColor(170, 191, 214));
+            center.setColorAt(1, QColor(80, 100, 125));
+            painter.setBrush(center);
+            painter.setPen(QPen(QColor(40, 55, 75), 1));
+            painter.drawRect(QRectF(gizmoOrigin_ - QPointF(6, 6), QSizeF(12, 12)));
         }
-        QLinearGradient center(gizmoOrigin_ - QPointF(0, 7), gizmoOrigin_ + QPointF(0, 7));
-        center.setColorAt(0, Qt::white);
-        center.setColorAt(.5, dragAxis_ == 6 || hoverAxis_ == 6 ? QColor(255, 219, 90)
-                                                                : QColor(170, 191, 214));
-        center.setColorAt(1, QColor(80, 100, 125));
-        painter.setBrush(center);
-        painter.setPen(QPen(QColor(40, 55, 75), 1));
-        painter.drawRect(QRectF(gizmoOrigin_ - QPointF(6, 6), QSizeF(12, 12)));
     }
     painter.setPen(Qt::white);
     const auto space = space_ == Space::Local ? QString("Local") : QString("World");
@@ -1441,7 +1515,8 @@ QRectF QtSceneView::orientationRect() const {
 }
 std::array<QtSceneView::OrientationEnd, 6> QtSceneView::orientationEnds() const {
     const auto rect = orientationRect();
-    const QPointF centre(rect.x() + rect.width() * .5, rect.y() + rect.height() * .45);
+    const QPointF centre = orientationWidgetCenter(rect);
+    const qreal axisLength = std::min(27.0, rect.width() * .21);
     const Vec3 right = camera_.right(), up = camera_.up();
     const Vec3 eye = normalize(camera_.position() - camera_.target);
     std::array<OrientationEnd, 6> ends{};
@@ -1462,7 +1537,8 @@ std::array<QtSceneView::OrientationEnd, 6> QtSceneView::orientationEnds() const 
                 axis,
                 sign,
                 dot(v, eye),
-                QPointF(centre.x() + dot(v, right) * 36, centre.y() - dot(v, up) * 36)};
+                QPointF(centre.x() + dot(v, right) * axisLength,
+                        centre.y() - dot(v, up) * axisLength)};
         }
     }
     return ends;
@@ -1472,7 +1548,7 @@ int QtSceneView::orientationAt(QPointF position) const {
         return -1;
     }
     const auto rect = orientationRect();
-    const QPointF centre(rect.x() + rect.width() * .5, rect.y() + rect.height() * .45);
+    const QPointF centre = orientationWidgetCenter(rect);
     if (std::abs(position.x() - centre.x()) <= 9 && std::abs(position.y() - centre.y()) <= 9) {
         return 6;
     }
@@ -1494,7 +1570,7 @@ void QtSceneView::drawOrientation(QPainter& painter) {
         return;
     }
     const auto rect = orientationRect();
-    const QPointF centre(rect.x() + rect.width() * .5, rect.y() + rect.height() * .45);
+    const QPointF centre = orientationWidgetCenter(rect);
     auto ends = orientationEnds();
     std::stable_sort(
         ends.begin(), ends.end(), [](const OrientationEnd& a, const OrientationEnd& b) {
@@ -1509,25 +1585,36 @@ void QtSceneView::drawOrientation(QPainter& painter) {
     for (const auto& end : ends) {
         // Positive axes carry the colour and the label; negative ones are grey.
         const QColor color = end.sign > 0 ? colors[size_t(end.axis)] : QColor(190, 190, 190);
-        painter.setPen(QPen(color, 3));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawLine(centre, end.screen);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(color);
-        painter.drawEllipse(end.screen, 7, 7);
+        drawOutlinedAxisArrow(painter, centre, end.screen, color, 2.4, .32, 5.5, 10);
         if (end.sign > 0) {
-            painter.setPen(QColor(240, 240, 240));
-            painter.drawText(QPointF(end.screen.x() + 7, end.screen.y() - 10),
-                             end.axis == 0   ? "X"
-                             : end.axis == 1 ? "Y"
-                                             : "Z");
+            const QPointF delta = end.screen - centre;
+            const qreal length = std::hypot(delta.x(), delta.y());
+            if (length > 1e-3) {
+                const QString label = end.axis == 0 ? "X" : end.axis == 1 ? "Y" : "Z";
+                const QPointF direction = delta / length;
+                const auto metrics = painter.fontMetrics();
+                const qreal labelWidth = metrics.horizontalAdvance(label);
+                const qreal labelOffset = std::max(labelWidth, qreal(metrics.height())) * .5 + 3;
+                const QPointF labelCentre = end.screen + direction * labelOffset;
+                const QRectF labelRect(labelCentre.x() - labelWidth * .5,
+                                       labelCentre.y() - metrics.height() * .5,
+                                       labelWidth,
+                                       metrics.height());
+                painter.setPen(QColor(240, 240, 240));
+                painter.drawText(labelRect, Qt::AlignCenter, label);
+            }
         }
     }
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(215, 215, 215));
-    painter.drawRect(QRectF(centre.x() - 5, centre.y() - 5, 10, 10));
+    const QRectF hub(centre.x() - 5, centre.y() - 5, 10, 10);
+    QLinearGradient hubShade(hub.topLeft(), hub.bottomRight());
+    hubShade.setColorAt(0, QColor(250, 250, 250));
+    hubShade.setColorAt(.5, QColor(182, 187, 194));
+    hubShade.setColorAt(1, QColor(104, 110, 118));
+    painter.setPen(QPen(QColor(38, 42, 49), 1));
+    painter.setBrush(hubShade);
+    painter.drawRect(hub);
     painter.setPen(QColor(220, 220, 220));
-    painter.drawText(QPointF(rect.x() + 35, rect.y() + rect.height() - 25),
+    painter.drawText(QPointF(centre.x() - 24, rect.y() + rect.height() - 25),
                      camera_.orthographic ? "Ortho" : "Persp");
     painter.restore();
 }

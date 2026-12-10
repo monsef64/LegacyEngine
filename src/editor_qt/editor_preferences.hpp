@@ -159,7 +159,7 @@ inline bool editQtPreferences(QWidget* parent,
     auto* colliders = checkbox("Always show colliders", current.allColliders);
     auto* raycast = number("Raycast line thickness (px)", current.raycastThickness, 1, 8, 1);
     auto* zoom = number("Scroll zoom speed", current.zoom, .1, 5, 2);
-    auto* visible = checkbox("Scene grid", current.grid.visible);
+    auto* visible = checkbox("Level grid", current.grid.visible);
     auto* plane = new QComboBox;
     plane->addItems({"XZ", "XY", "YZ"});
     plane->setCurrentIndex(current.grid.plane);
@@ -176,7 +176,7 @@ inline bool editQtPreferences(QWidget* parent,
         color[i] = number("Grid color " + QString(QChar("RGB"[i])), colors[i], 0, 1, 2);
     }
     auto* note = new QLabel(
-        "Autosave only updates an existing scene, skips unapplied drafts and active drags, and never opens save dialogs. Preferences are separate from scene undo.");
+        "Autosave only updates an existing level, skips unapplied drafts and active drags, and never opens save dialogs. Preferences are separate from level undo.");
     note->setWordWrap(true);
     form->addRow(note);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);

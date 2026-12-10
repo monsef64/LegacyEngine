@@ -120,7 +120,7 @@ class QtAssetDependencyDialog final : public QDialog {
         resize(850, 600);
         auto* layout = new QVBoxLayout(this);
         auto* note = new QLabel(
-            "Scanning literal asset paths (folders: their path prefix) and file basenames in the captured committed scene and asset files (unapplied Inspector drafts excluded). Candidate matches are not a complete dependency graph. No files/references are changed.");
+            "Scanning literal asset paths (folders: their path prefix) and file basenames in the captured committed level and asset files (unapplied Inspector drafts excluded). Candidate matches are not a complete dependency graph. No files/references are changed.");
         note->setWordWrap(true);
         layout->addWidget(note);
         auto* text = new QPlainTextEdit;
@@ -146,8 +146,8 @@ class QtAssetDependencyDialog final : public QDialog {
                 QStringList lines;
                 lines << "Target: " + QString::fromStdString(target)
                       << QString("Files scanned: %1").arg(qulonglong(report.files))
-                      << (report.scene ? "Open scene: candidate reference found"
-                                       : "Open scene: no literal candidate found")
+                      << (report.scene ? "Open level: candidate reference found"
+                                       : "Open level: no literal candidate found")
                       << "" << "Full-path candidate matches:";
                 for (const auto& item : report.pathMatches) {
                     lines << QString::fromStdString(item);

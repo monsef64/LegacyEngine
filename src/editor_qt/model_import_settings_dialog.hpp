@@ -73,8 +73,8 @@ class QtModelImportSettingsDialog final : public QDialog {
         layout->addRow("Saved file", location);
         auto* note = new QLabel(
             sidecar
-                ? "Save updates a small shared import sidecar. Original model bytes stay unchanged. All instances see the new scale; authored collider sizes are NOT automatically changed. Separate from scene undo."
-                : "Legacy cooked model: Save rewrites its shared model document. All instances see the new scale; authored colliders are NOT automatically resized. Separate from scene undo.");
+                ? "Save updates a small shared import sidecar. Original model bytes stay unchanged. All instances see the new scale; authored collider sizes are NOT automatically changed. Separate from level undo."
+                : "Legacy cooked model: Save rewrites its shared model document. All instances see the new scale; authored colliders are NOT automatically resized. Separate from level undo.");
         note->setWordWrap(true);
         layout->addRow(note);
         auto* scale = new QDoubleSpinBox;

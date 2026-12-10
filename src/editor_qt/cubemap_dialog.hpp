@@ -45,7 +45,7 @@ previewQtCubemap(QWidget* parent, const AssetManager& assets, const CubemapAsset
     dialog.resize(900, 650);
     auto* layout = new QVBoxLayout(&dialog);
     auto* status = new QLabel(
-        "Draft-only six-face skybox. Alt+left to orbit; no scene assignment or asset save occurs. Face decode/compatibility errors are reported by the renderer.");
+        "Draft-only six-face skybox. Alt+left to orbit; no level assignment or asset save occurs. Face decode/compatibility errors are reported by the renderer.");
     status->setWordWrap(true);
     status->setTextFormat(Qt::PlainText);
     layout->addWidget(status);
@@ -85,7 +85,7 @@ class QtCubemapDialog final : public QDialog {
         auto* layout = new QVBoxLayout(this);
         auto* note = new QLabel(
             QString::fromStdString(path) +
-            "\nRight/left/top/bottom/front/back are +X/−X/+Y/−Y/−Z/+Z faces. Shared asset: Save affects all users. Separate from scene undo. Preview does not save.");
+            "\nRight/left/top/bottom/front/back are +X/−X/+Y/−Y/−Z/+Z faces. Shared asset: Save affects all users. Separate from level undo. Preview does not save.");
         note->setTextFormat(Qt::PlainText);
         note->setWordWrap(true);
         layout->addWidget(note);

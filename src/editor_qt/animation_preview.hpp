@@ -39,7 +39,7 @@ class QtAnimationPreview final : public QWidget {
         layout->setContentsMargins(0, 0, 0, 0);
         auto* hint = new QLabel(
             "3D preview on an isolated copy: Alt+left-drag orbits, right-drag free-looks, "
-            "middle-drag pans, and the wheel zooms. Nothing here changes the scene.");
+            "middle-drag pans, and the wheel zooms. Nothing here changes the level.");
         hint->setWordWrap(true);
         layout->addWidget(hint);
         note_ = new QLabel;
@@ -93,7 +93,7 @@ class QtAnimationPreview final : public QWidget {
                 owner_ = Prefabs::clone(*scene, owner, *base);
             } else {
                 working_->restore(*base);
-                note_->setText("Nothing to preview. Open the clip with a scene object selected: "
+                note_->setText("Nothing to preview. Open the clip with a level object selected: "
                                "transform tracks then play on a copy of that object. A clip that "
                                "references a model is previewed on the model.");
                 return;

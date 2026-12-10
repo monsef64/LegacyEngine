@@ -44,7 +44,7 @@ editQtRenderSettings(QWidget* parent, const AssetManager& assets, RenderingSetti
     auto* throttle = checkbox("Animation throttling", current.animationThrottling);
     auto* vsync = checkbox("Game VSync", current.vsync);
     auto* note =
-        new QLabel("Saved separately from scene undo/redo. Game VSync is a player setting; "
+        new QLabel("Saved separately from level undo/redo. Game VSync is a player setting; "
                    "it does not change the Qt editor's swap interval. Texture changes "
                    "follow the engine's normal resource refresh behavior.");
     note->setWordWrap(true);

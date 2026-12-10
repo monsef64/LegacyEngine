@@ -79,7 +79,7 @@ class QtModelConversionDialog final : public QDialog {
                     ++modelAssetRevision;
                     state->setText(
                         "Conversion finished. New asset: " + QString::fromStdString(output) +
-                        ". Separate from scene undo; no automatic scene placement.");
+                        ". Separate from level undo; no automatic level placement.");
                 } else {
                     state->setText(
                         "Conversion failed. Review diagnostics below. Original source was not changed.");

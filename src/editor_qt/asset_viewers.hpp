@@ -108,7 +108,7 @@ inline void viewQtSceneAsset(QWidget* parent, AssetManager assets, const std::st
     dialog.setWindowTitle(QString::fromStdString(path));
     auto* layout = new QVBoxLayout(&dialog);
     auto* info = new QLabel(
-        "Isolated read-only asset viewer. Alt+left orbit, right-drag free-look, middle-drag pan, wheel zoom. No scene placement, script/physics execution or generated thumbnails.");
+        "Isolated read-only asset viewer. Alt+left orbit, right-drag free-look, middle-drag pan, wheel zoom. No level placement, script/physics execution or generated thumbnails.");
     info->setWordWrap(true);
     layout->addWidget(info);
     auto* view = new QtSceneView(isolated);
@@ -440,7 +440,7 @@ inline void viewQtSceneAsset(QWidget* parent, AssetManager assets, const std::st
             ++modelAssetRevision;
             info->setText(
                 "Created " + QString::fromStdString(relative.generic_string()) +
-                ". References the model and selected clip index; no scene assignment was changed.");
+                ". References the model and selected clip index; no level assignment was changed.");
         } catch (const std::exception& error) {
             info->setText("Clip export not completed: " + QString::fromUtf8(error.what()));
         }
