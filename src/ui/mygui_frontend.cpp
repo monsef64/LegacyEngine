@@ -1464,9 +1464,11 @@ bool runMyGuiFrontend(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     bool textInput = false;
     bool cursorHidden = false;
     try {
+        // OpenGL3Platform loads its built-in shaders during initialise(), so the
+        // MyGUI data path must be registered before the platform is brought up.
+        platform.getDataManagerPtr()->addResourceLocation(myGuiResourceDirectory(), false);
         platform.initialise(&imageLoader, std::string_view{});
         platformReady = true;
-        platform.getDataManagerPtr()->addResourceLocation(myGuiResourceDirectory(), false);
         gui = std::make_unique<MyGUI::Gui>();
         gui->setDpiScale(1.0f);
         gui->initialise("MyGUI_Core.xml");
