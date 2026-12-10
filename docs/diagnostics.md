@@ -7,7 +7,7 @@ from standard output:
 
 ```sh
 ./LegacyEngine 2> engine.log
-# Linux/macOS: view and save both streams at once
+# Linux: view and save both streams at once
 ./LegacyEngine 2>&1 | tee engine.log
 ```
 
@@ -23,7 +23,7 @@ flushed immediately; no debug build or command-line option is required.
 
 ## Crash reporting limits
 
-On POSIX systems, SIGSEGV, SIGABRT, SIGILL, SIGFPE and SIGBUS (where available)
+On Linux, SIGSEGV, SIGABRT, SIGILL, SIGFPE and SIGBUS (where available)
 write a short fatal message directly to standard error, without allocating,
 locking or attempting unsafe engine cleanup. The process still terminates with
 its original signal; the operating system's debugger/core-dump policy is retained.
@@ -45,7 +45,7 @@ SDL quit events, **File → Quit**, or completion of automated frames. A clean
 shutdown message indicates that the editor loop and normal teardown completed;
 it is not itself evidence of a crash. If the window exits unexpectedly, include
 these lines and the shell exit status (`echo $?` immediately after running on
-Linux/macOS) when reporting the issue.
+Linux) when reporting the issue.
 
 Missing skybox/material/audio assets continue to be reported to the terminal,
 but do not automatically open ImGui error windows. Inline Inspector/Asset Browser

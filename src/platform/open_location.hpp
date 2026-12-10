@@ -1,7 +1,7 @@
 #pragma once
 #include "platform/desktop_open.hpp"
 
-// No shell interpolation. Windows/macOS reveal files; Linux opens their parent.
+// No shell interpolation. Windows reveals files; Linux opens their parent.
 inline void openLocation(const std::filesystem::path& path) {
     const auto absolute = std::filesystem::absolute(path);
     if (!std::filesystem::exists(absolute)) {
@@ -15,14 +15,7 @@ inline void openLocation(const std::filesystem::path& path) {
     if (launchDesktopCommand(directory ? folderArgs : fileArgs)) {
         return;
     }
-#elif defined(__APPLE__)
-    const auto native = absolute.string();
-    const char* folderArgs[]{"open", native.c_str(), nullptr};
-    const char* fileArgs[]{"open", "-R", native.c_str(), nullptr};
-    if (launchDesktopCommand(directory ? folderArgs : fileArgs)) {
-        return;
-    }
-#else
+#elif defined(__linux__)
     const auto folder = (directory ? absolute : absolute.parent_path()).string();
     const char* xdg[]{"xdg-open", folder.c_str(), nullptr};
     if (launchDesktopCommand(xdg)) {
@@ -32,6 +25,8 @@ inline void openLocation(const std::filesystem::path& path) {
     if (launchDesktopCommand(gio)) {
         return;
     }
+#else
+    throw std::runtime_error("File reveal is not supported on this platform");
 #endif
     openDesktopURL(desktopFileURL(directory ? absolute : absolute.parent_path()));
 }

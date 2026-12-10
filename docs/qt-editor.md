@@ -7,6 +7,9 @@
 look for Qt. Existing release packaging and the ImGui editor/player remain
 available. The repository's precompiled dependency requirements are unchanged.
 
+The supported desktop platforms are Linux and Windows. macOS is not a supported
+build or deployment target; CMake rejects Darwin configurations.
+
 This work remains on the current Arena working branch. Qt CI previously built
 and packaged successfully, and an explicitly authorized software-OpenGL smoke
 run passed before the latest project-management changes. Those latest changes
@@ -121,11 +124,10 @@ plugins and licensing before distribution.
   the default until the release integration lands.
 - Full interactive viewport/driver validation across GPUs, context recreation
   and remote desktops.
-- A Qt test package for macOS (Linux and Windows exist) and production Qt
-  deployment for all platforms.
-- Accessibility with real screen readers on each platform. The smoke check
+- Production Qt deployment for the supported Linux and Windows platforms.
+- Accessibility with real screen readers on Linux and Windows. The smoke check
   audits control names, and keyboard access is described under [Reference
-  layout](#reference-layout); NVDA, VoiceOver and Orca have not been run.
+  layout](#reference-layout); NVDA and Orca have not been run.
 - Performance comparisons against the ImGui editor.
 
 Keep shipping targets intact until these items are migrated and validated.
@@ -1683,8 +1685,8 @@ the controls, the arrow keys move within lists and tab bars, and Ctrl+Tab and
 Ctrl+Shift+Tab switch the Scene and Game tabs. The smoke check ends with an
 audit that lists the controls taking input or focus without an accessible
 name, text, buddy label, title or tooltip; the window it checks has none.
-Screen readers themselves (NVDA, VoiceOver, Orca) and a high-contrast theme
-have not been tried with the editor yet.
+Screen readers themselves (NVDA on Windows and Orca on Linux) and a
+high-contrast theme have not been tried with the editor yet.
 
 The window position and the arrangement are saved when the editor closes. A
 saved position is used only while the whole window lies on a connected screen;

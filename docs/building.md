@@ -1,5 +1,7 @@
 # Build and manual verification
 Requires a C++17 compiler, CMake 3.20+, Git and platform development libraries.
+Supported desktop platforms are Linux and Windows; macOS builds are not supported,
+and CMake rejects Darwin targets.
 CMake fetches SDL3 (if not installed), Jolt, Dear ImGui and ImGuizmo. Luau uses
 [pinned precompiled SDKs](luau-prebuilt.md) for the supported Linux/MinGW-w64
 x64 platforms; normal engine builds do not clone or compile upstream Luau.
@@ -26,7 +28,7 @@ see [`scripts/README.md`](../scripts/README.md).
 Use `-DLEGACY_VENDORED_SDL=ON` to force a static vendored SDL build.
 A graphical session and an OpenGL 3.3-capable driver are required at runtime.
 File and folder selection defaults to Zenity on Linux (`zenity` must be installed)
-and the OS-native dialog on Windows/macOS. **Editor Settings > File picker** can
+and the OS-native dialog on Windows. **Editor Settings > File picker** can
 switch to the built-in ImGui picker. If the native backend is unavailable, the
 request falls back to ImGui with an explanation; no portal is required.
 Linux CI builds on Ubuntu 24.04; check its run log for the resulting glibc requirement.
