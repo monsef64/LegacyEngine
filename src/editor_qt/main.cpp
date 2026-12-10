@@ -83,6 +83,7 @@
 #include <QImage>
 #include <QInputDialog>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -2961,6 +2962,7 @@ class QtEditor final : public QMainWindow {
             browseAsset(assets_->rootIndex().parent());
         });
         auto* assetUp = new QShortcut(QKeySequence("Alt+Up"), assets_);
+        assetUp->setContext(Qt::WidgetWithChildrenShortcut);
         connect(assetUp, &QShortcut::activated, this, [this] {
             browseAsset(assets_->rootIndex().parent());
         });
@@ -2973,18 +2975,29 @@ class QtEditor final : public QMainWindow {
             assetSearch_->selectAll();
         });
         connect(assetSearch_, &QLineEdit::textChanged, this, [this] { filterAssets(); });
-        connect(assets_, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& index) {
+        const auto openAssetItem = [this](const QModelIndex& index) {
             if (files_->isDir(index)) {
                 browseAsset(index);
             } else {
                 openAsset(index);
             }
-        });
+        };
+        connect(assets_, &QAbstractItemView::doubleClicked, this, openAssetItem);
+        // Enter opens the current item, as a double-click does.
+        for (const auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+            auto* enter = new QShortcut(QKeySequence(key), assets_);
+            // Only while the assets have the focus: Enter belongs to a
+            // button or a field that has it.
+            enter->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(enter, &QShortcut::activated, this, [this, openAssetItem] {
+                openAssetItem(assets_->currentIndex());
+            });
+        }
         connect(assets_, &QWidget::customContextMenuRequested, this, [this](const QPoint& point) {
             showAssetMenu(*assets_, point);
         });
         assets_->setToolTip(
-            "Contents of the folder chosen in the folder tree. Double-click opens an explicit viewer/editor; double-click a folder to open it. Right-click models/prefabs to place; materials to assign. No model/prefab thumbnails are generated.");
+            "Contents of the folder chosen in the folder tree. Double-click, or press Enter, to open an explicit viewer/editor; double-click a folder, or press Enter, to open it. Right-click models/prefabs to place; materials to assign. No model/prefab thumbnails are generated.");
         console_ = new QPlainTextEdit;
         console_->setAccessibleName("Console");
         console_->setReadOnly(true);
@@ -3966,6 +3979,24 @@ class QtEditor final : public QMainWindow {
                         filtered &= !assets_->isRowHidden(row);
                     }
                     require(filtered, "The Project search did not filter the folder");
+                    // Enter opens the current folder, as a double-click does.
+                    QModelIndex folder;
+                    for (int row = 0;
+                         row < files_->rowCount(assets_->rootIndex()) && !folder.isValid();
+                         ++row) {
+                        const auto index = files_->index(row, 0, assets_->rootIndex());
+                        folder = files_->isDir(index) ? index : QModelIndex();
+                    }
+                    if (folder.isValid()) {
+                        const auto before = assets_->rootIndex();
+                        assets_->setCurrentIndex(folder);
+                        assets_->setFocus();
+                        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                        QApplication::sendEvent(assets_, &enter);
+                        require(assets_->rootIndex() == folder,
+                                "Enter did not open the asset folder");
+                        browseAsset(before);
+                    }
                     qInfo(
                         "QT_SMOKE: rendering, hierarchy selection, transform, undo/redo and save/load passed");
                     center_->setCurrentWidget(gamePage_);
