@@ -17,8 +17,8 @@ if(NOT PRECOMPILED_LIBS_ROOT)
     else()
       message(FATAL_ERROR "No automatic SDK for this toolchain; use Linux GCC or MSYS2 UCRT64/MINGW64")
     endif()
-    set(_tag dependencies-model-loaders-v1)
-    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-model-loaders-v1.json" _packages)
+    set(_tag dependencies-mygui-v2)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-mygui-v2.json" _packages)
     string(JSON _hash ERROR_VARIABLE _error GET "${_packages}" "${_platform}" sha256)
     if(_error)
       # The immutable release publishes all three packages and checksums together.
@@ -74,6 +74,9 @@ include("${_sdk_root}/LegacyDependenciesVersion.cmake")
 if(NOT DEFINED LEGACY_SDK_JOLT_MEMORY_REVISION OR NOT LEGACY_SDK_JOLT_MEMORY_REVISION EQUAL 2)
   message(FATAL_ERROR "SDK lacks Jolt memory fork revision 2; rebuild the dependency SDK from this source tree (or use PRECOMPILED_LIBS=OFF)")
 endif()
+if(NOT DEFINED LEGACY_SDK_MYGUI_REVISION OR NOT LEGACY_SDK_MYGUI_REVISION EQUAL 1)
+  message(FATAL_ERROR "SDK lacks the MyGUI 3.5.5 frontend dependencies; rebuild the dependency SDK from this source tree (or use PRECOMPILED_LIBS=OFF)")
+endif()
 string(REGEX MATCH "^[0-9]+" _sdk_compiler_major "${CMAKE_CXX_COMPILER_VERSION}")
 foreach(_pair IN ITEMS
     "FORMAT;1"
@@ -108,7 +111,8 @@ include("${_sdk_root}/LegacyDependenciesConfig.cmake")
 # Required targets must be genuinely imported binary/interface targets. No silent
 # source fallback: missing dependencies stop configuration immediately.
 foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt
-    zlibstatic libzstd_static legacy_imgui_core imguizmo)
+    zlibstatic libzstd_static legacy_imgui_core imguizmo
+    legacy_mygui_pugixml legacy_mygui_engine legacy_mygui_opengl3)
   if(NOT TARGET ${_target})
     message(FATAL_ERROR "Precompiled dependency SDK is missing target ${_target}")
   endif()

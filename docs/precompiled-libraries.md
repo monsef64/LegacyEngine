@@ -18,7 +18,7 @@ cmake --build build --parallel 2
 ```
 
 No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
-or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-model-loaders-v1` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
+or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-mygui-v2` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
 SHA256 is checked before extraction. Checked-in digests take precedence; for the
 initial publication, checksums are retrieved from the same publisher's immutable
 HTTPS release asset. Missing/incomplete publications fail clearly; they never
@@ -59,7 +59,7 @@ LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automa
 tests or test targets are used.
 
 After all platforms succeed, the workflow publishes archives and SHA256SUMS.txt
-to the new immutable `dependencies-model-loaders-v1` GitHub release. It never overwrites a published
+to the new immutable `dependencies-mygui-v2` GitHub release. It never overwrites a published
 version; dependency/ABI changes require bumping the release tag and rebuilding.
 
 ## SDK provider contract, format 1
@@ -104,11 +104,13 @@ Required imported target names:
 | Recast, Detour | RecastNavigation 1.6.0 |
 | SDL3::SDL3 | SDL 3.4.20, matching platform dependencies |
 | Jolt | 5.3.0 + `patches/jolt/0001-update-admission.patch`, memory revision 2, C++ exceptions enabled; same flags/public compile definitions as CMakeLists.txt |
-| assimp::assimp | 5.4.3; OBJ/glTF/FBX |
-| zlibstatic | Assimp's zlib, including generated zconf.h |
+| zlibstatic | Standalone zlib 1.3.1 |
 | libzstd_static | 1.5.7 |
 | legacy_imgui_core | ImGui 1.92.5-docking core + imgui_impl_sdl3.cpp |
 | imguizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 |
+| legacy_mygui_pugixml | pugixml 1.16, static |
+| legacy_mygui_engine | MyGUI 3.5.5 engine, static; UTF8-CPP 4.1.1 headers |
+| legacy_mygui_opengl3 | MyGUI 3.5.5 OpenGL3 platform |
 | Luau.VM, Luau.Compiler, Luau.Ast, Luau.Common | 97b2f4bf9cd935bed666f3e643a3b749b4d22f38 |
 
 Include any additional transitive targets (for example Luau.Bytecode). Each target

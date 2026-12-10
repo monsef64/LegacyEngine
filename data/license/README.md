@@ -20,6 +20,10 @@ license remains in the repository/package root `LICENSE`.
 | Recast Navigation / Detour | v1.6.0 | RecastNavigation.txt |
 | Dear ImGui | v1.92.5-docking | DearImGui.txt |
 | ImGuizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 | ImGuizmo.txt |
+| MyGUI | v3.5.5, OpenGL3 platform and BlueWhite resources | MyGUI.txt; resource provenance in `data/mygui/NOTICE.txt` |
+| pugixml | v1.16, private MyGUI XML dependency | pugixml.txt |
+| UTF8-CPP | v4.1.1, private MyGUI UTF-8 dependency | utf8cpp.txt |
+| DejaVu Sans generated font atlas | upstream generated resource | DejaVu.txt |
 | glad and generated OpenGL/Khronos headers | glad 2.0.8 | glad.txt, Khronos.txt, Apache-2.0.txt |
 | miniaudio | vendored `third_party/miniaudio` | miniaudio.txt |
 | simdjson | vendored 3.12.3 | simdjson.txt |

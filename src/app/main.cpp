@@ -85,6 +85,7 @@
 #include "terrain/tree_prefabs.hpp"
 
 #include "terrain/terrain_editor.hpp"
+#include "ui/mygui_frontend.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -3649,9 +3650,12 @@ int engineMain(int argc, char** argv) {
     }
 
     bool smokeTest = false;
+    bool myGuiFrontend = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
             smokeTest = true;
+        } else if (std::strcmp(argv[i], "--mygui") == 0) {
+            myGuiFrontend = true;
         } else if (std::strcmp(argv[i], "-debug") == 0) {
             // Console setup happens before logging is initialized in main.
         } else {
@@ -3659,7 +3663,9 @@ int engineMain(int argc, char** argv) {
             return 1;
         }
     }
-    SDL_Log("Run mode: %s", smokeTest ? "smoke test (120 frames)" : "interactive editor");
+    SDL_Log("Run mode: %s%s",
+            myGuiFrontend ? "MyGUI frontend" : "ImGui editor",
+            smokeTest ? " smoke test (120 frames)" : " interactive");
     SDL_Log("Initializing SDL video");
 #ifdef __linux__
     // Prefer native WM decorations through X11/XWayland when SDL has no libdecor.
@@ -3696,7 +3702,11 @@ int engineMain(int argc, char** argv) {
     Renderer renderer;
     const bool rendererReady = renderer.init();
     bool runSucceeded = false;
-    if (rendererReady) {
+    if (rendererReady && myGuiFrontend) {
+        SDL_Log("MyGUI frontend started");
+        runSucceeded = runMyGuiFrontend(window, renderer, smokeTest);
+        renderer.shutdown();
+    } else if (rendererReady) {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;

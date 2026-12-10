@@ -76,14 +76,15 @@ class TreeLodCache {
             return original;
         }
         if (!entry.requested && jobs_ > 0) {
+            // Parentheses avoid a GCC 12 frontend ICE on braced std::array temporaries here.
             auto job = WorkerPool::shared().submit([assets, path] {
                 const auto doc = modelMetadata(assets, path);
                 if (doc->at("version") != 1 ||
                     (doc->contains("bones") && !doc->at("bones").empty())) {
-                    return TreeLodMeshes{};
+                    return TreeLodMeshes();
                 }
                 if (!doc->contains("vertices") || doc->at("vertices").size() > 300000) {
-                    return TreeLodMeshes{};
+                    return TreeLodMeshes();
                 }
                 const auto source = loadModelAsset(assets, path);
                 const auto cache =
