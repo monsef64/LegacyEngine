@@ -107,6 +107,7 @@ class QtProfilerDock final : public QDockWidget {
         : QDockWidget("Profiler", parent), profiler_(profiler) {
         setObjectName("qtProfiler");
         auto* scroll = new QScrollArea(this);
+        scroll->setAccessibleName("Profiler");
         scroll->setWidgetResizable(true);
         auto* body = new QWidget(scroll);
         auto* layout = new QVBoxLayout(body);

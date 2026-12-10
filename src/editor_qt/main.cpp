@@ -3404,6 +3404,7 @@ class QtEditor final : public QMainWindow {
 
         auto* focus = tools->addAction("Focus selected");
         focus->setShortcut(QKeySequence(Qt::Key_F));
+        focus->setToolTip("Frame the selected objects in the Scene view (F).");
         connect(focus, &QAction::triggered, this, [this] { scene_->focusSelection(); });
         auto* deleteSelected = tools->addAction("Delete selected", this, [this] {
             if (play_.active()) { // Deleting edits the document; prefab mode allows it.
@@ -3439,6 +3440,7 @@ class QtEditor final : public QMainWindow {
         // as in the legacy editor; text fields keep the key for editing.
         deleteSelected->setShortcut(QKeySequence::Delete);
         deleteSelected->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        deleteSelected->setToolTip("Remove the selected objects from the scene (Delete).");
         scene_->addAction(deleteSelected);
         hierarchy_->addAction(deleteSelected);
         // Transport controls centred in the toolbar, as in the reference layout:
@@ -3452,6 +3454,11 @@ class QtEditor final : public QMainWindow {
         playAction_->setIcon(transportIcon(0));
         pauseAction_->setIcon(transportIcon(1));
         stopAction_->setIcon(transportIcon(2));
+        // The buttons show icons only; the tooltips also describe them to
+        // screen readers.
+        playAction_->setToolTip("Start the game (F5).");
+        pauseAction_->setToolTip("Pause or resume the game (F6).");
+        stopAction_->setToolTip("Stop the game (F7).");
         for (auto* action : {playAction_, pauseAction_, stopAction_}) {
             tools->addAction(action);
         }
@@ -3754,9 +3761,10 @@ class QtEditor final : public QMainWindow {
                 labelled.insert(label->buddy());
             }
         }
-        // One control, which may hold parts of its own such as scroll bars.
+        // One control, which may hold parts of its own such as scroll bars. A
+        // scroll area is a container: its contents are audited one by one.
         const auto control = [](QWidget* widget) {
-            return qobject_cast<QScrollArea*>(widget) || qobject_cast<QAbstractButton*>(widget) ||
+            return qobject_cast<QAbstractButton*>(widget) ||
                    qobject_cast<QAbstractSpinBox*>(widget) ||
                    qobject_cast<QAbstractItemView*>(widget) || qobject_cast<QComboBox*>(widget) ||
                    qobject_cast<QLineEdit*>(widget) || qobject_cast<QAbstractSlider*>(widget) ||
@@ -3830,7 +3838,7 @@ class QtEditor final : public QMainWindow {
                       widget->isVisible() ? "" : " (hidden)");
             }
         }
-        qInfo("QT_A11Y: %d controls without a name", unnamed);
+        qInfo("QT_A11Y: unnamed controls: %d", unnamed);
     }
     // Explicit opt-in CI smoke check. Runs the real window/event loop and engine
     // renderer; normal editor launches never execute this path.
