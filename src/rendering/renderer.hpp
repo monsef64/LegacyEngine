@@ -206,7 +206,8 @@ class Renderer {
               std::uint64_t cameraKey = 0,
               Entity visibilityCamera = {},
               bool prefabPreview = false,
-              bool previewLighting = false);
+              bool previewLighting = false,
+              bool clearWithinViewport = false);
 
     bool meshBounds(MeshHandle handle, Vec3& low, Vec3& high) const {
         if (!validMesh(handle)) {
