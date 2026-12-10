@@ -32,6 +32,7 @@ class QtParticlePanel final : public QFrame {
         }
         layout->addLayout(transport);
         speed_ = new QDoubleSpinBox;
+        speed_->setAccessibleName("Playback speed");
         speed_->setRange(.05, 4);
         speed_->setSingleStep(.05);
         speed_->setValue(1);

@@ -262,6 +262,8 @@ class QtEditor final : public QMainWindow {
         panel->setObjectName(id);
         if (scroll) {
             auto* scroller = new QScrollArea;
+            // The scroll area takes the keyboard focus, so it is named.
+            scroller->setAccessibleName(title);
             scroller->setWidgetResizable(true);
             scroller->setFrameShape(QFrame::NoFrame);
             scroller->setWidget(child);
@@ -2741,6 +2743,7 @@ class QtEditor final : public QMainWindow {
         };
         center_ = new Center;
         center_->setObjectName("qtCenter");
+        center_->setAccessibleName("Scene and Game tabs");
         center_->setDocumentMode(true);
         center_->addTab(scene_, "Scene");
         center_->addTab(gamePage_, "Game");
@@ -2752,6 +2755,10 @@ class QtEditor final : public QMainWindow {
                        int(PlayTarget::SeparateWindow)));
         hierarchy_ = new QTreeWidget;
         hierarchy_->setHeaderLabel("Scene objects");
+        hierarchy_->setAccessibleName("Hierarchy");
+        hierarchy_->setAccessibleDescription(
+            "The objects of the scene. Up and Down move the selection; Delete "
+            "removes it; the Inspector edits the selected object.");
         hierarchy_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         dock("Hierarchy", "qtHierarchy", hierarchy_, Qt::LeftDockWidgetArea);
         inspector_ = new QWidget;
@@ -2873,6 +2880,7 @@ class QtEditor final : public QMainWindow {
         // of the folder chosen there with a search field above them.
         projectTree_ = new QTreeView;
         projectTree_->setObjectName("qtProjectTree");
+        projectTree_->setAccessibleName("Project folders");
         projectTree_->setModel(files_);
         projectTree_->setHeaderHidden(true);
         projectTree_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -2915,6 +2923,7 @@ class QtEditor final : public QMainWindow {
         pathRow->addWidget(assetPath_, 1);
         assetSearch_ = new QLineEdit;
         assetSearch_->setObjectName("qtAssetSearch");
+        assetSearch_->setAccessibleName("Search assets");
         assetSearch_->setPlaceholderText("Search");
         assetSearch_->setClearButtonEnabled(true);
         assetSearch_->setToolTip(
@@ -2923,6 +2932,7 @@ class QtEditor final : public QMainWindow {
         contentsLayout->addLayout(pathRow);
         assets_ = new QListView;
         assets_->setObjectName("qtAssetsView");
+        assets_->setAccessibleName("Assets");
         assets_->setModel(files_);
         assets_->setViewMode(QListView::IconMode);
         assets_->setMovement(QListView::Static);
@@ -2976,6 +2986,7 @@ class QtEditor final : public QMainWindow {
         assets_->setToolTip(
             "Contents of the folder chosen in the folder tree. Double-click opens an explicit viewer/editor; double-click a folder to open it. Right-click models/prefabs to place; materials to assign. No model/prefab thumbnails are generated.");
         console_ = new QPlainTextEdit;
+        console_->setAccessibleName("Console");
         console_->setReadOnly(true);
         console_->setMaximumBlockCount(1000);
         auto* consoleDock = dock("Console", "qtConsole", console_, Qt::BottomDockWidgetArea);
@@ -3348,6 +3359,7 @@ class QtEditor final : public QMainWindow {
         toolSpace->addItems({"World", "Local"});
         toolSpace->setToolTip(
             "Tool coordinate space (X in viewport). Switching cancels an active drag.");
+        toolSpace->setAccessibleName("Tool coordinate space");
         tools->addWidget(toolSpace);
         connect(
             toolSpace, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
@@ -3768,6 +3780,8 @@ class QtEditor final : public QMainWindow {
             part |= qobject_cast<QScrollBar*>(widget) != nullptr ||
                     (qobject_cast<QTabBar*>(widget) && widget->parentWidget() &&
                      qobject_cast<QTabWidget*>(widget->parentWidget()->parentWidget()));
+            // Qt's own overflow buttons of the menu bar and of a tool bar.
+            part |= widget->objectName().endsWith("_ext_button");
             if (part || !takesInput(widget) || !widget->accessibleName().isEmpty() ||
                 !widget->accessibleDescription().isEmpty() || !widget->toolTip().isEmpty() ||
                 labelled.contains(widget)) {
@@ -3778,7 +3792,7 @@ class QtEditor final : public QMainWindow {
                 continue;
             }
             if (const auto* bar = qobject_cast<QTabBar*>(widget)) {
-                bool named = bar->count() > 0;
+                bool named = true;
                 for (int index = 0; named && index < bar->count(); ++index) {
                     named = !bar->tabText(index).isEmpty();
                 }
