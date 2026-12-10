@@ -267,6 +267,7 @@ class QtComponentPanel final : public QWidget {
         help->setWordWrap(true);
         layout->addWidget(help);
         types_ = new QComboBox;
+        types_->setAccessibleName("Component type");
         for (const auto& codec : codecs_) {
             types_->addItem(QString::fromUtf8(codec.name));
         }
@@ -311,11 +312,13 @@ class QtComponentPanel final : public QWidget {
             }
         });
         guidance_ = new QLabel;
+        guidance_->setAccessibleName("Component guidance");
         guidance_->setWordWrap(true);
         guidance_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         layout->addWidget(guidance_);
         referenceLabel_ = new QLabel;
         reference_ = new QComboBox;
+        reference_->setAccessibleName("Draft scene reference");
         reference_->setToolTip(
             "Draft-only scene reference. IDs include generations. Missing targets are cleared on Apply. Choose source bone/node explicitly to load skeleton metadata.");
         referenceLabel_->hide();
@@ -509,8 +512,10 @@ class QtComponentPanel final : public QWidget {
             }
         });
         tabs_ = new QTabWidget;
+        tabs_->setAccessibleName("Component properties");
         properties_ = new QtPropertyForm;
         json_ = new QPlainTextEdit;
+        json_->setAccessibleName("Component properties as JSON");
         tabs_->addTab(properties_, "Properties");
         tabs_->addTab(json_, "Advanced JSON");
         layout->addWidget(tabs_);
@@ -558,6 +563,7 @@ class QtComponentPanel final : public QWidget {
         auto* buttons = new QHBoxLayout;
         layout->addLayout(buttons);
         auto* draftAction = new QComboBox;
+        draftAction->setAccessibleName("Draft actions");
         draftAction->addItems({"Draft actions…",
                                "Reset component to defaults",
                                "RigidBody: zero authored velocities",

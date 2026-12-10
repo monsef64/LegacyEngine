@@ -158,6 +158,7 @@ class QtTerrainPanel final : public QWidget {
         status_ = label(this);
         layout->addWidget(status_);
         tabs_ = new QTabWidget;
+        tabs_->setAccessibleName("Terrain tools");
         layout->addWidget(tabs_);
 
         auto* terrainTab = new QWidget;
