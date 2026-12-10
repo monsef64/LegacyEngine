@@ -457,7 +457,7 @@ class MyGuiEditorApp {
 
     void createWidgets() {
         launcherScreen_ = gui_.createWidget<MyGUI::Widget>(
-            "PanelEmpty", MyGUI::IntCoord(0, 0, 1, 1), MyGUI::Align::Stretch, "Launcher");
+            "PanelEmpty", MyGUI::IntCoord(0, 0, 1, 1), MyGUI::Align::Stretch, "Main", "Launcher");
         launcherBackdrop_ = widget<MyGUI::Widget>(launcherScreen_, "PanelSkin", 0, 0, 1, 1);
         launcherBackdrop_->setColour(MyGUI::Colour(.035f, .047f, .071f, 1));
         launcherTitle_ = label(
@@ -490,7 +490,7 @@ class MyGuiEditorApp {
                                 MyGUI::Colour(.75f, .79f, .87f, 1));
 
         editorScreen_ = gui_.createWidget<MyGUI::Widget>(
-            "PanelEmpty", MyGUI::IntCoord(0, 0, 1, 1), MyGUI::Align::Stretch, "Editor");
+            "PanelEmpty", MyGUI::IntCoord(0, 0, 1, 1), MyGUI::Align::Stretch, "Main", "Editor");
         toolbar_ =
             panel(editorScreen_, 0, 0, 1, kToolbarHeight, MyGUI::Colour(.055f, .071f, .10f, 1));
         hierarchyPanel_ = panel(
