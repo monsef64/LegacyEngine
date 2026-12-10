@@ -4119,7 +4119,7 @@ class QtEditor final : public QMainWindow {
             }
             const auto path = item->data(Qt::UserRole).toString();
             if (repairRecentProject(path)) {
-                const auto* current = recent->currentItem();
+                auto* current = recent->currentItem();
                 if (current) {
                     const auto exact = current->data(Qt::UserRole).toString();
                     current->setText(exact + " (repaired)");
