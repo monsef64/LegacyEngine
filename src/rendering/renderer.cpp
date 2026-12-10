@@ -1165,7 +1165,8 @@ void Renderer::draw(World& world,
                     std::uint64_t cameraKey,
                     Entity visibilityCamera,
                     bool prefabPreview,
-                    bool previewLighting) {
+                    bool previewLighting,
+                    bool clearWithinViewport) {
     if (backfaceCulling) {
         glEnable(GL_CULL_FACE);
         glCullFace(GL_BACK);
@@ -1220,7 +1221,9 @@ void Renderer::draw(World& world,
                              nullptr,
                              0,
                              visibilityCamera,
-                             prefabPreview);
+                             prefabPreview,
+                             false,
+                             clearWithinViewport);
                     });
             } catch (...) {
                 composingEffects_ = false;
@@ -1518,18 +1521,20 @@ void Renderer::draw(World& world,
         materialTextures_.retainTexture(light.cookieLease, light.cookie, true);
     });
     glViewport(x, y, width, height);
+    if (clearWithinViewport) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(x, y, width, height);
+    }
     glClearColor(0.10f, 0.11f, 0.13f, 1.0f);
     glStencilMask(0xff);
     glClearStencil(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
 
     {
         ProfileScope scope(ProfilePart::Lights);
-        prepareLighting(world,
-                        viewProjection,
-                        cameraPosition,
-                        prefabPreview && editorView,
-                        previewLighting);
+        prepareLighting(
+            world, viewProjection, cameraPosition, prefabPreview && editorView, previewLighting);
     }
     glViewport(x, y, width, height);
     const Skybox* activeSky = nullptr;
