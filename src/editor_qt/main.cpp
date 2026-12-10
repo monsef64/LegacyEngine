@@ -130,7 +130,7 @@
 namespace {
 // Saved dock layouts carry this number; a layout saved by a build with another
 // arrangement is ignored in favour of the default one.
-constexpr int layoutVersion = 2;
+constexpr int layoutVersion = 3;
 
 // Drawn here, so the toolbar needs no icon files: 0 Play, 1 Pause, 2 Stop. The
 // colours stay readable on both the light and the dark theme.
@@ -2723,8 +2723,11 @@ class QtEditor final : public QMainWindow {
         // runs under Hierarchy and the Scene/Game tabs up to the Inspector,
         // which keeps the whole height on the right. Every divider between the
         // panels is draggable, and so is the one inside the Project panel.
+        // The bottom panel spans the full width of the window, under the
+        // Hierarchy, the Scene/Game tabs and the Inspector, as in the reference
+        // layout.
         setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
-        setCorner(Qt::BottomRightCorner, Qt::RightDockWidgetArea);
+        setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
         setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
         scene_ = new QtSceneView(world_, this);
         // The Game view previews the active game camera while editing and shows
@@ -3713,15 +3716,14 @@ class QtEditor final : public QMainWindow {
         };
         auto* panel = findChild<QDockWidget*>("qtProject");
         const bool arranged =
-            // The Project panel spans Hierarchy and the Scene/Game tabs.
-            hierarchy.left() <= 2 && project.left() <= 2 &&
-            aboutEqual(project.right(), tabs.right()) &&
-            aboutEqual(project.bottom(), inspector.bottom()) && inspector.right() >= width() - 2 &&
-            divided(project.top(), hierarchy.bottom()) && divided(project.top(), tabs.bottom()) &&
+            // The Project panel spans the full width of the window, under the
+            // Hierarchy, the Scene/Game tabs and the Inspector.
+            hierarchy.left() <= 2 && project.left() <= 2 && project.right() >= width() - 2 &&
+            inspector.right() >= width() - 2 && divided(project.top(), hierarchy.bottom()) &&
+            divided(project.top(), tabs.bottom()) && divided(project.top(), inspector.bottom()) &&
             // Hierarchy and the Inspector are columns beside the Scene/Game tabs.
             divided(hierarchy.top(), tabs.top()) && aboutEqual(hierarchy.top(), inspector.top()) &&
             hierarchy.right() < tabs.left() && inspector.left() > tabs.right() &&
-            project.right() < inspector.left() &&
             tabifiedDockWidgets(panel).contains(findChild<QDockWidget*>("qtConsole")) &&
             projectTree_->width() >= 120 && assets_->width() >= 200 && center_->count() == 2 &&
             center_->tabText(0) == "Scene" && center_->tabText(1) == "Game";

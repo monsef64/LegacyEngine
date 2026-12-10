@@ -1636,12 +1636,12 @@ The editor window follows the arrangement of the reference editor (Unity
 - **Hierarchy** fills the left side above the **Project** panel. **Levels** is a
   tab of the Hierarchy.
 - **Scene** and **Game** are two tabs in the middle.
-- **Inspector** takes the whole height on the right; **Components** and
-  **Terrain** are its other tabs.
-- The **Project** panel runs under the Hierarchy and the Scene/Game tabs, up to
-  the Inspector. The folder tree is on its left; on its right the chosen
-  folder's assets appear as icons, with the path and a search field above them.
-  **Console** and **Profiler** are its other tabs.
+- **Inspector** fills the right side above the **Project** panel; **Components**
+  and **Terrain** are its other tabs.
+- The **Project** panel spans the full width of the window, under the Hierarchy,
+  the Scene/Game tabs and the Inspector. The folder tree is on its left; on its
+  right the chosen folder's assets appear as icons, with the path and a search
+  field above them. **Console** and **Profiler** are its other tabs.
 
 Tabs are drawn along the top edge of each panel. Every divider between the
 panels is draggable, and so is the one between the folder tree and the asset
@@ -1666,7 +1666,8 @@ down to the minimum the panels need (about 800x520) and larger or maximized at
 will. The Hierarchy and the Inspector keep their width at every window size, so
 the Scene/Game tabs take the width the window gains or loses. The Project panel
 keeps its height as well, until the Scene view has shrunk to its own minimum;
-below that the Project panel gives up height too. Space the window gains back
+below that the Project panel gives up height too, and the Hierarchy and the
+Inspector end at the Project panel's top edge at every size. Space the window gains back
 goes to the Scene view, so a panel that had shrunk stays smaller until its
 divider is dragged or **Reset layout** is used. The Inspector is never narrower
 than 230 px, so its fields stay readable. A dragged divider keeps its place
