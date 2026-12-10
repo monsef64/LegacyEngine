@@ -160,7 +160,7 @@ class QtAnimationEditorDialog final : public QDialog {
             }
             // Keys must stay sorted for sampling; the dragged key keeps its time.
             const float time = keys[size_t(key)].time;
-            sortKeys(keys);
+            sortAnimationKeys(keys);
             int index = int(keys.size()) - 1;
             while (index > 0 && keys[size_t(index)].time != time) {
                 --index;
@@ -188,7 +188,7 @@ class QtAnimationEditorDialog final : public QDialog {
             key.time = time;
             key.value = sampleAnimationTrack(item, time); // Keeps the curve unchanged.
             item.keys.push_back(key);
-            sortKeys(item.keys);
+            sortAnimationKeys(item.keys);
             int index = int(item.keys.size()) - 1;
             while (index > 0 && item.keys[size_t(index)].time != time) {
                 --index;
@@ -359,7 +359,7 @@ class QtAnimationEditorDialog final : public QDialog {
             if (!track) {
                 return;
             }
-            sortKeys(track->keys);
+            sortAnimationKeys(track->keys);
             refreshKeys();
             status_->setText("Unsaved clip changes.");
         });
@@ -459,6 +459,9 @@ class QtAnimationEditorDialog final : public QDialog {
     bool clipLoaded_ = false;
     QtAnimationPreview* preview_ = nullptr;
     QtAnimationTimeline* timeline_ = nullptr;
+    void refreshPreview() {
+        preview_->sample(timeline_->playhead());
+    }
     QDoubleSpinBox* duration_ = nullptr;
     QLabel *model_ = nullptr, *status_ = nullptr, *time_ = nullptr, *sample_ = nullptr;
     QTableWidget *tracks_ = nullptr, *keys_ = nullptr;
@@ -557,7 +560,7 @@ class QtAnimationEditorDialog final : public QDialog {
             return;
         }
         auto staged = track->keys;
-        sortKeys(staged);
+        sortAnimationKeys(staged);
         for (const auto& copied : copiedKeys_) {
             if (!std::isfinite(copied.time) || copied.time < 0) {
                 status_->setText("Copied key times are invalid.");
@@ -659,7 +662,7 @@ class QtAnimationEditorDialog final : public QDialog {
             status_->setText("The playhead is outside the clip duration.");
             return;
         }
-        sortKeys(track->keys);
+        sortAnimationKeys(track->keys);
         auto key = std::lower_bound(track->keys.begin(),
                                     track->keys.end(),
                                     time,
@@ -721,7 +724,7 @@ class QtAnimationEditorDialog final : public QDialog {
         }
         return parts.join(", ");
     }
-    static void sortKeys(ModelOwnedArray<AnimationKey>& keys) {
+    static void sortAnimationKeys(ModelOwnedArray<AnimationKey>& keys) {
         std::stable_sort(
             keys.begin(), keys.end(), [](const AnimationKey& a, const AnimationKey& b) {
                 return a.time < b.time;
