@@ -72,7 +72,11 @@ def main():
             source = windows_path(location)
             copied[key] = location  # The MSYS form, for pacman below.
             destination = root / name
-            if source.resolve() != destination.resolve():
+            try:
+                same_file = os.path.samefile(source, destination)
+            except OSError:
+                same_file = False  # The destination does not exist yet.
+            if not same_file:
                 shutil.copy2(source, destination)
             queue.append(destination)
 
