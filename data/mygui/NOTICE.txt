@@ -1,0 +1,13 @@
+MyGUI frontend resources
+
+The MyGUI BlueWhite skin, pointer atlas, OpenGL 3 shaders, and generated font atlas
+are from MyGUI 3.5.5 at commit
+7d51cc8c00e7b3bc47cd0270ae65868b70572409. MyGUI resources and code are distributed
+under the MIT license; see ../license/MyGUI.txt.
+
+The generated font atlas is based on DejaVu Sans. Its license is preserved in
+DejaVu-LICENSE.txt and ../license/DejaVu.txt.
+
+MyGUI_Core.xml is a LegacyEngine resource list derived from the upstream file; it
+omits the optional FreeType font list because this frontend uses the generated
+font atlas. No Crystal Clear icon resources or demo assets are included.

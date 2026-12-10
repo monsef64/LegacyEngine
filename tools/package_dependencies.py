@@ -31,8 +31,9 @@ for source in (build / '_deps').rglob('*'):
     destination = stage / '_deps' / source.relative_to(build / '_deps')
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination)
-# legacy_imgui_core is deliberately outside _deps.
-for pattern in ('*legacy_imgui_core*.a', '*legacy_imgui_core*.lib'):
+# The engine-owned ImGui and MyGUI frontend libraries are deliberately outside _deps.
+for pattern in ('*legacy_imgui_core*.a', '*legacy_imgui_core*.lib',
+                '*legacy_mygui*.a', '*legacy_mygui*.lib'):
     for source in build.rglob(pattern):
         destination = stage / source.relative_to(build)
         destination.parent.mkdir(parents=True, exist_ok=True)

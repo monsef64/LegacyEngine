@@ -372,6 +372,7 @@ Normal GPU rendering/skinning, bounded render-thread transfers, unload cleanup,
 and the asynchronous viewer loading-state fix remain in place.
 
 The last standalone source decoders are restored: OBJ, FBX (ufbx), M3D and VOX.
-Assimp and glTF/GLB import are removed again. The dependency producer/consumer uses
-`dependencies-model-loaders-v1` to avoid collisions with historical SDK releases;
-no matching SDK was built or published during this change.
+Assimp and glTF/GLB import are removed again. The dependency producer/consumer now
+uses `dependencies-mygui-v2` to avoid collisions with historical SDK releases; the
+MyGUI-enabled SDK must be built and published separately before binary-SDK mode is
+available for this dependency set.
