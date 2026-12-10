@@ -3705,7 +3705,7 @@ class QtEditor final : public QMainWindow {
                                .scaled(480, 300, Qt::KeepAspectRatio, Qt::SmoothTransformation)
                                .convertToFormat(QImage::Format_RGB888);
         const auto prefix = QString::fromLatin1(name) + '-';
-        const QDir folder(directory);
+        QDir folder(directory);
         const auto older = folder.entryList({prefix + "*.rgb"}, QDir::Files);
         for (const auto& capture : older) {
             folder.remove(capture);
