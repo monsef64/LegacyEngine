@@ -35,7 +35,7 @@ class QtMaterialDialog final : public QDialog {
         auto* layout = new QVBoxLayout(this);
         auto* note = new QLabel(
             QString::fromStdString(path_) +
-            "\nShared asset: Save affects every user of this .mat. Not covered by scene undo. Closing without Save leaves the file untouched.");
+            "\nShared asset: Save affects every user of this .mat. Not covered by level undo. Closing without Save leaves the file untouched.");
         note->setWordWrap(true);
         layout->addWidget(note);
         form_ = new QtPropertyForm;

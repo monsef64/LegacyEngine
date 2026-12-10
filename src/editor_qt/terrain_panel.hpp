@@ -147,7 +147,7 @@ class QtTerrainPanel final : public QWidget {
         layout->addLayout(controls);
         auto* hint = label(this);
         hint->setText(
-            "Paint in the viewport with the Scene brush enabled. Hold Shift to erase the "
+            "Paint in the viewport with the Level brush enabled. Hold Shift to erase the "
             "selected prototype. Tree prefabs keep their authored colliders; none are added "
             "automatically.");
         layout->addWidget(hint);
@@ -163,7 +163,7 @@ class QtTerrainPanel final : public QWidget {
 
         auto* terrainTab = new QWidget;
         auto* terrainLayout = new QVBoxLayout(terrainTab);
-        brushEnabled_ = new QCheckBox("Enable Scene brush");
+        brushEnabled_ = new QCheckBox("Enable Level brush");
         terrainLayout->addWidget(brushEnabled_);
         auto* controls = new QFormLayout;
         tool_ = new QComboBox;
@@ -924,7 +924,7 @@ class QtTerrainPanel final : public QWidget {
         rebuildFoliage(true);
         refreshLayers();
         status_->setText("Terrain tools apply to the selected object. Strokes are recorded in "
-                         "scene Undo; the .terrain asset is saved explicitly.");
+                         "level Undo; the .terrain asset is saved explicitly.");
     }
     bool brushEnabled() const {
         return brushEnabled_ && brushEnabled_->isChecked();

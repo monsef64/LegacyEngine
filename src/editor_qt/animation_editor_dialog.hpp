@@ -241,7 +241,7 @@ class QtAnimationEditorDialog final : public QDialog {
         auto* addKey = new QPushButton("Add key");
         auto* removeKey = new QPushButton("Remove key");
         auto* sortKeys = new QPushButton("Sort by time");
-        captureKey_ = new QPushButton("Capture key from Scene");
+        captureKey_ = new QPushButton("Capture key from Level");
         keyButtons->addWidget(addKey);
         keyButtons->addWidget(removeKey);
         keyButtons->addWidget(sortKeys);
@@ -264,7 +264,7 @@ class QtAnimationEditorDialog final : public QDialog {
         auto* buttons = new QHBoxLayout;
         auto* save = new QPushButton("Save");
         auto* reload = new QPushButton("Reload");
-        assignScene_ = new QPushButton("Assign to scene selection");
+        assignScene_ = new QPushButton("Assign to level selection");
         auto* close = new QPushButton("Close");
         assignScene_->setVisible(bool(assignClip_));
         buttons->addWidget(save);
@@ -619,11 +619,11 @@ class QtAnimationEditorDialog final : public QDialog {
     void captureKeyFromScene() {
         auto* track = selectedTrack();
         if (!track || !scene_ || !scene_->alive(owner_)) {
-            status_->setText("Open the clip with a scene object selected to capture its current pose.");
+            status_->setText("Open the clip with a level object selected to capture its current pose.");
             return;
         }
         if (!sceneEditingAllowed()) {
-            status_->setText("Stop Play before capturing a key from the scene.");
+            status_->setText("Stop Play before capturing a key from the level.");
             return;
         }
         const auto* property = animationProperty(track->property);
@@ -633,7 +633,7 @@ class QtAnimationEditorDialog final : public QDialog {
         }
         const auto target = animationTarget(*scene_, owner_, track->target);
         if (!scene_->alive(target)) {
-            status_->setText("The track target does not exist under the opened scene object.");
+            status_->setText("The track target does not exist under the opened level object.");
             return;
         }
         AnimationValue value{};
@@ -649,11 +649,11 @@ class QtAnimationEditorDialog final : public QDialog {
         for (int lane = 0; lane < property->lanes(); ++lane) {
             const float component = value[size_t(lane)];
             if (!std::isfinite(component)) {
-                status_->setText("The selected scene value is not finite and cannot be keyed.");
+                status_->setText("The selected level value is not finite and cannot be keyed.");
                 return;
             }
             if (component < property->minimum || component > property->maximum) {
-                status_->setText("The selected scene value is outside this property's animation range.");
+                status_->setText("The selected level value is outside this property's animation range.");
                 return;
             }
         }
@@ -698,19 +698,19 @@ class QtAnimationEditorDialog final : public QDialog {
         tracks_->selectRow(selected_);
         keys_->selectRow(index);
         timeline_->selectKey(selected_, index);
-        status_->setText("Captured the opened scene object's current value. Unsaved clip changes.");
+        status_->setText("Captured the opened level object's current value. Unsaved clip changes.");
     }
     void assignToSceneSelection() {
         if (!assignClip_ || !scene_ || !scene_->alive(owner_)) {
-            status_->setText("Open the clip with a scene object selected to assign it.");
+            status_->setText("Open the clip with a level object selected to assign it.");
             return;
         }
         if (!sceneEditingAllowed()) {
-            status_->setText("Stop Play before assigning a clip to the scene.");
+            status_->setText("Stop Play before assigning a clip to the level.");
             return;
         }
         if (assignClip_(owner_, path_, timeline_->loop)) {
-            status_->setText("Assigned the clip to the scene selection.");
+            status_->setText("Assigned the clip to the level selection.");
         } else {
             status_->setText("Assignment was not applied; see the editor Console.");
         }

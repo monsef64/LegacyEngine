@@ -32,7 +32,7 @@ inline bool editQtScriptReferences(QWidget* parent, World& world, Entity owner) 
     dialog.resize(640, 520);
     auto* layout = new QVBoxLayout(&dialog);
     auto* help = new QLabel(
-        "Existing exported reference fields only. Apply changes scene assignments, not script source or declarations. Targets are filtered by the declared component type. Cancel discards all choices.");
+        "Existing exported reference fields only. Apply changes level assignments, not script source or declarations. Targets are filtered by the declared component type. Cancel discards all choices.");
     help->setWordWrap(true);
     layout->addWidget(help);
     auto* scroll = new QScrollArea;

@@ -148,7 +148,7 @@ class QtProfilerDock final : public QDockWidget {
             auto* title = new QTableWidgetItem(name);
             title->setToolTip(
                 i >= std::size_t(ProfilePart::Lights)
-                    ? "Nested within Scene render + gizmos; not part of the frame total."
+                    ? "Nested within Level render + gizmos; not part of the frame total."
                     : QString());
             costs_->setItem(int(i), 0, title);
             for (int column = 1; column < 5; ++column) {

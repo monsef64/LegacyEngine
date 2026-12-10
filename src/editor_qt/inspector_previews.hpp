@@ -28,7 +28,7 @@ auditionQtClip(QWidget* parent, const std::filesystem::path& root, const std::st
     auto* layout = new QVBoxLayout(&dialog);
     auto* note = new QLabel(
         QString::fromStdString(clip) +
-        "\nRaw clip audition only; does not run scene audio, spatialization, looping or scripts.");
+        "\nRaw clip audition only; does not run level audio, spatialization, looping or scripts.");
     note->setWordWrap(true);
     layout->addWidget(note);
     AudioPreview preview;
@@ -70,7 +70,7 @@ inline void previewQtPhysics(QWidget* parent,
     dialog.setWindowTitle("Inspector physics/query snapshot");
     auto* layout = new QVBoxLayout(&dialog);
     auto* note = new QLabel(
-        "Frozen scene + current component draft. Top-down XZ view (metres), green authored primitive colliders, blue query, red hits. Mesh colliders participate in native queries but are not wire-drawn here. No simulation steps or scene changes.");
+        "Frozen level + current component draft. Top-down XZ view (metres), green authored primitive colliders, blue query, red hits. Mesh colliders participate in native queries but are not wire-drawn here. No simulation steps or level changes.");
     note->setWordWrap(true);
     layout->addWidget(note);
     QGraphicsScene scene;

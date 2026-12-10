@@ -38,7 +38,7 @@ class QtAssetTrash {
         if (extension == ".legacy" || extension == ".level" || extension == ".import.json" ||
             (path.size() >= 12 && path.compare(path.size() - 12, 12, ".import.json") == 0)) {
             throw std::runtime_error(
-                "Scene/project documents and import sidecars cannot be trashed independently here");
+                "Level/project documents and import sidecars cannot be trashed independently here");
         }
         if (!std::filesystem::is_regular_file(file) || std::filesystem::is_symlink(file)) {
             throw std::runtime_error("Only regular non-symlink asset files can be trashed here");
@@ -114,7 +114,7 @@ class QtAssetTrash {
             const auto extension = AssetManager::extension(entry.path());
             if (extension == ".level" || extension == ".legacy") {
                 throw std::runtime_error(
-                    "Folder contains scene/project documents; trash those explicitly first");
+                    "Folder contains level/project documents; trash those explicitly first");
             }
         }
         Batch batch{std::filesystem::weakly_canonical(assets.root), {}};

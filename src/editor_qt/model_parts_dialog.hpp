@@ -30,11 +30,11 @@ class QtModelPartsDialog final : public QDialog {
                        Entity root,
                        const std::filesystem::path& assetRoot)
         : QDialog(parent) {
-        setWindowTitle("Model parts — scene material assignments");
+        setWindowTitle("Model parts — level material assignments");
         resize(800, 540);
         auto* layout = new QVBoxLayout(this);
         auto* note = new QLabel(
-            "Renderers on this object and its descendants. Changes affect scene instances only, never imported model files. Enter project-relative .mat paths, or empty for legacy material. Reset clears instance overrides only when checked.");
+            "Renderers on this object and its descendants. Changes affect level instances only, never imported model files. Enter project-relative .mat paths, or empty for legacy material. Reset clears instance overrides only when checked.");
         note->setWordWrap(true);
         layout->addWidget(note);
         auto* scroll = new QScrollArea;

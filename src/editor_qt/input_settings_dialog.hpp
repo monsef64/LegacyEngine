@@ -56,7 +56,7 @@ inline bool editQtInputBindings(QWidget* parent, const AssetManager& assets) {
         return false; // Never replace a malformed existing file with defaults.
     }
     QDialog dialog(parent);
-    dialog.setWindowTitle("Project input bindings");
+    dialog.setWindowTitle("Project Input Mapping");
     dialog.resize(850, 550);
     auto* layout = new QVBoxLayout(&dialog);
     auto* help = new QLabel(
@@ -144,7 +144,7 @@ inline bool editQtInputBindings(QWidget* parent, const AssetManager& assets) {
             dialog.accept();
         } catch (const std::exception& error) {
             QMessageBox::warning(
-                &dialog, "Cannot save input bindings", QString::fromUtf8(error.what()));
+                &dialog, "Cannot save input mapping", QString::fromUtf8(error.what()));
         }
     });
     return dialog.exec() == QDialog::Accepted;

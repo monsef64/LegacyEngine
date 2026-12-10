@@ -70,7 +70,7 @@ class QtPropertyForm final : public QScrollArea {
             (component_ == "TPSCamera" && pointer == "/target") ||
             (component_ == "BoneAttachment" && pointer == "/source")) {
             layout->addRow(new QLabel(
-                "Scene reference: use the object selector above. Raw wire indices are ignored on Apply."));
+                "Level reference: use the object selector above. Raw wire indices are ignored on Apply."));
             return;
         }
         if (++fields_ > 256 || depth > 10) {
@@ -755,7 +755,7 @@ class QtPropertyForm final : public QScrollArea {
                 connect(browse, &QPushButton::clicked, browse, [this, path, field] {
                     if (assetRoot_.empty()) {
                         if (onError) {
-                            onError("Open a scene to establish the project asset root first.");
+                            onError("Open a level to establish the project asset root first.");
                         }
                         return;
                     }

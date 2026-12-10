@@ -48,8 +48,8 @@ inline bool editQtRegistry(QWidget* parent, const AssetManager& assets, bool tag
     auto* layout = new QVBoxLayout(&dialog);
     auto* note = new QLabel(
         tags
-            ? "One tag per line, excluding the built-in Untagged tag. Renaming/removing a tag does not rewrite existing object assignments. Saved separately from scene undo."
-            : "Layer indices are stable; Default cannot be renamed. Collision toggles are symmetric. Renaming/clearing a layer affects existing objects using its index. Saved separately from scene undo.");
+            ? "One tag per line, excluding the built-in Untagged tag. Renaming/removing a tag does not rewrite existing object assignments. Saved separately from level undo."
+            : "Layer indices are stable; Default cannot be renamed. Collision toggles are symmetric. Renaming/clearing a layer affects existing objects using its index. Saved separately from level undo.");
     note->setWordWrap(true);
     layout->addWidget(note);
     QPlainTextEdit* tagEditor = nullptr;
@@ -69,8 +69,12 @@ inline bool editQtRegistry(QWidget* parent, const AssetManager& assets, bool tag
         nameEditor->setHorizontalHeaderLabels({"Layer name"});
         nameEditor->horizontalHeader()->setStretchLastSection(true);
         QStringList indices;
+        QStringList layerLabels;
         for (int i = 0; i < 32; ++i) {
             indices.push_back(QString::number(i));
+            layerLabels.push_back(names[i].empty()
+                                      ? QString("Unnamed Layer %1").arg(i)
+                                      : QString::fromStdString(names[i]));
             auto* item = new QTableWidgetItem(QString::fromStdString(names[i]));
             if (i == 0) {
                 item->setFlags(item->flags() & ~Qt::ItemIsEditable);
@@ -80,10 +84,14 @@ inline bool editQtRegistry(QWidget* parent, const AssetManager& assets, bool tag
         nameEditor->setVerticalHeaderLabels(indices);
         tabs->addTab(nameEditor, "Names");
         matrix = new QTableWidget(32, 32);
-        matrix->setHorizontalHeaderLabels(indices);
-        matrix->setVerticalHeaderLabels(indices);
+        matrix->setHorizontalHeaderLabels(layerLabels);
+        matrix->setVerticalHeaderLabels(layerLabels);
+        matrix->verticalHeader()->setMinimumWidth(120);
         for (int i = 0; i < 32; ++i) {
-            matrix->setColumnWidth(i, 35);
+            matrix->setColumnWidth(
+                i, qBound(76, matrix->fontMetrics().horizontalAdvance(layerLabels[i]) + 16, 150));
+            matrix->horizontalHeaderItem(i)->setToolTip(layerLabels[i]);
+            matrix->verticalHeaderItem(i)->setToolTip(layerLabels[i]);
             for (int j = 0; j < 32; ++j) {
                 auto* item = new QTableWidgetItem;
                 item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
@@ -96,7 +104,7 @@ inline bool editQtRegistry(QWidget* parent, const AssetManager& assets, bool tag
                 const QSignalBlocker blocker(matrix);
                 matrix->item(item->column(), item->row())->setCheckState(item->checkState());
             });
-        tabs->addTab(matrix, "Collision matrix (indices)");
+        tabs->addTab(matrix, "Collision matrix");
         layout->addWidget(tabs);
     }
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);

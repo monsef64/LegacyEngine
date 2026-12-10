@@ -56,7 +56,7 @@ class QtLevelsPanel final : public QWidget {
         list_ = new QListWidget;
         list_->setAccessibleName("Levels");
         layout->addWidget(list_);
-        status_ = new QLabel("Open a scene/project to browse its level registry.");
+        status_ = new QLabel("Open a level/project to browse its level registry.");
         status_->setWordWrap(true);
         layout->addWidget(status_);
         auto* open = new QPushButton("Open selected level");
@@ -128,7 +128,7 @@ class QtLevelsPanel final : public QWidget {
                 refreshLevels();
                 if (onMessage) {
                     onMessage("Created empty level " + name +
-                              "; current unsaved scene was not changed.");
+                              "; current unsaved level was not changed.");
                 }
             } catch (const std::exception& e) {
                 status_->setText(QString::fromUtf8(e.what()));
@@ -142,7 +142,7 @@ class QtLevelsPanel final : public QWidget {
     void refreshLevels() {
         list_->clear();
         if (root_.empty()) {
-            status_->setText("Open a scene/project first.");
+            status_->setText("Open a level/project first.");
             return;
         }
         try {

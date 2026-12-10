@@ -308,7 +308,7 @@ class QtLightmappingDialog final : public QDialog {
                 modelAssetRevision != revision_ || sceneSignature(world_) != signature_ ||
                 Lightmapping::staticState(world_, assets_) != bakingState_) {
                 status_->setText(
-                    "Bake discarded: scene or project changed, or the bake was cancelled. "
+                    "Bake discarded: level or project changed, or the bake was cancelled. "
                     "Bake again in Edit mode.");
             } else {
                 history_.commit(world_, Entity{});

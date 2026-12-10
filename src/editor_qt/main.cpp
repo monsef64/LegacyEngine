@@ -251,6 +251,7 @@ class QtEditor final : public QMainWindow {
     std::string source_, savedSignature_;
     QAction* undo_ = nullptr;
     QAction* redo_ = nullptr;
+    QAction* detachParentAction_ = nullptr;
     QtSceneView* scene_ = nullptr;
     // Detached Play window (Game -> Separate Game window); it exists only
     // while Play runs, and its view then renders the game.
@@ -484,7 +485,7 @@ class QtEditor final : public QMainWindow {
         const QString text =
             activeCamera(world_) != Entity{}
                 ? "Game view: what the active Camera shows. Press Play (F5) to play the game here."
-                : "Game view: this scene has no Camera, so it shows the Scene view's camera. Add a "
+                : "Game view: this level has no Camera, so it shows the Level view's camera. Add a "
                   "Camera to an object to preview the game's view. Play (F5) runs the game here.";
         if (gameHint_->text() != text) {
             gameHint_->setText(text);
@@ -498,6 +499,7 @@ class QtEditor final : public QMainWindow {
             log(QString::fromUtf8(("Play failed: " + play_.error()).c_str()));
             return;
         }
+        updateEditActionState();
         lastPlayError_.clear();
         updateParticlePreview(); // Stops the edit-time particle preview.
         routePlay();
@@ -669,12 +671,13 @@ class QtEditor final : public QMainWindow {
         }
         scene_->endPlayCapture();
         play_.stop(world_);
+        updateEditActionState();
         playTimer_->stop();
         playAction_->setEnabled(true);
         pauseAction_->setEnabled(false);
         stopAction_->setEnabled(false);
         pauseAction_->setText("Pause");
-        log("Play: stopped; the scene was restored from the Play snapshot.");
+        log("Play: stopped; the level was restored from the Play snapshot.");
         updateParticlePreview();
         center_->setCurrentIndex(tabBeforePlay_); // Back to the tab Play started from.
         updateViews();
@@ -800,7 +803,7 @@ class QtEditor final : public QMainWindow {
         }
         const auto memory = renderer.memoryUsage();
         lines
-            << QString("Scene component pools: %1 MiB").arg(world_.storageBytes() / mib, 0, 'f', 2);
+            << QString("Level component pools: %1 MiB").arg(world_.storageBytes() / mib, 0, 'f', 2);
         lines << QString("Undo/redo pools + signatures: %1 MiB")
                      .arg(history_->storageBytes() / mib, 0, 'f', 2);
         lines << QString("Audio decoded PCM + voices: %1 MiB (%2 clips)")
@@ -877,11 +880,22 @@ class QtEditor final : public QMainWindow {
             action->setEnabled(!prefab && (action != playAction_ || !play_.active()));
         }
         if (saveAction_) {
-            saveAction_->setText(prefab ? "Save prefab" : "Save scene");
+            saveAction_->setText(prefab ? "Save prefab" : "Save Level");
         }
         if (exitPrefabAction_) {
             exitPrefabAction_->setVisible(prefab);
         }
+        updateEditActionState();
+    }
+    void updateEditActionState() {
+        if (!detachParentAction_) {
+            return;
+        }
+        const auto roots = QtSelection::roots(world_, selection_);
+        detachParentAction_->setEnabled(
+            !play_.active() && std::any_of(roots.begin(), roots.end(), [&](Entity entity) {
+                return getParent(world_, entity) != Entity{};
+            }));
     }
     bool confirmDiscard() {
         if (scene_) {
@@ -895,8 +909,8 @@ class QtEditor final : public QMainWindow {
         }
         const auto choice =
             QMessageBox::question(this,
-                                  editingPrefab_.empty() ? "Unsaved scene" : "Unsaved prefab",
-                                  editingPrefab_.empty() ? "Save scene changes before continuing?"
+                                  editingPrefab_.empty() ? "Unsaved level" : "Unsaved prefab",
+                                  editingPrefab_.empty() ? "Save level changes before continuing?"
                                                          : "Save prefab changes before continuing?",
                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
                                   QMessageBox::Save);
@@ -931,6 +945,7 @@ class QtEditor final : public QMainWindow {
         } else if (std::find(selection_.begin(), selection_.end(), selected_) == selection_.end()) {
             selection_ = {selected_};
         }
+        updateEditActionState();
     }
     void rebuildHierarchy() {
         normalizeSelection();
@@ -1044,7 +1059,7 @@ class QtEditor final : public QMainWindow {
         }
         const std::size_t extra = type == 22 ? 10 : 1;
         if (world_.entities().size() + extra > ProjectIO::maxObjects) {
-            log("Scene object limit reached");
+            log("Level object limit reached");
             return;
         }
         scene_->cancelManipulation();
@@ -1135,7 +1150,7 @@ class QtEditor final : public QMainWindow {
     }
     void deleteHierarchySelection() {
         if (play_.active()) {
-            log("Stop Play before deleting the selection: the Play scene is not the edit scene.");
+            log("Stop Play before deleting the selection: the Play level is not the edit level.");
             return;
         }
         if (components_ && !components_->confirmPending()) {
@@ -1309,8 +1324,8 @@ class QtEditor final : public QMainWindow {
                 return canParent(world_, root, parent);
             });
         };
-        QStringList labels{"(Scene root — detach selected roots)"};
-        std::vector<Entity> parents{{}};
+        QStringList labels;
+        std::vector<Entity> parents;
         for (auto entity : world_.entities()) {
             if (world_.has<TerrainTreeMember>(entity) || !allowed(entity)) {
                 continue;
@@ -1320,11 +1335,14 @@ class QtEditor final : public QMainWindow {
                              QString(" [%1:%2]").arg(entity.index).arg(entity.generation));
             parents.push_back(entity);
         }
+        if (parents.empty()) {
+            return;
+        }
         bool accepted = false;
         const auto chosen =
             QInputDialog::getItem(this,
-                                  "Set parent for selection",
-                                  "Parent for selected roots (world poses preserved)",
+                                  "Set Parent",
+                                  "Parent for selected GameObjects (world poses preserved)",
                                   labels,
                                   0,
                                   false,
@@ -1373,7 +1391,7 @@ class QtEditor final : public QMainWindow {
         const auto path =
             requested.isEmpty()
                 ? QFileDialog::getOpenFileName(
-                      this, "Open native scene", {}, "LegacyEngine scenes (*.legacy *.level)")
+                      this, "Open level", {}, "LegacyEngine levels (*.level)")
                 : requested;
         if (path.isEmpty()) {
             return false;
@@ -1482,7 +1500,7 @@ class QtEditor final : public QMainWindow {
             log("Opened " + path);
             return true;
         } catch (const std::exception& e) {
-            QMessageBox::warning(this, "Open scene failed", QString::fromUtf8(e.what()));
+            QMessageBox::warning(this, "Open level failed", QString::fromUtf8(e.what()));
             return false;
         }
     }
@@ -1508,9 +1526,9 @@ class QtEditor final : public QMainWindow {
         if (saveAs || path.empty()) {
             const auto chosen = QFileDialog::getSaveFileName(
                 this,
-                "Save native scene",
+                "Save level",
                 QString::fromStdString(file_.u8string()),
-                "LegacyEngine level (*.level);;LegacyEngine project (*.legacy)");
+                "LegacyEngine level (*.level)");
             if (chosen.isEmpty()) {
                 return false;
             }
@@ -1557,7 +1575,7 @@ class QtEditor final : public QMainWindow {
             if (automatic) {
                 log("Autosave failed: " + QString::fromUtf8(e.what()));
             } else {
-                QMessageBox::warning(this, "Save scene failed", QString::fromUtf8(e.what()));
+                QMessageBox::warning(this, "Save level failed", QString::fromUtf8(e.what()));
             }
             return false;
         }
@@ -1703,7 +1721,7 @@ class QtEditor final : public QMainWindow {
             return;
         }
         if (world_.entities().size() >= ProjectIO::maxObjects) {
-            log("Scene object limit reached");
+            log("Level object limit reached");
             return;
         }
         auto entity = world_.create();
@@ -1725,9 +1743,9 @@ class QtEditor final : public QMainWindow {
         confirmation.setWindowTitle("Rename/move asset");
         QString detail = QString::fromStdString(relative + " → " + destination) + "\n\n";
         detail += references
-                      ? "Literal reference candidates were found. Scene changes are recorded in "
-                        "scene Undo; asset files are edited directly and cannot be undone with "
-                        "scene Undo."
+                      ? "Literal reference candidates were found. Level changes are recorded in "
+                        "level Undo; asset files are edited directly and cannot be undone with "
+                        "level Undo."
                       : "No literal reference candidates were found in the scanned files.";
         if (!report.nameMatches.empty()) {
             detail += "\nBasename-only candidates are ambiguous and are not rewritten: " +
@@ -1738,7 +1756,7 @@ class QtEditor final : public QMainWindow {
                       QString::number(qulonglong(report.warnings.size()));
         }
         detail +=
-            "\n\nMove and rewrite updates the open scene in memory (save the scene to write it "
+            "\n\nMove and rewrite updates the open level in memory (save the level to write it "
             "to disk) and compatible asset documents. Move without rewriting leaves every "
             "reference unchanged.";
         confirmation.setText(detail);
@@ -1777,7 +1795,7 @@ class QtEditor final : public QMainWindow {
         remapped.warnings = std::move(documents.warnings);
         if (remapped.sceneChanged) {
             edited();
-            message += "; open scene references rewritten (scene Undo)";
+            message += "; open level references rewritten (level Undo)";
         }
         if (!remapped.rewritten.empty()) {
             message += "; rewrote " + QString::number(qulonglong(remapped.rewritten.size())) +
@@ -1858,7 +1876,7 @@ class QtEditor final : public QMainWindow {
             }
             if (ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes()) != scene) {
                 throw std::runtime_error(
-                    "Open scene changed during inspection; retry the reference scan");
+                    "Open level changed during inspection; retry the reference scan");
             }
             QtAssetFileMove::move(assets, relative, destination);
             auto message =
@@ -1891,7 +1909,7 @@ class QtEditor final : public QMainWindow {
             if (!source_.empty() &&
                 (source_ == relative ||
                  source_.compare(0, relative.size() + 1, relative + "/") == 0)) {
-                throw std::runtime_error("The open scene is inside this folder; close it first");
+                throw std::runtime_error("The open level is inside this folder; close it first");
             }
             const auto stamp = std::filesystem::last_write_time(source);
             std::size_t entries = 0;
@@ -1954,7 +1972,7 @@ class QtEditor final : public QMainWindow {
             }
             if (ProjectIO::encode(world_, source_, scene_->camera(), scene_->meshes()) != scene) {
                 throw std::runtime_error(
-                    "Open scene changed during inspection; retry the reference scan");
+                    "Open level changed during inspection; retry the reference scan");
             }
             QtAssetFileMove::moveDirectory(assets, relative, destination);
             auto message =
@@ -2065,7 +2083,7 @@ class QtEditor final : public QMainWindow {
             ++modelAssetRevision;
             revealAsset(files_->index(QString::fromStdString(path.u8string())));
             log("Created " + QString::fromStdString(relative) +
-                ". Scene attachment/link unchanged.");
+                ". Level attachment/link unchanged.");
         } catch (const std::exception& error) {
             log("Cannot create asset: " + QString::fromUtf8(error.what()));
         }
@@ -2085,7 +2103,7 @@ class QtEditor final : public QMainWindow {
                     this,
                     "Move asset to Trash",
                     QString::fromStdString(relative) +
-                        "\nThe import sidecar, if present, follows its owner. Scene and asset references are NOT rewritten; users of this file may become missing. This is separate from scene undo. Restore is available for this session; the desktop can empty Trash. Continue?",
+                        "\nThe import sidecar, if present, follows its owner. Level and asset references are NOT rewritten; users of this file may become missing. This is separate from level undo. Restore is available for this session; the desktop can empty Trash. Continue?",
                     QMessageBox::Yes | QMessageBox::Cancel,
                     QMessageBox::Cancel) != QMessageBox::Yes) {
                 return;
@@ -2094,7 +2112,7 @@ class QtEditor final : public QMainWindow {
             assets.root = assetRoot_;
             assetTrash_.remove(assets, relative);
             updateViews();
-            log("Moved asset to Trash. Use Assets > Restore last trashed asset; scene references were left unchanged.");
+            log("Moved asset to Trash. Use Assets > Restore last trashed asset; level references were left unchanged.");
         } catch (const std::exception& error) {
             log("Cannot trash asset: " + QString::fromUtf8(error.what()));
         }
@@ -2116,14 +2134,14 @@ class QtEditor final : public QMainWindow {
             if (!source_.empty() &&
                 (source_ == relative ||
                  source_.compare(0, relative.size() + 1, relative + "/") == 0)) {
-                throw std::runtime_error("The open scene is inside this folder; close it first");
+                throw std::runtime_error("The open level is inside this folder; close it first");
             }
             if (QMessageBox::warning(
                     this,
                     "Move folder to Trash",
                     QString::fromStdString(relative) +
-                        "\nFolder contents move to the system Trash together. Scene and asset "
-                        "references are NOT rewritten. This is separate from scene undo. Restore "
+                        "\nFolder contents move to the system Trash together. Level and asset "
+                        "references are NOT rewritten. This is separate from level undo. Restore "
                         "is available for this session; the desktop can empty Trash. Continue?",
                     QMessageBox::Yes | QMessageBox::Cancel,
                     QMessageBox::Cancel) != QMessageBox::Yes) {
@@ -2133,7 +2151,7 @@ class QtEditor final : public QMainWindow {
             assets.root = assetRoot_;
             assetTrash_.removeDirectory(assets, relative);
             updateViews();
-            log("Moved folder to Trash. Use Assets > Restore last trashed asset; scene references "
+            log("Moved folder to Trash. Use Assets > Restore last trashed asset; level references "
                 "were left unchanged.");
         } catch (const std::exception& error) {
             log("Cannot trash folder: " + QString::fromUtf8(error.what()));
@@ -2151,7 +2169,7 @@ class QtEditor final : public QMainWindow {
             assets.root = assetRoot_;
             assetTrash_.restoreLast(assets);
             updateViews();
-            log("Restored session Trash batch; scene references were not rewritten.");
+            log("Restored session Trash batch; level references were not rewritten.");
         } catch (const std::exception& error) {
             log("Cannot restore asset: " + QString::fromUtf8(error.what()));
         }
@@ -2282,7 +2300,7 @@ class QtEditor final : public QMainWindow {
             return;
         }
         if (assetRoot_.empty()) {
-            log("Open a scene first to establish its asset root.");
+            log("Open a level first to establish its asset root.");
             return;
         }
         if (components_ && !components_->confirmPending()) {
@@ -2304,7 +2322,7 @@ class QtEditor final : public QMainWindow {
                 } else if (animationAsset(path)) {
                     auto assignClip = [this](Entity target, const std::string& clip, bool loop) {
                         if (play_.active() || !history_ || !world_.alive(target)) {
-                            log("Stop Play and select a live scene object before assigning an animation.");
+                            log("Stop Play and select a live level object before assigning an animation.");
                             return false;
                         }
                         try {
@@ -2384,7 +2402,7 @@ class QtEditor final : public QMainWindow {
                             throw std::runtime_error("Invalid model parts");
                         }
                         if (world_.entities().size() + parts.size() + 1 > ProjectIO::maxObjects) {
-                            throw std::runtime_error("Scene object limit exceeded");
+                            throw std::runtime_error("Level object limit exceeded");
                         }
                         const auto root = world_.create();
                         created.push_back(root);
@@ -2486,7 +2504,10 @@ class QtEditor final : public QMainWindow {
             return false;
         }
     }
-    bool openProject() {
+    void openProject() {
+        showProjectLauncher();
+    }
+    bool openProjectFile() {
         const auto path = QFileDialog::getOpenFileName(
             this, "Open project", {}, "LegacyEngine project (*.legacy)");
         return !path.isEmpty() && openScene(path);
@@ -2495,7 +2516,7 @@ class QtEditor final : public QMainWindow {
         if (assetRoot_.empty()) {
             QMessageBox::information(this,
                                      "Project settings",
-                                     "Open a project or scene to establish its asset root first.");
+                                     "Open a project or level to establish its asset root first.");
             return;
         }
         if (!rendering_.error.empty()) {
@@ -2510,7 +2531,7 @@ class QtEditor final : public QMainWindow {
         assets.root = assetRoot_;
         if (editQtRenderSettings(this, assets, rendering_)) {
             applyShadowSettings();
-            log("Saved rendering settings (separate from scene undo history).");
+            log("Saved rendering settings (separate from level undo history).");
         }
     }
     void applyShadowSettings() {
@@ -2576,7 +2597,7 @@ class QtEditor final : public QMainWindow {
     }
     void discordSettings() {
         if (assetRoot_.empty()) {
-            QMessageBox::information(this, "Discord RPC", "Open a project or scene first.");
+            QMessageBox::information(this, "Discord RPC", "Open a project or level first.");
             return;
         }
         AssetManager assets;
@@ -2589,7 +2610,7 @@ class QtEditor final : public QMainWindow {
             return;
         }
         QDialog dialog(this);
-        dialog.setWindowTitle("Project Discord RPC");
+        dialog.setWindowTitle("Project Discord RPC settings");
         auto* layout = new QVBoxLayout(&dialog);
         auto* enabled = new QCheckBox("Enable Discord Rich Presence for this project");
         enabled->setChecked(settings.enabled);
@@ -2620,12 +2641,12 @@ class QtEditor final : public QMainWindow {
     // authoring operations refuse to run until Play is stopped.
     bool requireEditScene(const char* action) {
         if (play_.active()) {
-            log(QString("Stop Play before %1: the Play scene is not the edit scene.")
+            log(QString("Stop Play before %1: the Play level is not the edit level.")
                     .arg(QString::fromUtf8(action)));
             return false;
         }
         if (!editingPrefab_.empty()) {
-            log(QString("Exit prefab mode before %1: the Scene shows the prefab, not the level.")
+            log(QString("Exit prefab mode before %1: the Level view shows the prefab, not the active level.")
                     .arg(QString::fromUtf8(action)));
             return false;
         }
@@ -2776,29 +2797,29 @@ class QtEditor final : public QMainWindow {
             ProjectIO::Loaded checked;
             ProjectIO::decode(document, checked, scene_->meshes());
             writeJsonFile(projectFile_, parseJson(document));
-            log("Saved project and active scene.");
+            log("Saved project and active level.");
             return true;
         } catch (const std::exception& error) {
             QMessageBox::warning(this, "Cannot save project", QString::fromUtf8(error.what()));
             return false;
         }
     }
-    void saveProjectCopy() {
+    void saveProjectAs() {
         if (!requireEditScene("copying the project")) {
             return;
         }
         if (projectFile_.empty()) {
             QMessageBox::information(
                 this,
-                "Save project copy",
-                "Open or create a project first. Scene Save As is available for standalone scenes.");
+                "Save Project As",
+                "Open or create a project first. Level Save As is available for standalone levels.");
             return;
         }
         if (!components_->confirmPending()) {
             return;
         }
         const auto selected = QFileDialog::getSaveFileName(
-            this, "Save project copy in a new folder", {}, "LegacyEngine project (*.legacy)");
+            this, "Save Project As", {}, "LegacyEngine project (*.legacy)");
         if (selected.isEmpty()) {
             return;
         }
@@ -2949,7 +2970,7 @@ class QtEditor final : public QMainWindow {
                 "Create a full project backup, recover invalid authored properties in the project "
                 "document, then run the existing repair on supported .level and .prefab assets? "
                 "Corrupt or unsupported document envelopes cannot be guessed at. Repair is not "
-                "undoable with scene Undo.",
+                "undoable with level Undo.",
                 QMessageBox::Yes | QMessageBox::Cancel,
                 QMessageBox::Cancel) != QMessageBox::Yes) {
             return false;
@@ -2972,7 +2993,7 @@ class QtEditor final : public QMainWindow {
             QMessageBox::information(
                 this,
                 "Repair complete",
-                QString("Project recovery finished. Repaired %1 scene/prefab asset document(s).\n\n"
+                QString("Project recovery finished. Repaired %1 level/prefab asset document(s).\n\n"
                         "Backup: %2")
                     .arg(qulonglong(repaired.second))
                     .arg(QString::fromStdString(repaired.first.u8string())));
@@ -2993,7 +3014,7 @@ class QtEditor final : public QMainWindow {
         if (QMessageBox::question(
                 this,
                 "Fix project?",
-                "Save the current document, create a full project backup, then validate and rewrite scene/prefab asset documents? This cannot be undone with scene Undo.",
+                "Save the current document, create a full project backup, then validate and rewrite level/prefab asset documents? This cannot be undone with level Undo.",
                 QMessageBox::Yes | QMessageBox::Cancel,
                 QMessageBox::Cancel) != QMessageBox::Yes) {
             return;
@@ -3054,18 +3075,18 @@ class QtEditor final : public QMainWindow {
     void inputSettings() {
         if (assetRoot_.empty()) {
             QMessageBox::information(
-                this, "Project input bindings", "Open a project or scene first.");
+                this, "Project Input Mapping", "Open a project or level first.");
             return;
         }
         AssetManager assets;
         assets.root = assetRoot_;
         if (editQtInputBindings(this, assets)) {
-            log("Saved project input bindings (separate from scene undo).");
+            log("Saved project input mapping (separate from level undo).");
         }
     }
     void registrySettings(bool tags) {
         if (assetRoot_.empty()) {
-            QMessageBox::information(this, "Project settings", "Open a project or scene first.");
+            QMessageBox::information(this, "Project settings", "Open a project or level first.");
             return;
         }
         AssetManager assets;
@@ -3129,7 +3150,7 @@ class QtEditor final : public QMainWindow {
             menu.addAction("Convert to new .lemesh…", this, [this, index] { convertAsset(index); });
         }
         if (Prefabs::asset(relative) || modelAsset(relative)) {
-            menu.addAction("Place in scene", this, [this, index] { openAsset(index, true); });
+            menu.addAction("Place in level", this, [this, index] { openAsset(index, true); });
         }
         if (Prefabs::asset(relative)) {
             menu.addAction("Edit prefab…", this, [this, relative] { editPrefab(relative); });
@@ -3201,9 +3222,9 @@ class QtEditor final : public QMainWindow {
         };
         center_ = new Center;
         center_->setObjectName("qtCenter");
-        center_->setAccessibleName("Scene and Game tabs");
+        center_->setAccessibleName("Level and Game tabs");
         center_->setDocumentMode(true);
-        center_->addTab(scene_, "Scene");
+        center_->addTab(scene_, "Level");
         center_->addTab(gamePage_, "Game");
         setCentralWidget(center_);
         connect(center_, &QTabWidget::currentChanged, this, [this](int) { updateViews(); });
@@ -3212,10 +3233,10 @@ class QtEditor final : public QMainWindow {
                        int(PlayTarget::GameTab),
                        int(PlayTarget::SeparateWindow)));
         hierarchy_ = new QTreeWidget;
-        hierarchy_->setHeaderLabel("Scene objects");
+        hierarchy_->setHeaderLabel("Level objects");
         hierarchy_->setAccessibleName("Hierarchy");
         hierarchy_->setAccessibleDescription(
-            "The objects of the scene. Up and Down move the selection; Delete "
+            "The objects in the level. Up and Down move the selection; Delete "
             "removes it; the Inspector edits the selected object.");
         hierarchy_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         dock("Hierarchy", "qtHierarchy", hierarchy_, Qt::LeftDockWidgetArea);
@@ -3511,50 +3532,49 @@ class QtEditor final : public QMainWindow {
         tabifyDockWidget(findChild<QDockWidget*>("qtHierarchy"), levelsDock);
         findChild<QDockWidget*>("qtHierarchy")->raise();
         auto* file = menuBar()->addMenu("&File");
-        // Project files describe the level; these commands wait while the Scene
-        // holds a prefab (the legacy editor hides its Project menu then).
+        // Project and level commands wait while the Level holds a prefab.
         auto projectAction = [this](QMenu* menu, const QString& text, auto slot) {
             auto* action = menu->addAction(text, this, slot);
             projectActions_.push_back(action);
             return action;
         };
-        projectAction(file, "Projects...", [this] { showProjectLauncher(); });
-        projectAction(file, "New project...", [this] { newProject(); });
-        projectAction(file, "Open project...", [this] { openProject(); });
-        projectAction(file, "Project rendering settings...", [this] { projectSettings(); });
-        projectAction(
-            file, "Project layers and collisions...", [this] { registrySettings(false); });
-        projectAction(file, "Project tags...", [this] { registrySettings(true); });
-        projectAction(file, "Project input bindings...", [this] { inputSettings(); });
-        projectAction(file, "Project Discord RPC...", [this] { discordSettings(); });
-        projectAction(file, "Save project and active scene", [this] { saveProject(); });
-        projectAction(file, "Save project copy as...", [this] { saveProjectCopy(); });
+        projectAction(file, "New Project...", [this] { newProject(); });
+        auto* openProjectAction =
+            projectAction(file, "Open Project...", [this] { openProject(); });
+        openProjectAction->setToolTip("Open the in-app Projects window.");
+        auto* saveProjectAction = projectAction(file, "Save Project", [this] { saveProject(); });
+        saveProjectAction->setShortcut(QKeySequence::Save);
+        saveProjectAction->setToolTip("Save the active level and the project file.");
+        auto* saveProjectAsAction =
+            projectAction(file, "Save Project As...", [this] { saveProjectAs(); });
+        saveProjectAsAction->setShortcut(QKeySequence::SaveAs);
+        saveProjectAsAction->setToolTip("Save a project copy in a new folder.");
+        file->addSeparator();
+        saveAction_ = file->addAction("Save Level", this, [this] { saveScene(false); });
+        saveAction_->setToolTip("Save the active level.");
+        auto* openLevel = file->addAction("Open Level...", this, [this] { openScene(); });
+        openLevel->setShortcut(QKeySequence::Open);
+        openLevel->setToolTip("Open a level document.");
+        auto* saveLevelAs =
+            file->addAction("Save Level As...", this, [this] { saveScene(true); });
+        projectActions_.push_back(saveAction_);
+        projectActions_.push_back(saveLevelAs);
+        projectActions_.push_back(openLevel);
+        file->addSeparator();
         projectAction(file, "Backup project...", [this] { backupCurrentProject(); });
         projectAction(file, "Fix project...", [this] { repairProject(); });
         projectAction(file, "Close project", [this] { closeProject(); });
-        auto* preferencesMenu = menuBar()->addMenu("&Settings");
-        preferencesMenu->addAction("Editor preferences...", this, [this] { editorPreferences(); });
-        file->addSeparator();
-        auto* open = file->addAction("Open scene...", this, [this] { openScene(); });
-        open->setShortcut(QKeySequence::Open);
-        saveAction_ = file->addAction("Save scene", this, [this] { saveScene(false); });
-        saveAction_->setShortcut(QKeySequence::Save);
-        auto* saveAs = file->addAction("Save scene as...", this, [this] { saveScene(true); });
-        saveAs->setShortcut(QKeySequence::SaveAs);
         exitPrefabAction_ =
             file->addAction("Exit prefab mode", this, [this] { exitPrefabMode(true); });
         exitPrefabAction_->setVisible(false);
-        // Level-wide commands (other scenes, Play, baking, project files) while
-        // the Scene holds a prefab: disabled until prefab mode ends.
-        projectActions_.push_back(saveAs);
-        projectActions_.push_back(open);
+
         auto* edit = menuBar()->addMenu("&Edit");
         undo_ = edit->addAction("Undo", this, [this] { undoRedo(false); });
         undo_->setShortcut(QKeySequence::Undo);
         redo_ = edit->addAction("Redo", this, [this] { undoRedo(true); });
         redo_->setShortcuts({QKeySequence::Redo, QKeySequence("Ctrl+Shift+Z")});
-        auto* copy = edit->addAction("Copy selected forest", this, [this] { copySelection(); });
-        auto* paste = edit->addAction("Paste object forest", this, [this] { pasteSelection(); });
+        auto* copy = edit->addAction("Copy GameObject", this, [this] { copySelection(); });
+        auto* paste = edit->addAction("Paste GameObject", this, [this] { pasteSelection(); });
         // Keep standard text copy/paste in Inspector/JSON fields untouched.
         for (QWidget* target : {static_cast<QWidget*>(hierarchy_), static_cast<QWidget*>(scene_)}) {
             auto* copyShortcut = new QShortcut(QKeySequence::Copy, target);
@@ -3565,11 +3585,13 @@ class QtEditor final : public QMainWindow {
             connect(pasteShortcut, &QShortcut::activated, paste, &QAction::trigger);
         }
         auto* duplicate =
-            edit->addAction("Duplicate selected forest", this, [this] { duplicateSelection(); });
+            edit->addAction("Duplicate GameObject", this, [this] { duplicateSelection(); });
         duplicate->setShortcut(QKeySequence("Ctrl+D"));
-        auto* parent =
-            edit->addAction("Set parent / detach selection...", this, [this] { chooseParent(); });
-        parent->setShortcut(QKeySequence("Ctrl+P"));
+        auto* setParent = edit->addAction("Set Parent", this, [this] { chooseParent(); });
+        setParent->setShortcut(QKeySequence("Ctrl+P"));
+        detachParentAction_ =
+            edit->addAction("Detach Parent", this, [this] { unparentHierarchySelection(); });
+        updateEditActionState();
 
         auto* assetMenu = menuBar()->addMenu("&Assets");
         auto* createAssets = assetMenu->addMenu("Create");
@@ -3582,39 +3604,20 @@ class QtEditor final : public QMainWindow {
         assetMenu->addAction("Import files…", this, [this] { importAssets(false); });
         assetMenu->addAction("Import folder…", this, [this] { importAssets(true); });
         assetMenu->addAction("Restore last trashed asset", this, [this] { restoreTrashedAsset(); });
-        assetMenu->addAction("New animator controller…", this, [this] {
-            if (assetRoot_.empty()) {
-                log("Open a scene first to establish its asset root.");
-                return;
-            }
-            const auto chosen = QFileDialog::getSaveFileName(
-                this,
-                "New animator controller",
-                QString::fromStdString((assetRoot_ / "Animations").u8string()),
-                "Animator controller (*.controller)");
-            if (chosen.isEmpty()) {
-                return;
-            }
-            const auto relative =
-                std::filesystem::weakly_canonical(std::filesystem::u8path(chosen.toStdString()))
-                    .lexically_relative(std::filesystem::weakly_canonical(assetRoot_));
-            if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
-                log("Choose a path inside this project's Assets folder.");
-                return;
-            }
-            AssetManager assets;
-            assets.root = assetRoot_;
-            QtAnimatorDialog editor(this, assets, relative.generic_string(), &world_, selected_);
-            editor.exec();
-            updateViews();
-        });
+
+        auto* projectMenu = menuBar()->addMenu("&Project");
+        projectAction(projectMenu, "Rendering settings...", [this] { projectSettings(); });
+        projectAction(projectMenu, "Layers...", [this] { registrySettings(false); });
+        projectAction(projectMenu, "Tags...", [this] { registrySettings(true); });
+        projectAction(projectMenu, "Input Mapping...", [this] { inputSettings(); });
+        projectAction(projectMenu, "Discord RPC settings...", [this] { discordSettings(); });
         file->addAction("Choose asset folder (read-only)...", this, [this] { chooseAssets(); });
         file->addAction("Export game…", this, [this] {
             if (!requireEditScene("exporting the game")) {
                 return;
             }
             if (assetRoot_.empty()) {
-                log("Open a scene first to establish its asset root.");
+                log("Open a level first to establish its asset root.");
                 return;
             }
             AssetManager assets;
@@ -3654,6 +3657,32 @@ class QtEditor final : public QMainWindow {
             const auto label = QString::fromUtf8(names[i]);
             objects->addAction(label, this, [this, i, label] { createPrimitive(i + 1, label); });
         }
+        objects->addAction("Animator Controller", this, [this] {
+            if (assetRoot_.empty()) {
+                log("Open a level first to establish its asset root.");
+                return;
+            }
+            const auto chosen = QFileDialog::getSaveFileName(
+                this,
+                "New animator controller",
+                QString::fromStdString((assetRoot_ / "Animations").u8string()),
+                "Animator controller (*.controller)");
+            if (chosen.isEmpty()) {
+                return;
+            }
+            const auto relative =
+                std::filesystem::weakly_canonical(std::filesystem::u8path(chosen.toStdString()))
+                    .lexically_relative(std::filesystem::weakly_canonical(assetRoot_));
+            if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
+                log("Choose a path inside this project's Assets folder.");
+                return;
+            }
+            AssetManager assets;
+            assets.root = assetRoot_;
+            QtAnimatorDialog editor(this, assets, relative.generic_string(), &world_, selected_);
+            editor.exec();
+            updateViews();
+        });
         auto* view = menuBar()->addMenu("&View");
         for (auto* panel : findChildren<QDockWidget*>()) {
             view->addAction(panel->toggleViewAction());
@@ -3702,7 +3731,7 @@ class QtEditor final : public QMainWindow {
         showNavmesh_ = view->addAction("Show navmesh");
         showNavmesh_->setCheckable(true);
         showNavmesh_->setToolTip(
-            "Draw the level's baked navigation mesh (world-space line edges) over the scene "
+            "Draw the active level's baked navigation mesh (world-space line edges) over the viewport "
             "while editing. It is shown automatically after a bake.");
         scene_->navigationMesh = [this]() -> const MeshData* {
             return showNavmesh_->isChecked() && navigation_.valid && editingPrefab_.empty()
@@ -3727,7 +3756,7 @@ class QtEditor final : public QMainWindow {
                 return;
             }
             if (assetRoot_.empty()) {
-                log("Open a scene first to bake a navmesh.");
+                log("Open a level first to bake a navmesh.");
                 return;
             }
             AssetManager assets;
@@ -3745,7 +3774,7 @@ class QtEditor final : public QMainWindow {
                 return;
             }
             if (assetRoot_.empty()) {
-                log("Open a scene first to bake occlusion.");
+                log("Open a level first to bake occlusion.");
                 return;
             }
             AssetManager assets;
@@ -3760,7 +3789,7 @@ class QtEditor final : public QMainWindow {
                 return;
             }
             if (assetRoot_.empty() || !history_) {
-                log("Open a scene first to bake lighting.");
+                log("Open a level first to bake lighting.");
                 return;
             }
             AssetManager assets;
@@ -3791,8 +3820,8 @@ class QtEditor final : public QMainWindow {
         const Target targets[]{
             {"Play in Game tab",
              PlayTarget::GameTab,
-             "Play switches to the Game tab beside the Scene view and runs the game there."},
-            {"Play in Scene viewport",
+             "Play switches to the Game tab beside the Level view and runs the game there."},
+            {"Play in Level viewport",
              PlayTarget::Viewport,
              "Play runs the game in the editor viewport itself, as in the legacy editor."},
             {"Separate Game window",
@@ -3811,6 +3840,8 @@ class QtEditor final : public QMainWindow {
                 }
             });
         }
+        auto* preferencesMenu = menuBar()->addMenu("&Settings");
+        preferencesMenu->addAction("Editor preferences...", this, [this] { editorPreferences(); });
         auto* help = menuBar()->addMenu("&Help");
         help->addAction("Documentation", this, [this] { openManual("index.html", "editor.md"); });
         help->addAction("Luau script reference", this, [this] {
@@ -3823,13 +3854,13 @@ class QtEditor final : public QMainWindow {
             QMessageBox::about(
                 this,
                 "About LegacyEngine",
-                QString("LegacyEngine %1\n3D scene editor with LuauScript\nQt 6 / OpenGL / Jolt")
+                QString("LegacyEngine %1\n3D level editor with LuauScript\nQt 6 / OpenGL / Jolt")
                     .arg(QString::fromUtf8(EngineVersion::version)));
         });
         playTimer_ = new QTimer(this);
         playTimer_->setInterval(16);
         connect(playTimer_, &QTimer::timeout, this, [this] { playFrame(); });
-        auto* tools = addToolBar("Scene tools");
+        auto* tools = addToolBar("Level tools");
         tools->setObjectName("qtSceneTools");
         tools->setIconSize(QSize(24, 24));
         auto* toolGroup = new QActionGroup(this);
@@ -3904,7 +3935,7 @@ class QtEditor final : public QMainWindow {
 
         auto* focus = tools->addAction("Focus selected");
         focus->setShortcut(QKeySequence(Qt::Key_F));
-        focus->setToolTip("Frame the selected objects in the Scene view (F).");
+        focus->setToolTip("Frame the selected objects in the Level view (F).");
         connect(focus, &QAction::triggered, this, [this] { scene_->focusSelection(); });
         auto* deleteSelected = tools->addAction("Delete selected", this, [this] {
             deleteHierarchySelection();
@@ -3913,7 +3944,7 @@ class QtEditor final : public QMainWindow {
         // as in the legacy editor; text fields keep the key for editing.
         deleteSelected->setShortcut(QKeySequence::Delete);
         deleteSelected->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-        deleteSelected->setToolTip("Remove the selected objects from the scene (Delete).");
+        deleteSelected->setToolTip("Remove the selected objects from the level (Delete).");
         scene_->addAction(deleteSelected);
         hierarchy_->addAction(deleteSelected);
         // Transport controls centred in the toolbar, as in the reference layout:
@@ -4042,7 +4073,7 @@ class QtEditor final : public QMainWindow {
             }
         });
         documentTimer->start();
-        log("Experimental Qt editor: production renderer in Qt's context; native scene "
+        log("Experimental Qt editor: production renderer in Qt's context; native level "
             "open/save, undo/redo, component authoring, Inspector previews, asset "
             "management, terrain authoring, Play mode, Luau script editing, Animator "
             "controllers and game export. Lightmapping, occlusion and navmesh baking, the "
@@ -4066,7 +4097,7 @@ class QtEditor final : public QMainWindow {
             item->setData(Qt::UserRole, path);
         }
         auto* create = new QPushButton("New project...");
-        auto* open = new QPushButton("Open project...");
+        auto* open = new QPushButton("Browse for project file...");
         auto* openRecent = new QPushButton("Open selected recent project");
         auto* repairRecent = new QPushButton("Repair selected recent project...");
         repairRecent->setToolTip(
@@ -4083,7 +4114,7 @@ class QtEditor final : public QMainWindow {
             }
         });
         connect(open, &QPushButton::clicked, &dialog, [&] {
-            if (openProject()) {
+            if (openProjectFile()) {
                 dialog.accept();
             }
         });
@@ -4176,7 +4207,7 @@ class QtEditor final : public QMainWindow {
         const auto inspector = rect(findChild<QDockWidget*>("qtInspector"));
         const auto tabs = rect(center_);
         qInfo("QT_LAYOUT: window %dx%d, minimum %dx%d; Hierarchy %d,%d %dx%d; Project %d,%d %dx%d; "
-              "Inspector %d,%d %dx%d; Scene/Game %d,%d %dx%d; folder tree %dx%d, contents %dx%d",
+              "Inspector %d,%d %dx%d; Level/Game %d,%d %dx%d; folder tree %dx%d, contents %dx%d",
               width(),
               height(),
               minimumWidth(),
@@ -4220,7 +4251,7 @@ class QtEditor final : public QMainWindow {
             hierarchy.right() < tabs.left() && inspector.left() > tabs.right() &&
             tabifiedDockWidgets(panel).contains(findChild<QDockWidget*>("qtConsole")) &&
             projectTree_->width() >= 120 && assets_->width() >= 200 && center_->count() == 2 &&
-            center_->tabText(0) == "Scene" && center_->tabText(1) == "Game";
+            center_->tabText(0) == "Level" && center_->tabText(1) == "Game";
         if (!arranged) {
             throw std::runtime_error("The window is not arranged as specified (see QT_LAYOUT)");
         }
@@ -4464,7 +4495,7 @@ class QtEditor final : public QMainWindow {
                     transform_[0]->setValue(before + 2);
                     require(world_.get<Transform>(selected_).position.x == before + 2,
                             "Inspector transform was not applied");
-                    require(dirty_, "Transform did not mark scene dirty");
+                    require(dirty_, "Transform did not mark level dirty");
                     undoRedo(false);
                     require(world_.get<Transform>(selected_).position.x == before,
                             "Transform undo failed");
@@ -4477,7 +4508,7 @@ class QtEditor final : public QMainWindow {
                             "smoke.level";
                     saveScene(false);
                     require(!dirty_ && std::filesystem::is_regular_file(file_),
-                            "Scene save failed");
+                            "Level save failed");
                     const auto count = world_.entities().size();
                     openScene(QString::fromStdString(file_.u8string()));
                     require(world_.entities().size() == count, "Save/load changed entity count");

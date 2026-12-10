@@ -125,7 +125,7 @@ class QtOcclusionDialog final : public QDialog {
             bake.triangles = std::move(triangles);
             bake.enabled = true;
             status_->setText("Loaded bake; stale data is bypassed automatically. Re-bake if the "
-                             "scene changed.");
+                             "level changed.");
         } catch (const std::exception& error) {
             bake.clear();
             status_->setText(QString::fromUtf8(error.what()));

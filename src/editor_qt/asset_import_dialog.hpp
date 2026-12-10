@@ -197,8 +197,8 @@ class QtAssetImportDialog final : public QDialog {
                 workerFailed
                     ? "Import worker failed. Review diagnostics; files published before the failure may remain in Assets."
                 : progress_->cancel.load(std::memory_order_relaxed)
-                    ? "Cancelled after the active item. Completed imports remain. Asset writes are separate from scene undo."
-                    : "Batch finished. Successful items remain imported even if another item failed. Asset writes are separate from scene undo.");
+                    ? "Cancelled after the active item. Completed imports remain. Asset writes are separate from level undo."
+                    : "Batch finished. Successful items remain imported even if another item failed. Asset writes are separate from level undo.");
         });
         timer.start(50);
         exec();

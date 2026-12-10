@@ -67,7 +67,7 @@ class QtGameExportDialog final : public QDialog {
         playerRow->addWidget(localPlayer);
         form->addRow("Player template", playerRow);
         level_ = new QLineEdit(QString::fromStdString(currentLevel_));
-        level_->setPlaceholderText("Leave empty to export the open scene");
+        level_->setPlaceholderText("Leave empty to export the open level");
         form->addRow("Start level", level_);
         chunk_ = new QSpinBox;
         chunk_->setRange(1, 64);
