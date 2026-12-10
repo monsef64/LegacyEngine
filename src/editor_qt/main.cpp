@@ -77,6 +77,7 @@
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -3823,6 +3824,10 @@ class QtEditor final : public QMainWindow {
                     continue;
                 }
             }
+            if (const auto* box = qobject_cast<QGroupBox*>(widget);
+                box && !box->title().isEmpty()) {
+                continue;
+            }
             if (const auto* titled = qobject_cast<QDockWidget*>(widget)) {
                 if (!titled->windowTitle().isEmpty()) {
                     continue;
@@ -3832,19 +3837,37 @@ class QtEditor final : public QMainWindow {
                 bar && !bar->windowTitle().isEmpty()) {
                 continue;
             }
-            // Where the control is: its own name, or that of a panel or
-            // widget around it.
-            QString where = widget->objectName();
-            for (auto* owner = widget->parentWidget(); where.isEmpty() && owner;
+            // Where the control is: the panel, tab and group box around it,
+            // nearest last.
+            QStringList path;
+            for (auto* owner = widget->parentWidget(); owner && owner != this;
                  owner = owner->parentWidget()) {
+                QString name;
                 if (const auto* dock = qobject_cast<QDockWidget*>(owner)) {
-                    where = dock->windowTitle();
+                    name = dock->windowTitle();
                 } else if (const auto* tabs = qobject_cast<QTabWidget*>(owner)) {
-                    where = tabs->tabText(tabs->currentIndex());
+                    for (int index = 0; index < tabs->count() && name.isEmpty(); ++index) {
+                        if (tabs->widget(index)->isAncestorOf(widget)) {
+                            name = tabs->tabText(index);
+                        }
+                    }
+                } else if (const auto* box = qobject_cast<QGroupBox*>(owner)) {
+                    name = box->title();
                 } else {
-                    where = owner->objectName();
+                    name = owner->objectName();
+                }
+                if (name.isEmpty() || name.startsWith("qt_")) {
+                    continue;
+                }
+                path.prepend(name);
+                if (path.size() == 3) {
+                    break;
                 }
             }
+            if (!widget->objectName().isEmpty() && !widget->objectName().startsWith("qt_")) {
+                path.prepend(widget->objectName());
+            }
+            const auto where = path.join(" > ");
             ++unnamed;
             if (unnamed <= 60) {
                 qInfo("QT_A11Y: %s %s%s",
