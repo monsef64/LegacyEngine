@@ -42,5 +42,4 @@ scripts/build-engine.sh --clean --build-dir build-source
 ## Windows
 
 Use CMake directly on Windows; see `docs/building.md` for the MinGW-w64
-workflow. The shell scripts above target Linux (and macOS with the equivalent
-development packages).
+workflow. The shell scripts above target Linux. Windows builds use CMake directly.

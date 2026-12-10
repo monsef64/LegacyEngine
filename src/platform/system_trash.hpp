@@ -78,17 +78,6 @@ class TrashFile {
             root / (original.filename().string() + "-" +
                     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         move(original, trashed);
-#elif defined(__APPLE__)
-        const char* home = std::getenv("HOME");
-        if (!home) {
-            throw std::runtime_error("Cannot locate system Trash");
-        }
-        auto root = std::filesystem::path(home) / ".Trash";
-        std::filesystem::create_directories(root);
-        trashed =
-            root / (original.filename().string() + "-" +
-                    std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        move(original, trashed);
 #else
         throw std::runtime_error(
             "System Trash is not supported on this platform; asset was not deleted");

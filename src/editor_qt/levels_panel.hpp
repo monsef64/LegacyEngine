@@ -54,6 +54,7 @@ class QtLevelsPanel final : public QWidget {
         : QWidget(parent), meshes_(std::move(meshes)) {
         auto* layout = new QVBoxLayout(this);
         list_ = new QListWidget;
+        list_->setAccessibleName("Levels");
         layout->addWidget(list_);
         status_ = new QLabel("Open a scene/project to browse its level registry.");
         status_->setWordWrap(true);

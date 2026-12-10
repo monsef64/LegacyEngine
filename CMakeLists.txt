@@ -8,6 +8,10 @@ if(NOT LEGACY_BASE_VERSION MATCHES "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9
   message(FATAL_ERROR "VERSION must contain MAJOR.MINOR.PATCH")
 endif()
 project(LegacyEngine VERSION ${LEGACY_BASE_VERSION} LANGUAGES C CXX)
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  message(FATAL_ERROR
+    "macOS is not supported; supported desktop targets are Linux and Windows")
+endif()
 # Default builds exclude validation executables and CTest integration.
 # Override old caches too, before configuring third-party dependencies.
 set(BUILD_TESTING OFF CACHE BOOL "Test compilation is not supported" FORCE)

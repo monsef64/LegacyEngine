@@ -221,6 +221,9 @@ jobs:
           # Qt's default message handler drops qInfo() lines, including the smoke
           # check's verdict.
           export QT_FORCE_STDERR_LOGGING=1
+          # The smoke check writes window captures here for the thumbnail steps.
+          export LEGACY_QT_SCREENSHOT_DIR="$RUNNER_TEMP/shots"
+          rm -rf "$LEGACY_QT_SCREENSHOT_DIR"
           cd build-qt
           # Runs the editor under gdb for at most the given number of seconds and
           # prints the command's exit status: 124 or 137 mean the editor was still
@@ -270,6 +273,21 @@ jobs:
               frames = [l for l in lines if re.match(r'\s*#\d+\s', l)]
               exited = [l for l in lines if re.search(r'\[Inferior \d+ .*\] (exited|terminated)', l)]
               verdict = [l for l in lines if 'QT_SMOKE:' in l]
+              # The arrangement at every size the check visits: the default size,
+              # 1280x800, 1100x700, 960x600, then the default size again.
+              # One line per window size, with the panel sizes only.
+              layouts = []
+              for line in (l for l in lines if 'QT_LAYOUT:' in l):
+                  window = re.search(r'window (\d+x\d+)', line)
+                  panels = re.findall(r'\d+,\d+ (\d+x\d+)', line)
+                  panels += re.findall(r'(?:tree|contents) (\d+x\d+)', line)
+                  if window and len(panels) == 6:
+                      layouts.append('QT_LAYOUT %s: ' % window.group(1) + ' '.join(
+                          '%s %s' % pair for pair in zip(
+                              ('Hierarchy', 'Project', 'Inspector', 'Scene', 'tree', 'assets'), panels)))
+              # The controls the accessibility audit found without a name.
+              a11y = [l for l in lines if 'QT_A11Y:' in l]
+              verdict += layouts[:5] + a11y[-1:] + a11y[:30]
               if name == 'plain start':
                   # The editor has no reason to quit by itself.
                   problem = None if status in (124, 137) else \
@@ -281,10 +299,12 @@ jobs:
                   outcome = 'passed'
               summary = ['%s: exit status %d (%s)' % (name, status,
                                                        problem or outcome)]
-              summary += ['  ' + l.strip()[:300] for l in exited[:2] + verdict[:6]]
+              verdict = verdict[:41]
+              summary += ['  ' + l.strip()[:420] for l in exited[:2] + verdict]
               rest = [l for l in lines if l.strip() and l not in exited and l not in verdict
-                      and l not in signals and l not in frames]
-              summary += ['  ' + l.strip()[:300] for l in rest[-10:]]
+                      and l not in signals and l not in frames and 'QT_LAYOUT:' not in l
+                      and 'QT_A11Y:' not in l]
+              summary += ['  ' + l.strip()[:300] for l in rest[-6:]]
               if signals or problem:
                   failed = True
                   emit('error', 'Qt editor ' + name + ' failed (' + path.rsplit('/', 1)[-1] + ')',
@@ -293,3 +313,13 @@ jobs:
                   emit('notice', 'Qt editor ' + name + ' ' + outcome, summary)
           sys.exit(1 if failed else 0)
           SUMMARY
+      # The captures are small indexed images carried in annotations, which can
+      # be read where job logs and artifacts cannot be downloaded.
+      - name: Publish the Scene tab thumbnail
+        if: success() || failure()
+        shell: bash
+        run: python3 tools/ci/publish_thumbnail.py "$RUNNER_TEMP/shots/scene" "Scene tab"
+      - name: Publish the Game tab thumbnail
+        if: success() || failure()
+        shell: bash
+        run: python3 tools/ci/publish_thumbnail.py "$RUNNER_TEMP/shots/game" "Game tab"

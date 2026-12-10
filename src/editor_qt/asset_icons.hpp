@@ -3,20 +3,25 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QIcon>
-#include <QMap>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QString>
 #include <algorithm>
 
-// Static type glyphs for the Assets dock. These are fixed, drawn-on-demand
-// icons — no generated thumbnails or previews are produced for project assets.
+// Type glyphs for the Project and Assets panels, drawn on demand in the sizes
+// the views ask for. These are fixed icons — no generated thumbnails or previews
+// are produced for project assets.
 class QtAssetIconProvider final : public QFileIconProvider {
   public:
     QtAssetIconProvider() = default;
     QIcon icon(const QFileInfo& info) const override {
+        QIcon icon;
         if (info.isDir()) {
-            return QFileIconProvider::icon(info);
+            for (const int size : sizes) {
+                icon.addPixmap(folder(size));
+            }
+            return icon;
         }
         const auto suffix = info.suffix().toLower();
         QColor color(120, 130, 145);
@@ -50,19 +55,48 @@ class QtAssetIconProvider final : public QFileIconProvider {
         } else if (suffix == "json") {
             assign("{}", 140, 140, 150);
         }
-        QPixmap pixmap(16, 16);
+        for (const int size : sizes) {
+            icon.addPixmap(glyph(letter, color, size));
+        }
+        return icon;
+    }
+
+  private:
+    static constexpr int sizes[]{16, 24, 32, 48, 64};
+    // A rounded tile with the type's letter, scaled from the 16 px original.
+    static QPixmap glyph(const QString& letter, const QColor& color, int size) {
+        QPixmap pixmap(size, size);
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
+        const qreal scale = size / 16.;
         painter.setBrush(color);
         painter.setPen(Qt::NoPen);
-        painter.drawRoundedRect(0, 0, 16, 16, 3, 3);
+        painter.drawRoundedRect(QRectF(0, 0, size, size), 3 * scale, 3 * scale);
         painter.setPen(Qt::white);
         QFont font;
-        font.setPixelSize(letter.size() > 1 ? 8 : 10);
+        font.setPixelSize(int((letter.size() > 1 ? 8 : 10) * scale));
         font.setBold(true);
         painter.setFont(font);
-        painter.drawText(pixmap.rect(), Qt::AlignCenter, letter);
-        return QIcon(pixmap);
+        painter.drawText(QRectF(0, 0, size, size), Qt::AlignCenter, letter);
+        return pixmap;
+    }
+    // A folder: a tab behind a front panel, both drawn in the same units.
+    static QPixmap folder(int size) {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const qreal scale = size / 16.;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(118, 134, 164));
+        QPainterPath tab;
+        tab.addRoundedRect(
+            QRectF(1.5 * scale, 2.5 * scale, 6.5 * scale, 5 * scale), 1.2 * scale, 1.2 * scale);
+        painter.drawPath(tab);
+        painter.setBrush(QColor(150, 168, 198));
+        painter.drawRoundedRect(
+            QRectF(1.5 * scale, 4.5 * scale, 13 * scale, 9 * scale), 1.2 * scale, 1.2 * scale);
+        return pixmap;
     }
 };

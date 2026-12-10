@@ -802,6 +802,7 @@ class QtPropertyForm final : public QScrollArea {
     std::function<void(const QString&)> onError;
     explicit QtPropertyForm(QWidget* parent = nullptr) : QScrollArea(parent) {
         setWidgetResizable(true);
+        setAccessibleName("Component properties");
     }
     const Json& draft() const {
         return draft_;

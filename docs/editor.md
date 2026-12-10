@@ -606,7 +606,7 @@ Prefab asset writes are file saves, not undoable scene-only edits.
 built-in **ImGui** picker. This editor-wide preference is remembered across
 restarts and applies to the startup launcher, Project Open/Save, asset file/folder
 import, archive extraction destinations and export browse buttons. Changes apply
-to new requests; an already-open dialog keeps its backend. On Windows/macOS the
+to new requests; an already-open dialog keeps its backend. On Windows the
 Zenity/native option uses the platform's native picker instead.
 
 Install `zenity` on Linux to use that backend. If it is missing or unsupported by
@@ -1606,8 +1606,8 @@ Clean tabs follow file/folder renames and close when their files disappear.
 
 Help searches packaged/generated offline HTML documentation and falls back to the
 GitHub manual if it is missing. Linux launching uses `xdg-open` / `gio open`, with
-SDL URL handling as a final fallback; Windows/macOS file-manager actions use
-Explorer/Finder. Linux file reveal opens the containing directory. Desktop helper
+SDL URL handling as a final fallback; Windows file-manager actions use
+Explorer. Linux file reveal opens the containing directory. Desktop helper
 startup errors are surfaced, but a helper accepting a request is not proof that a
 browser/file-manager window opened (desktop/session configuration still matters).
 

@@ -7,6 +7,9 @@
 look for Qt. Existing release packaging and the ImGui editor/player remain
 available. The repository's precompiled dependency requirements are unchanged.
 
+The supported desktop platforms are Linux and Windows. macOS is not a supported
+build or deployment target; CMake rejects Darwin configurations.
+
 This work remains on the current Arena working branch. Qt CI previously built
 and packaged successfully, and an explicitly authorized software-OpenGL smoke
 run passed before the latest project-management changes. Those latest changes
@@ -121,9 +124,11 @@ plugins and licensing before distribution.
   the default until the release integration lands.
 - Full interactive viewport/driver validation across GPUs, context recreation
   and remote desktops.
-- A Qt test package for macOS (Linux and Windows exist), production Qt
-  deployment for all platforms, accessibility/keyboard audits and performance
-  comparisons against the ImGui editor.
+- Production Qt deployment for the supported Linux and Windows platforms.
+- Accessibility with real screen readers on Linux and Windows. The smoke check
+  audits control names, and keyboard access is described under [Reference
+  layout](#reference-layout); NVDA and Orca have not been run.
+- Performance comparisons against the ImGui editor.
 
 Keep shipping targets intact until these items are migrated and validated.
 
@@ -154,9 +159,11 @@ an all-distribution static binary or an AppImage. CI checks ELF dependencies and
 into a relocated path containing spaces, and, only when explicitly enabled on a manual workflow dispatch, launches
 `--smoke-check` under Xvfb
 with software OpenGL. This opt-in check exercises framebuffer readback, hierarchy
-selection, native transform editing, undo/redo, scene save/load, and context
-recreation by moving the viewport between top-level windows. It exits nonzero
-on failure or timeout and uses a temporary scene/settings directory. It does not
+selection, native transform editing, undo/redo, scene save/load, context
+recreation by moving the viewport between top-level windows, the window
+arrangement at four window sizes, a moved divider with the Reset layout command, the
+Project search and the Game tab. It ends by listing the controls a screen reader cannot name,
+without failing on them. It exits nonzero on failure or timeout and uses a temporary scene/settings directory. It does not
 validate real GPU drivers, Wayland sessions, interactive gizmo accuracy, or all
 component/asset workflows; those still require manual validation.
 
@@ -1353,7 +1360,8 @@ inside it, F11 or Alt+Enter toggles fullscreen, and closing the window stops
 Play instead of discarding the session (the legacy editor requested a quit
 there). The Profiler attributes the frame to whichever view renders the game.
 Clearing the option or stopping Play closes the window and returns Play to the
-editor viewport.
+editor viewport. Later builds open Play in the editor's **Game** tab instead;
+see [Reference layout](#reference-layout) below.
 
 **Asset icons.** The Assets dock now draws a fixed type glyph per extension —
 material, texture, prefab, model, animation, controller, script, level, terrain,
@@ -1619,3 +1627,69 @@ For a local backtrace of a crashing build:
 ```
 gdb -q -batch -ex run -ex 'thread apply all bt 40' --args ./build-qt/LegacyEngineQt
 ```
+
+## Reference layout
+
+The editor window follows the arrangement of the reference editor (Unity
+2019.4):
+
+- A single-row toolbar holds the scene tools, then **Play**, **Pause** and
+  **Stop** in the middle, and a **Layout** menu at the right end.
+- **Hierarchy** fills the left side above the **Project** panel. **Levels** is a
+  tab of the Hierarchy.
+- **Scene** and **Game** are two tabs in the middle.
+- **Inspector** fills the right side above the **Project** panel; **Components**
+  and **Terrain** are its other tabs.
+- The **Project** panel spans the full width of the window, under the Hierarchy,
+  the Scene/Game tabs and the Inspector. The folder tree is on its left; on its
+  right the chosen folder's assets appear as icons, with the path and a search
+  field above them. **Console** and **Profiler** are its other tabs.
+
+Tabs are drawn along the top edge of each panel. Every divider between the
+panels is draggable, and so is the one between the folder tree and the asset
+icons. The panels can be hidden from the **View** menu or the **Layout** menu,
+and **Reset layout** in either returns to the arrangement above.
+
+**Project search.** Typing in the search field hides the assets of the current
+folder whose names do not contain the text; clearing it shows them all again.
+**Ctrl+F** in the Project panel moves the keyboard focus to the field.
+
+**Game tab.** While no game runs, the Game tab shows what the active camera of
+the scene sees, or the Scene view's camera when the scene has no camera, with a
+line explaining which it is. It takes no input while editing. The **Game** menu
+chooses where Play shows the game: in the **Game** tab (the default), in the
+Scene viewport as in the legacy editor, or in the separate Game window
+described above. The choice is remembered, and stopping Play returns to the tab
+that was open before.
+
+**Resizing.** The window opens on four fifths of the desktop's width and nine
+tenths of its height, and never smaller than 1024x680. It can be made smaller
+down to the minimum the panels need (about 800x520) and larger or maximized at
+will. The Hierarchy and the Inspector keep their width at every window size, so
+the Scene/Game tabs take the width the window gains or loses. The Project panel
+keeps its height as well, until the Scene view has shrunk to its own minimum;
+below that the Project panel gives up height too, and the Hierarchy and the
+Inspector end at the Project panel's top edge at every size. Space the window gains back
+goes to the Scene view, so a panel that had shrunk stays smaller until its
+divider is dragged or **Reset layout** is used. The Inspector is never narrower
+than 230 px, so its fields stay readable. A dragged divider keeps its place
+while the window is resized.
+
+**Keyboard and screen readers.** Every menu has a mnemonic, and the View menu
+shows or hides each panel. The toolbar's commands have tooltips naming their
+shortcuts, and the panels, views and fields carry names for screen readers. In
+the Project panel, Enter opens the current asset or folder and Alt+Up goes to
+the parent folder. Both act only while the panel has the focus, so Enter still
+belongs to a button or a text field that has it. Tab and Shift+Tab move through
+the controls, the arrow keys move within lists and tab bars, and Ctrl+Tab and
+Ctrl+Shift+Tab switch the Scene and Game tabs. The smoke check ends with an
+audit that lists the controls taking input or focus without an accessible
+name, text, buddy label, title or tooltip; the window it checks has none.
+Screen readers themselves (NVDA on Windows and Orca on Linux) and a
+high-contrast theme have not been tried with the editor yet.
+
+The window position and the arrangement are saved when the editor closes. A
+saved position is used only while the whole window lies on a connected screen;
+one saved on a larger or removed monitor is replaced by the default position.
+An arrangement saved by a build with the previous panel layout is not restored;
+the editor opens with the arrangement above and saves this one on exit.

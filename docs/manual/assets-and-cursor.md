@@ -41,8 +41,8 @@ remap internal structured asset references inside the copied hierarchy; script
 source text is not rewritten. An open animation's asset/model paths follow moves.
 Move to Trash and Delete now accept folders. Ctrl+Z restores a trashed folder using
 editor history. On Windows, undoable trash is application-managed under
-`%LOCALAPPDATA%/LegacyEngine/Trash` (not the Windows Recycle Bin). Linux/macOS retain
-their existing desktop Trash integration.
+`%LOCALAPPDATA%/LegacyEngine/Trash` (not the Windows Recycle Bin). Linux retains
+its existing desktop Trash integration.
 
 - Copy and move folders containing models, materials, textures, prefabs and animation
   clips. Verify originals stay unchanged after copying and references follow moves.
@@ -106,7 +106,7 @@ including MinGW builds; no Zstandard DLL installation is needed.
 - **Project → Open in VS Code** opens the project folder using the VS Code URL handler.
   In external-script mode, double-clicking a script launches a single VS Code request
   with the project folder and `--goto` script; no shell command interpolation is used.
-  The `code` command must be in PATH on Linux/macOS; standard per-user/system Windows
+  The `code` command must be in PATH on Linux; standard per-user/system Windows
   Code.exe installations are detected. Custom Windows installs require Code.exe in PATH.
 - Scene RMB freelook is separate from Game cursor locking. Check RMB rotation,
   WASD/QE motion, Shift boost, releasing RMB, focus loss, switching Play/Edit, and

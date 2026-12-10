@@ -107,6 +107,7 @@ class QtProfilerDock final : public QDockWidget {
         : QDockWidget("Profiler", parent), profiler_(profiler) {
         setObjectName("qtProfiler");
         auto* scroll = new QScrollArea(this);
+        scroll->setAccessibleName("Profiler");
         scroll->setWidgetResizable(true);
         auto* body = new QWidget(scroll);
         auto* layout = new QVBoxLayout(body);
@@ -132,6 +133,7 @@ class QtProfilerDock final : public QDockWidget {
         layout->addWidget(plot_);
 
         costs_ = new QTableWidget(int(FrameProfiler::parts), 5, body);
+        costs_->setAccessibleName("Frame cost by subsystem");
         costs_->setHorizontalHeaderLabels(
             {"Subsystem", "Last ms", "Avg ms", "Peak ms", "Avg frame %"});
         costs_->verticalHeader()->setVisible(false);
@@ -162,6 +164,7 @@ class QtProfilerDock final : public QDockWidget {
         memoryBox->setChecked(true);
         auto* memoryLayout = new QVBoxLayout(memoryBox);
         memory_ = new QLabel(memoryBox);
+        memory_->setAccessibleName("Memory breakdown");
         memory_->setTextFormat(Qt::PlainText);
         memory_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         memory_->setWordWrap(true);
@@ -220,9 +223,11 @@ class QtProfilerDock final : public QDockWidget {
         reportStatus_->setTextFormat(Qt::PlainText);
         residentLayout->addWidget(reportStatus_);
         filter_ = new QLineEdit(residentBox);
+        filter_->setAccessibleName("Filter resident RAM details");
         filter_->setPlaceholderText("Filter mapped name");
         residentLayout->addWidget(filter_);
         residentTable_ = new QTableWidget(0, 6, residentBox);
+        residentTable_->setAccessibleName("Resident RAM details");
         residentTable_->setHorizontalHeaderLabels(
             {"Mapping / group", "RSS MiB", "Private", "Shared", "PSS", "Swap"});
         residentTable_->verticalHeader()->setVisible(false);
