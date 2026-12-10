@@ -102,7 +102,7 @@ QtSceneView::QtSceneView(World& world, QWidget* parent) : QOpenGLWidget(parent),
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true); // Terrain brush ring follows the pointer without a drag.
     setToolTip(
-        "Click: select · Drag axes, plane/center squares or rotation rings: transform · Alt+left: orbit · Middle/right: pan · Wheel: zoom · W/E/R: move/rotate/scale · Escape: cancel drag");
+        "Click: select · Drag axes, plane/center squares or rotation rings: transform · Alt+left: orbit · Right-drag: free-look · Middle-drag: pan · Wheel: zoom · W/E/R: move/rotate/scale · Escape: cancel drag");
 }
 QtSceneView::~QtSceneView() {
     QObject::disconnect(contextCleanup_);
@@ -232,8 +232,20 @@ void QtSceneView::paintGL() {
         const CameraEffects* effects = nullptr;
         std::uint64_t cameraKey = 0;
         playFrame_ = playCamera && playCamera(vp, eye, &effects, cameraKey);
-        renderer.draw(
-            world_, vp, std::max(1, w), std::max(1, h), eye, 0, 0, !playFrame_, effects, cameraKey);
+        const bool previewLighting = !play_ || !play_->active();
+        renderer.draw(world_,
+                      vp,
+                      std::max(1, w),
+                      std::max(1, h),
+                      eye,
+                      0,
+                      0,
+                      !playFrame_,
+                      effects,
+                      cameraKey,
+                      {},
+                      false,
+                      previewLighting);
         auto grid = preferences_.grid;
         grid.visible = grid.visible && !playFrame_;
         renderer.drawEditorGrid(grid, vp);
@@ -322,6 +334,7 @@ void QtSceneView::setSelection(Entity entity, const std::vector<Entity>& batch) 
     cancelManipulation();
     selected_ = entity;
     selection_ = std::move(selection);
+    riverPoints_.clear();
     gizmoVisible_.fill(false);
     update();
 }
@@ -383,6 +396,12 @@ void QtSceneView::selectRectangle(QRectF rectangle, Qt::KeyboardModifiers modifi
     selectHits(hits, modifiers);
 }
 void QtSceneView::cancelManipulation() {
+    rightRiverCandidate_ = false;
+    rightDragActive_ = false;
+    rightRiverOwner_ = {};
+    rightRiverPoint_ = -1;
+    hoverAxis_ = -1;
+    unsetCursor();
     if (lightDragging_) {
         finishLightDrag();
     }
@@ -784,13 +803,25 @@ void QtSceneView::finishLightDrag() {
 }
 bool QtSceneView::riverPointAt(QPointF position, int& index) const {
     index = -1;
+    const auto* river = world_.tryGet<River>(selected_);
+    const auto* transform = world_.tryGet<Transform>(selected_);
+    if (!river || !transform || !river->editCurve || !Environment::valid(*river)) {
+        return false;
+    }
     float nearest = 12.f * 12.f;
-    for (int i = 0; i < riverPoints_.size(); ++i) {
-        const auto delta = position - riverPoints_[i];
+    for (std::size_t point = 0; point < river->points.size(); ++point) {
+        const auto worldPoint = transform->position +
+                                rotateVector(transform->rotation,
+                                             river->points[point] * transform->scale);
+        QPointF screen;
+        if (!project(worldPoint, screen)) {
+            continue;
+        }
+        const auto delta = position - screen;
         const float distance = screenDot(delta, delta);
         if (distance < nearest) {
             nearest = distance;
-            index = i;
+            index = int(point);
         }
     }
     return index >= 0;
@@ -945,6 +976,21 @@ void QtSceneView::buildHandles() {
         std::max(.05f,
                  (camera_.orthographic ? camera_.distance : std::sqrt(dot(delta, delta))) *
                      std::tan(camera_.fieldOfView * .5f) * .2f * preferences_.handleSize / 36);
+    const float viewExtent = float(std::min(width(), height()));
+    const float minimumHandlePixels = std::clamp(viewExtent * .12f, 20.f, 72.f);
+    const float maximumHandlePixels =
+        std::max(minimumHandlePixels, std::min(180.f, viewExtent * .36f));
+    QPointF referenceEdge;
+    if (project(transform->position + camera_.right() * gizmoLength_, referenceEdge)) {
+        const auto referenceOffset = referenceEdge - gizmoOrigin_;
+        const float referenceLength = std::sqrt(screenDot(referenceOffset, referenceOffset));
+        if (referenceLength > 1e-4f && std::isfinite(referenceLength)) {
+            gizmoLength_ *= std::clamp(referenceLength,
+                                       minimumHandlePixels,
+                                       maximumHandlePixels) /
+                            referenceLength;
+        }
+    }
     centerVisible_ = true;
     if (tool_ == Tool::Rotate) {
         QPointF edge;
@@ -976,18 +1022,34 @@ void QtSceneView::buildHandles() {
         }
         return;
     }
+    const float minimumAxisPixels = std::clamp(viewExtent * .04f, 14.f, 28.f);
     for (int axis = 0; axis < 3; ++axis) {
         const auto direction = toolAxis(axis, transform->rotation);
         auto& end = gizmoEnds_[axis];
-        gizmoVisible_[axis] = project(transform->position + direction * gizmoLength_, end) &&
-                              screenDot(end - gizmoOrigin_, end - gizmoOrigin_) >= 64;
+        QPointF projectedEnd;
+        QPointF offset;
+        if (project(transform->position + direction * gizmoLength_, projectedEnd)) {
+            offset = projectedEnd - gizmoOrigin_;
+        } else {
+            offset = {dot(direction, camera_.right()), -dot(direction, camera_.up())};
+        }
+        if (screenDot(offset, offset) < 1e-6f) {
+            const float fallbackAngle = -kPi * .5f + float(axis) * (2 * kPi / 3);
+            offset = {std::cos(fallbackAngle), std::sin(fallbackAngle)};
+        }
+        const auto visibleOffset = QtViewportMath::visibleAxisOffset(float(offset.x()),
+                                                                     float(offset.y()),
+                                                                     minimumAxisPixels,
+                                                                     maximumHandlePixels);
+        end = gizmoOrigin_ + QPointF(visibleOffset.x, visibleOffset.y);
+        gizmoVisible_[axis] = true;
         if (tool_ != Tool::Move) {
             continue;
         }
         const auto u = toolAxis((axis + 1) % 3, transform->rotation),
                    v = toolAxis((axis + 2) % 3, transform->rotation);
         for (const auto offset :
-             {u * .22f + v * .22f, u * .42f + v * .22f, u * .42f + v * .42f, u * .22f + v * .42f}) {
+             {u * .18f + v * .18f, u * .48f + v * .18f, u * .48f + v * .48f, u * .18f + v * .48f}) {
             QPointF point;
             if (!project(transform->position + offset * gizmoLength_, point)) {
                 planes_[axis].clear();
@@ -1003,6 +1065,109 @@ void QtSceneView::buildHandles() {
             }
         }
     }
+}
+int QtSceneView::handleAt(QPointF position) {
+    buildHandles();
+    if (!centerVisible_) {
+        return -1;
+    }
+    const float hitRadius = std::clamp(preferences_.handleSize * .4f, 12.f, 20.f);
+    const float hitRadiusSquared = hitRadius * hitRadius;
+    const float centerRadius = std::max(12.f, hitRadius * .8f);
+    const auto centerOffset = position - gizmoOrigin_;
+    if (tool_ != Tool::Rotate &&
+        screenDot(centerOffset, centerOffset) <= centerRadius * centerRadius) {
+        return 6;
+    }
+    if (tool_ == Tool::Rotate) {
+        float nearest = hitRadiusSquared;
+        int hit = -1;
+        for (int ring = 0; ring < 4; ++ring) {
+            const auto& points = rings_[size_t(ring)];
+            for (qsizetype index = 1; index < points.size(); ++index) {
+                const auto& a = points[index - 1];
+                const auto& b = points[index];
+                const float distance = QtViewportMath::pointSegmentDistanceSquared(
+                    float(position.x()), float(position.y()), float(a.x()), float(a.y()),
+                    float(b.x()), float(b.y()));
+                if (distance <= nearest) {
+                    nearest = distance;
+                    hit = ring == 3 ? 6 : ring;
+                }
+            }
+        }
+        if (hit >= 0) {
+            return hit;
+        }
+        const float arcballRadius = arcballRadius_ * .82f;
+        if (arcballRadius > centerRadius &&
+            screenDot(centerOffset, centerOffset) <= arcballRadius * arcballRadius) {
+            return 7;
+        }
+        return -1;
+    }
+
+    if (tool_ == Tool::Move) {
+        float nearestPlane = hitRadiusSquared;
+        int planeHit = -1;
+        for (int plane = 0; plane < 3; ++plane) {
+            const auto& polygon = planes_[size_t(plane)];
+            if (polygon.size() < 3) {
+                continue;
+            }
+            float distance = polygon.containsPoint(position, Qt::OddEvenFill)
+                                 ? 0.f
+                                 : std::numeric_limits<float>::infinity();
+            for (qsizetype index = 0; index < polygon.size(); ++index) {
+                const auto& a = polygon[index];
+                const auto& b = polygon[(index + 1) % polygon.size()];
+                distance = std::min(
+                    distance,
+                    QtViewportMath::pointSegmentDistanceSquared(float(position.x()),
+                                                                 float(position.y()),
+                                                                 float(a.x()),
+                                                                 float(a.y()),
+                                                                 float(b.x()),
+                                                                 float(b.y())));
+            }
+            if (distance <= nearestPlane) {
+                nearestPlane = distance;
+                planeHit = plane + 3;
+            }
+        }
+        if (planeHit >= 0) {
+            return planeHit;
+        }
+    }
+
+    float nearestAxis = hitRadiusSquared;
+    int axisHit = -1;
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!gizmoVisible_[size_t(axis)]) {
+            continue;
+        }
+        const auto direction = gizmoEnds_[size_t(axis)] - gizmoOrigin_;
+        const float lengthSquared = screenDot(direction, direction);
+        if (!(lengthSquared > 1e-4f)) {
+            continue;
+        }
+        const float along = screenDot(position - gizmoOrigin_, direction) / lengthSquared;
+        if (along < .12f || along > 1.25f) {
+            continue;
+        }
+        const float distance = QtViewportMath::pointSegmentDistanceSquared(
+            float(position.x()),
+            float(position.y()),
+            float(gizmoOrigin_.x()),
+            float(gizmoOrigin_.y()),
+            float(gizmoEnds_[size_t(axis)].x()),
+            float(gizmoEnds_[size_t(axis)].y()));
+        if (distance <= nearestAxis) {
+            nearestAxis = distance;
+            axisHit = axis;
+        }
+    }
+    return axisHit;
 }
 void QtSceneView::drawSelectionDebug(Renderer& renderer, const Mat4& viewProjection) {
     if (playFrame_) {
@@ -1197,24 +1362,27 @@ void QtSceneView::drawOverlay() {
     const QColor colors[]{QColor(238, 91, 85), QColor(99, 210, 110), QColor(87, 163, 246)};
     if (tool_ == Tool::Rotate) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(dragAxis_ == 7 ? QColor(255, 219, 90, 60) : QColor(170, 195, 225, 25));
+        painter.setBrush(dragAxis_ == 7 || hoverAxis_ == 7 ? QColor(255, 219, 90, 75)
+                                                           : QColor(170, 195, 225, 25));
         painter.drawEllipse(gizmoOrigin_, arcballRadius_ * .82, arcballRadius_ * .82);
         painter.setBrush(Qt::NoBrush);
         for (int ring = 0; ring < 4; ++ring) {
             const int handle = ring == 3 ? 6 : ring;
-            const QColor color = handle == dragAxis_ ? QColor(255, 219, 90)
-                                 : ring == 3         ? QColor(225, 230, 240)
-                                                     : colors[ring];
-            painter.setPen(QPen(color.darker(190), 5));
+            const QColor color = handle == dragAxis_ || handle == hoverAxis_
+                                     ? QColor(255, 219, 90)
+                                 : ring == 3 ? QColor(225, 230, 240)
+                                             : colors[ring];
+            painter.setPen(QPen(color.darker(190), 7));
             painter.drawPolyline(rings_[ring]);
-            painter.setPen(QPen(color.lighter(130), 2));
+            painter.setPen(QPen(color.lighter(130), 3));
             painter.drawPolyline(rings_[ring]);
         }
     } else {
         for (int plane = 0; plane < 3; ++plane) {
-            QColor color = dragAxis_ == plane + 3 ? QColor(255, 219, 90) : colors[plane];
-            painter.setPen(QPen(color.lighter(150), 1.5));
-            color.setAlpha(95);
+            const bool active = dragAxis_ == plane + 3 || hoverAxis_ == plane + 3;
+            QColor color = active ? QColor(255, 219, 90) : colors[plane];
+            painter.setPen(QPen(color.lighter(150), active ? 2.5 : 1.5));
+            color.setAlpha(active ? 150 : 95);
             painter.setBrush(color);
             painter.drawPolygon(planes_[plane]);
         }
@@ -1223,12 +1391,13 @@ void QtSceneView::drawOverlay() {
             if (!gizmoVisible_[axis]) {
                 continue;
             }
-            const auto color = axis == dragAxis_ ? QColor(255, 219, 90) : colors[axis];
-            painter.setPen(QPen(color.darker(190), 5));
+            const auto color = axis == dragAxis_ || axis == hoverAxis_ ? QColor(255, 219, 90)
+                                                                        : colors[axis];
+            painter.setPen(QPen(color.darker(190), 8));
             painter.drawLine(gizmoOrigin_, end);
-            painter.setPen(QPen(color.lighter(125), 3));
+            painter.setPen(QPen(color.lighter(125), 4));
             painter.drawLine(gizmoOrigin_, end);
-            QLinearGradient gloss(end - QPointF(0, 5), end + QPointF(0, 5));
+            QLinearGradient gloss(end - QPointF(0, 6), end + QPointF(0, 6));
             gloss.setColorAt(0, color.lighter(180));
             gloss.setColorAt(.45, color.lighter(120));
             gloss.setColorAt(.55, color);
@@ -1236,19 +1405,21 @@ void QtSceneView::drawOverlay() {
             painter.setBrush(gloss);
             painter.setPen(QPen(color.darker(180), 1));
             if (tool_ == Tool::Scale) {
-                painter.drawRect(QRectF(end - QPointF(5, 5), QSizeF(10, 10)));
+                painter.drawRect(QRectF(end - QPointF(7, 7), QSizeF(14, 14)));
             } else {
-                painter.drawEllipse(end, 5, 5);
+                painter.drawEllipse(end, 7, 7);
             }
-            painter.drawText(end + QPointF(7, -7), QString(QChar('X' + axis)));
+            painter.setPen(Qt::white);
+            painter.drawText(end + QPointF(8, -8), QString(QChar('X' + axis)));
         }
-        QLinearGradient center(gizmoOrigin_ - QPointF(0, 6), gizmoOrigin_ + QPointF(0, 6));
+        QLinearGradient center(gizmoOrigin_ - QPointF(0, 7), gizmoOrigin_ + QPointF(0, 7));
         center.setColorAt(0, Qt::white);
-        center.setColorAt(.5, dragAxis_ == 6 ? QColor(255, 219, 90) : QColor(170, 191, 214));
+        center.setColorAt(.5, dragAxis_ == 6 || hoverAxis_ == 6 ? QColor(255, 219, 90)
+                                                                : QColor(170, 191, 214));
         center.setColorAt(1, QColor(80, 100, 125));
         painter.setBrush(center);
         painter.setPen(QPen(QColor(40, 55, 75), 1));
-        painter.drawRect(QRectF(gizmoOrigin_ - QPointF(5, 5), QSizeF(10, 10)));
+        painter.drawRect(QRectF(gizmoOrigin_ - QPointF(6, 6), QSizeF(12, 12)));
     }
     painter.setPen(Qt::white);
     const auto space = space_ == Space::Local ? QString("Local") : QString("World");
@@ -1361,9 +1532,10 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
         event->accept();
         return;
     }
-    // The orientation widget owns presses inside its corner.
-    if (!playFrame_ && width() >= 100 && height() >= 100 &&
-        orientationRect().contains(event->position())) {
+    // The orientation widget owns left presses inside its corner; right-drag
+    // remains viewport free-look everywhere.
+    if (event->button() == Qt::LeftButton && !playFrame_ && width() >= 100 &&
+        height() >= 100 && orientationRect().contains(event->position())) {
         orientationDrag_ = true;
         orientationDragged_ = false;
         orientationLast_ = press_ = event->position();
@@ -1373,6 +1545,10 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     }
     previous_ = press_ = event->position();
     dragged_ = false;
+    rightRiverCandidate_ = false;
+    rightDragActive_ = false;
+    rightRiverOwner_ = {};
+    rightRiverPoint_ = -1;
     setFocus();
     if (play_ && play_->active()) {
         if (!playCaptured_) {
@@ -1402,21 +1578,17 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
         }
     }
     if (event->button() == Qt::RightButton && !(event->modifiers() & Qt::AltModifier)) {
+        const bool overOrientation = !playFrame_ && width() >= 100 && height() >= 100 &&
+                                     orientationRect().contains(event->position());
         int index = -1;
-        if (riverPointAt(event->position(), index)) {
-            auto* river = world_.tryGet<River>(selected_);
-            if (river && river->points.size() > 2) {
-                if (riverCommit) {
-                    riverCommit();
-                }
-                river->points.erase(river->points.begin() + index);
-                if (riverChanged) {
-                    riverChanged();
-                }
-                update();
-            }
-            event->accept();
-            return;
+        auto* river = world_.tryGet<River>(selected_);
+        if (!overOrientation && river && river->editCurve && river->points.size() > 2 &&
+            riverPointAt(event->position(), index)) {
+            // Defer deletion until release so a right-drag that starts on a
+            // River handle is still a viewport free-look gesture.
+            rightRiverCandidate_ = true;
+            rightRiverOwner_ = selected_;
+            rightRiverPoint_ = index;
         }
     }
     if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier) &&
@@ -1447,6 +1619,9 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
                     river->points.insert(river->points.begin() + index + 1, local);
                     if (riverChanged) {
                         riverChanged();
+                    }
+                    if (riverCommit) {
+                        riverCommit();
                     }
                     update();
                 }
@@ -1493,61 +1668,7 @@ void QtSceneView::mousePressEvent(QMouseEvent* event) {
     }
     if (event->button() == Qt::LeftButton && !(event->modifiers() & Qt::AltModifier) &&
         world_.has<Transform>(selected_)) {
-        buildHandles();
-        float nearest = 64;
-        if (tool_ == Tool::Rotate) {
-            for (int ring = 0; ring < 4; ++ring) {
-                const auto& points = rings_[ring];
-                for (qsizetype i = 1; i < points.size(); ++i) {
-                    const auto segment = points[i] - points[i - 1];
-                    const float along = std::clamp(screenDot(press_ - points[i - 1], segment) /
-                                                       std::max(.001f, screenDot(segment, segment)),
-                                                   0.f,
-                                                   1.f);
-                    const auto offset = press_ - (points[i - 1] + segment * along);
-                    const float distance = screenDot(offset, offset);
-                    if (distance < nearest) {
-                        nearest = distance;
-                        dragAxis_ = ring == 3 ? 6 : ring;
-                    }
-                }
-            }
-            const auto radial = press_ - gizmoOrigin_;
-            if (dragAxis_ < 0 && centerVisible_ && arcballRadius_ > 8 &&
-                screenDot(radial, radial) < arcballRadius_ * arcballRadius_ * .82f * .82f) {
-                dragAxis_ = 7;
-            }
-        } else {
-            for (int axis = 0; axis < 3; ++axis) {
-                if (!gizmoVisible_[axis]) {
-                    continue;
-                }
-                const auto direction = gizmoEnds_[axis] - gizmoOrigin_;
-                const float along =
-                    screenDot(press_ - gizmoOrigin_, direction) / screenDot(direction, direction);
-                if (along < .18f || along > 1.2f) {
-                    continue;
-                }
-                const auto offset =
-                    press_ - (gizmoOrigin_ + direction * std::clamp(along, 0.f, 1.f));
-                const float distance = screenDot(offset, offset);
-                if (distance < nearest) {
-                    nearest = distance;
-                    dragAxis_ = axis;
-                }
-            }
-            if (tool_ == Tool::Move) {
-                for (int plane = 0; plane < 3; ++plane) {
-                    if (planes_[plane].containsPoint(press_, Qt::OddEvenFill)) {
-                        dragAxis_ = plane + 3;
-                    }
-                }
-            }
-            if (centerVisible_ &&
-                QRectF(gizmoOrigin_ - QPointF(7, 7), QSizeF(14, 14)).contains(press_)) {
-                dragAxis_ = 6;
-            }
-        }
+        dragAxis_ = handleAt(press_);
         if (dragAxis_ >= 0) {
             dragOriginal_ = world_.get<Transform>(selected_);
             dragOrigin_ = press_;
@@ -1621,15 +1742,20 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
     if (ready_ && !playFrame_) {
-        // Hover help for the orientation widget.
-        const bool hover = orientationRect().contains(event->position());
-        if (hover && !orientationHover_) {
-            orientationHover_ = true;
-            QToolTip::showText(event->globalPosition().toPoint(),
-                               "Drag to orbit; click axes to align; click the centre cube for "
-                               "Ortho/Persp",
-                               this);
-        } else if (!hover && orientationHover_) {
+        if (event->buttons() == Qt::NoButton) {
+            // Hover help for the orientation widget.
+            const bool hover = orientationRect().contains(event->position());
+            if (hover && !orientationHover_) {
+                orientationHover_ = true;
+                QToolTip::showText(event->globalPosition().toPoint(),
+                                   "Drag to orbit; click axes to align; click the centre cube for "
+                                   "Ortho/Persp",
+                                   this);
+            } else if (!hover && orientationHover_) {
+                orientationHover_ = false;
+                QToolTip::hideText();
+            }
+        } else if (orientationHover_) {
             orientationHover_ = false;
             QToolTip::hideText();
         }
@@ -1655,11 +1781,37 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
     if (screenDot(previous_ - press_, previous_ - press_) > 16) {
         dragged_ = true;
     }
-    if (!(event->buttons() & Qt::LeftButton)) {
-        const int hovered = lightHandleAt(event->position());
-        if (hovered != lightHover_) {
-            lightHover_ = hovered;
+    if (event->buttons() & Qt::RightButton) {
+        const auto travel = event->position() - press_;
+        if (!rightDragActive_ && screenDot(travel, travel) > 16) {
+            rightDragActive_ = true;
+            rightRiverCandidate_ = false;
+            camera_.look(float(travel.x()), float(travel.y()));
+        } else if (rightDragActive_) {
+            camera_.look(float(delta.x()), float(delta.y()));
+        }
+        unsetCursor();
+        if (rightDragActive_) {
             update();
+        }
+        event->accept();
+        return;
+    }
+    if (event->buttons() == Qt::NoButton) {
+        const int hoveredLight = lightHandleAt(event->position());
+        if (hoveredLight != lightHover_) {
+            lightHover_ = hoveredLight;
+            update();
+        }
+        const int hovered = handleAt(event->position());
+        if (hovered != hoverAxis_) {
+            hoverAxis_ = hovered;
+            update();
+        }
+        if (hovered >= 0 || hoveredLight >= 0) {
+            setCursor(Qt::SizeAllCursor);
+        } else {
+            unsetCursor();
         }
     }
     if (lightDragging_) {
@@ -1897,7 +2049,7 @@ void QtSceneView::mouseMoveEvent(QMouseEvent* event) {
         camera_.yaw -= float(delta.x()) * .005f;
         camera_.pitch =
             std::clamp(camera_.pitch + float(delta.y()) * .005f, radians(-89), radians(89));
-    } else if (event->buttons() & (Qt::MiddleButton | Qt::RightButton)) {
+    } else if (event->buttons() & Qt::MiddleButton) {
         const float scale = 2 * camera_.halfHeight() / std::max(1, height());
         camera_.target = camera_.target + camera_.right() * (-float(delta.x()) * scale) +
                          camera_.up() * (float(delta.y()) * scale);
@@ -1926,6 +2078,36 @@ void QtSceneView::mouseReleaseEvent(QMouseEvent* event) {
     }
     if (playCaptured_ && play_) {
         feedPlayButton(event->button(), false);
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::RightButton) {
+        const bool click = !rightDragActive_ && !dragged_ &&
+                           screenDot(event->position() - press_, event->position() - press_) <= 16;
+        const Entity owner = rightRiverOwner_;
+        const int point = rightRiverPoint_;
+        const bool removePoint = rightRiverCandidate_ && click && owner == selected_;
+        rightRiverCandidate_ = false;
+        rightDragActive_ = false;
+        rightRiverOwner_ = {};
+        rightRiverPoint_ = -1;
+        if (removePoint) {
+            auto* river = world_.tryGet<River>(owner);
+            if (river && river->editCurve && river->points.size() > 2 && point >= 0 &&
+                size_t(point) < river->points.size()) {
+                if (riverCommit) {
+                    riverCommit();
+                }
+                river->points.erase(river->points.begin() + point);
+                if (riverChanged) {
+                    riverChanged();
+                }
+                if (riverCommit) {
+                    riverCommit();
+                }
+                update();
+            }
+        }
         event->accept();
         return;
     }

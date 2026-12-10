@@ -38,8 +38,8 @@ class QtAnimationPreview final : public QWidget {
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         auto* hint = new QLabel(
-            "3D preview on an isolated copy: Alt+left-drag orbits, middle/right-drag pans, the "
-            "wheel zooms. Nothing here changes the scene.");
+            "3D preview on an isolated copy: Alt+left-drag orbits, right-drag free-looks, "
+            "middle-drag pans, and the wheel zooms. Nothing here changes the scene.");
         hint->setWordWrap(true);
         layout->addWidget(hint);
         note_ = new QLabel;

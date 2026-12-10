@@ -108,7 +108,7 @@ inline void viewQtSceneAsset(QWidget* parent, AssetManager assets, const std::st
     dialog.setWindowTitle(QString::fromStdString(path));
     auto* layout = new QVBoxLayout(&dialog);
     auto* info = new QLabel(
-        "Isolated read-only asset viewer. Alt+left orbit, middle/right pan, wheel zoom. No scene placement, script/physics execution or generated thumbnails.");
+        "Isolated read-only asset viewer. Alt+left orbit, right-drag free-look, middle-drag pan, wheel zoom. No scene placement, script/physics execution or generated thumbnails.");
     info->setWordWrap(true);
     layout->addWidget(info);
     auto* view = new QtSceneView(isolated);

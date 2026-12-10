@@ -1,5 +1,6 @@
 // Opt-in, standalone CPU validation. Not wired to automatic CI or smoke runs.
 #include "editor_qt/viewport_math.hpp"
+#include "scene/camera.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -23,6 +24,24 @@ bool close(Vec3 a, Vec3 b, float tolerance = .0003f) {
 } // namespace
 int main() {
     using namespace QtViewportMath;
+    OrbitCamera camera;
+    camera.target = {2, -1, 4};
+    camera.distance = 8;
+    const auto eyeBeforeLook = camera.position();
+    camera.look(135, -42);
+    require(close(camera.position(), eyeBeforeLook), "free-look keeps the camera eye fixed");
+    const auto edgeOn = visibleAxisOffset(0, 0, 20, 80);
+    require(close(std::hypot(edgeOn.x, edgeOn.y), 20), "edge-on gizmo axis keeps a visible handle");
+    const auto shortAxis = visibleAxisOffset(3, 4, 20, 80);
+    require(close(shortAxis.x, 12) && close(shortAxis.y, 16),
+            "short projected axis is lengthened without changing direction");
+    const auto longAxis = visibleAxisOffset(60, 80, 20, 80);
+    require(close(longAxis.x, 48) && close(longAxis.y, 64),
+            "extreme projected axis is bounded");
+    require(close(pointSegmentDistanceSquared(5, 3, 0, 0, 10, 0), 9),
+            "gizmo hit test uses point-to-segment distance");
+    require(close(pointSegmentDistanceSquared(5, 3, 2, 2, 2, 2), 10),
+            "degenerate gizmo segment remains hit-testable");
     require(close(arcball(0, 0), {0, 0, 1}), "arcball center");
     require(close(arcball(1, 0), {1, 0, 0}), "arcball rim");
     require(close(arcball(4, 0), {1, 0, 0}), "arcball exterior clamp");

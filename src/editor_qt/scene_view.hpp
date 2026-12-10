@@ -33,6 +33,7 @@ class QtSceneView final : public QOpenGLWidget {
     enum class Space { World, Local };
     void setSpace(Space space) {
         cancelManipulation();
+        hoverAxis_ = -1;
         space_ = space;
         update();
         if (spaceChanged) {
@@ -47,6 +48,7 @@ class QtSceneView final : public QOpenGLWidget {
     }
     void setPreferences(const QtEditorPreferences& preferences) {
         cancelManipulation();
+        hoverAxis_ = -1;
         preferences_ = preferences;
         update();
     }
@@ -68,6 +70,7 @@ class QtSceneView final : public QOpenGLWidget {
     void setSelection(Entity entity, const std::vector<Entity>& batch = {});
     void setTool(Tool tool) {
         cancelManipulation();
+        hoverAxis_ = -1;
         tool_ = tool;
         update();
     }
@@ -162,6 +165,7 @@ class QtSceneView final : public QOpenGLWidget {
     std::array<QPolygonF, 4> rings_{};
     std::array<QPolygonF, 3> planes_{};
     bool centerVisible_ = false;
+    int hoverAxis_ = -1;
     float arcballRadius_ = 0, dragArcballRadius_ = 1;
     QPointF dragArcballCenter_;
     Vec3 dragArcballStart_, dragCameraRight_, dragCameraUp_, dragCameraView_;
@@ -170,6 +174,7 @@ class QtSceneView final : public QOpenGLWidget {
         return QtViewportMath::toolAxis(index, orientation, space_ == Space::Local);
     }
     void buildHandles();
+    int handleAt(QPointF position);
     bool planePoint(QPointF screen, Vec3 origin, Vec3 normal, Vec3& hit) const;
     struct DragPose {
         Entity entity;
@@ -249,6 +254,10 @@ class QtSceneView final : public QOpenGLWidget {
     QtPlayMode* play_ = nullptr;
     bool riverDragging_ = false;
     int riverPoint_ = -1;
+    bool rightRiverCandidate_ = false;
+    bool rightDragActive_ = false;
+    Entity rightRiverOwner_{};
+    int rightRiverPoint_ = -1;
     Vec3 riverAnchor_{}, riverNormal_{};
     QVector<QPointF> riverPoints_;
     void drawRiverOverlay(QPainter& painter);

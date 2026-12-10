@@ -6,17 +6,26 @@
 #include "editor_qt/property_form.hpp"
 #include "editor_qt/script_reference_dialog.hpp"
 #include "project/project_io.hpp"
+#include <QAction>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
-#include <QPlainTextEdit>
 #include <QPushButton>
-#include <QTabWidget>
+#include <QStringList>
+#include <QSizePolicy>
+#include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
 #include <functional>
+#include <memory>
+#include <stdexcept>
 #include <type_traits>
+#include <vector>
 
 // Native Qt component editing through the engine's validated wire codecs.
 // Only a private single-entity World is decoded, never the open scene. Types
@@ -99,14 +108,60 @@ class QtComponentPanel final : public QWidget {
                     }
                 }};
     }
+    static const std::vector<Codec>& registeredCodecs() {
+        static const std::vector<Codec> values = {
+            codec<MeshRenderer>("MeshRenderer"),
+            codec<Skybox>("Skybox"),
+            codec<ObjectLayer>("ObjectLayer"),
+            codec<ObjectTag>("ObjectTag"),
+            codec<Raycast>("Raycast"),
+            codec<Animation>("Animation"),
+            codec<Animator>("Animator"),
+            codec<Camera>("Camera"),
+            codec<TPSCamera>("TPSCamera"),
+            codec<BoneAttachment>("BoneAttachment"),
+            codec<Collider>("Collider"),
+            codec<RigidBody>("RigidBody"),
+            codec<DirectionalLight>("DirectionalLight"),
+            codec<PointLight>("PointLight"),
+            codec<SpotLight>("SpotLight"),
+            codec<AudioSource>("AudioSource"),
+            codec<AudioListener>("AudioListener"),
+            codec<ObjectActivity>("ObjectActivity"),
+            codec<CharacterController>("CharacterController"),
+            codec<FPSCamera>("FPSCamera"),
+            codec<ParticleSystem>("ParticleSystem"),
+            codec<Laser>("Laser"),
+            codec<LightShafts>("LightShafts"),
+            codec<CameraEffects>("CameraEffects"),
+            codec<Fog>("Fog"),
+            codec<CloudSystem>("CloudSystem"),
+            codec<River>("River"),
+            codec<Water>("Water"),
+            codec<Vehicle>("Vehicle"),
+            codec<NavMeshAgent>("NavMeshAgent"),
+            codec<NavMeshObstacle>("NavMeshObstacle"),
+            codec<Recoil>("Recoil"),
+            codec<Timer>("Timer"),
+            codec<Wind>("Wind"),
+            codec<Decal>("Decal")};
+        return values;
+    }
     World& world_;
     Entity selected_{};
+    int fixedType_ = -1;
     std::function<ProjectIO::Meshes()> meshes_;
     std::vector<Codec> codecs_;
-    QComboBox* types_;
-    QComboBox* reference_;
-    QPushButton* browseNodes_;
-    QWidget* materialActions_;
+    QLabel* help_ = nullptr;
+    QComboBox* types_ = nullptr;
+    QComboBox* reference_ = nullptr;
+    QPushButton* browseNodes_ = nullptr;
+    QPushButton* modelPartsButton_ = nullptr;
+    QPushButton* scriptReferencesButton_ = nullptr;
+    QPushButton* previewButton_ = nullptr;
+    QPushButton* applyButton_ = nullptr;
+    QPushButton* removeButton_ = nullptr;
+    QWidget* materialActions_ = nullptr;
     std::filesystem::path assetRoot_;
     QLabel* referenceLabel_;
     std::vector<Entity> referenceChoices_;
@@ -156,10 +211,8 @@ class QtComponentPanel final : public QWidget {
         }
         reference_->setCurrentIndex(current);
     }
-    QPlainTextEdit* json_;
     QtPropertyForm* properties_;
-    QTabWidget* tabs_;
-    bool rawDirty_ = false, pending_ = false;
+    bool pending_ = false;
     int draftType_ = 0;
     QLabel* status_;
     QLabel* guidance_;
@@ -172,6 +225,19 @@ class QtComponentPanel final : public QWidget {
             const auto& codec = codecs_.at(std::size_t(types_->currentIndex()));
             QString guidance;
             const QString name = QString::fromUtf8(codec.name);
+            const bool attached = codec.has(world_, selected_);
+            if (fixedType_ >= 0) {
+                applyButton_->setText(attached ? "Apply" : "Apply / Add");
+            }
+            removeButton_->setVisible(attached || fixedType_ >= 0);
+            if (fixedType_ >= 0) {
+                removeButton_->setText(attached ? "Remove" : "Cancel Add");
+            }
+            modelPartsButton_->setVisible(name == "MeshRenderer" && attached);
+            scriptReferencesButton_->setVisible(fixedType_ < 0 &&
+                                                world_.has<LuauScript>(selected_));
+            previewButton_->setVisible(name == "Collider" || name == "RigidBody" ||
+                                       name == "Raycast" || name == "AudioSource");
             if (name == "MeshRenderer") {
                 guidance =
                     "Material assignment is project-relative. Instance override toggles select which materialValues channels replace the shared .mat values. Load copies the assigned material into this draft only; Clear restores inheritance. Shared-asset editing and descendant renderer assignments are available above; imported topology/conversion remains in asset tools.";
@@ -195,16 +261,14 @@ class QtComponentPanel final : public QWidget {
                     "Query: select line, line-of-sight fan or sphere overlap. Query layers use the project registry; the explicit preview action runs the query on a frozen scene snapshot.";
             } else {
                 guidance =
-                    "Component properties are draft-only until Apply. Specialized asset/terrain/animation editors are separate migration work; Advanced JSON remains available.";
+                    "Component properties are draft-only until Apply. Specialized asset, terrain, and animation tools are available from their dedicated editor panels.";
             }
             guidance_->setText(guidance);
             auto document = codec.document(world_, selected_, meshes_());
             changing_ = true;
             loadReference(codec);
             auto component = document.at("objects").at(0).at("components").at(codec.name);
-            json_->setPlainText(QString::fromStdString(component.dump(2)));
             properties_->setDocument(std::move(component), QString::fromUtf8(codec.name));
-            rawDirty_ = false;
             pending_ = false;
             changing_ = false;
             status_->setText(codec.has(world_, selected_)
@@ -212,68 +276,57 @@ class QtComponentPanel final : public QWidget {
                                  : "Not attached — Apply adds this component");
         } catch (const std::exception& error) {
             changing_ = true;
-            json_->clear();
             properties_->setDocument(Json::object(), {});
-            pending_ = rawDirty_ = false;
+            pending_ = false;
             changing_ = false;
             status_->setText(QString::fromUtf8(error.what()));
         }
     }
 
   public:
+    static QStringList availableComponentNames() {
+        QStringList result;
+        for (const auto& codec : registeredCodecs()) {
+            result.push_back(QString::fromUtf8(codec.name));
+        }
+        return result;
+    }
+    static bool componentAttached(const World& world, Entity entity, int index) {
+        const auto& all = registeredCodecs();
+        return index >= 0 && std::size_t(index) < all.size() &&
+               all[std::size_t(index)].has(world, entity);
+    }
     std::function<void()> onEdited;
+    std::function<void()> onCancelAdd;
     QtComponentPanel(World& world,
                      std::function<ProjectIO::Meshes()> meshes,
+                     int fixedType = -1,
                      QWidget* parent = nullptr)
-        : QWidget(parent), world_(world), meshes_(std::move(meshes)) {
-        codecs_ = {codec<MeshRenderer>("MeshRenderer"),
-                   codec<Skybox>("Skybox"),
-                   codec<ObjectLayer>("ObjectLayer"),
-                   codec<ObjectTag>("ObjectTag"),
-                   codec<Raycast>("Raycast"),
-                   codec<Animation>("Animation"),
-                   codec<Animator>("Animator"),
-                   codec<Camera>("Camera"),
-                   codec<TPSCamera>("TPSCamera"),
-                   codec<BoneAttachment>("BoneAttachment"),
-                   codec<Collider>("Collider"),
-                   codec<RigidBody>("RigidBody"),
-                   codec<DirectionalLight>("DirectionalLight"),
-                   codec<PointLight>("PointLight"),
-                   codec<SpotLight>("SpotLight"),
-                   codec<AudioSource>("AudioSource"),
-                   codec<AudioListener>("AudioListener"),
-                   codec<ObjectActivity>("ObjectActivity"),
-                   codec<CharacterController>("CharacterController"),
-                   codec<FPSCamera>("FPSCamera"),
-                   codec<ParticleSystem>("ParticleSystem"),
-                   codec<Laser>("Laser"),
-                   codec<LightShafts>("LightShafts"),
-                   codec<CameraEffects>("CameraEffects"),
-                   codec<Fog>("Fog"),
-                   codec<CloudSystem>("CloudSystem"),
-                   codec<River>("River"),
-                   codec<Water>("Water"),
-                   codec<Vehicle>("Vehicle"),
-                   codec<NavMeshAgent>("NavMeshAgent"),
-                   codec<NavMeshObstacle>("NavMeshObstacle"),
-                   codec<Recoil>("Recoil"),
-                   codec<Timer>("Timer"),
-                   codec<Wind>("Wind"),
-                   codec<Decal>("Decal")};
+        : QWidget(parent), world_(world), fixedType_(fixedType), meshes_(std::move(meshes)) {
+        codecs_ = registeredCodecs();
+        if (fixedType_ < -1 || fixedType_ >= int(codecs_.size())) {
+            throw std::out_of_range("Unknown Inspector component type");
+        }
         auto* layout = new QVBoxLayout(this);
-        auto* help = new QLabel(
+        help_ = new QLabel(
             "Validated component properties. Apply changes only this component. Unapplied drafts are protected when object/component selection changes.");
-        help->setWordWrap(true);
-        layout->addWidget(help);
+        help_->setWordWrap(true);
+        help_->setVisible(fixedType_ < 0);
+        layout->addWidget(help_);
         types_ = new QComboBox;
         types_->setAccessibleName("Component type");
         for (const auto& codec : codecs_) {
             types_->addItem(QString::fromUtf8(codec.name));
         }
+        if (fixedType_ >= 0) {
+            types_->setCurrentIndex(fixedType_);
+        }
+        types_->setVisible(fixedType_ < 0);
         layout->addWidget(types_);
-        auto* modelParts = new QPushButton("Edit model-part material assignments…");
-        layout->addWidget(modelParts);
+        modelPartsButton_ = new QPushButton("Edit model-part material assignments…");
+        auto* modelParts = modelPartsButton_;
+        modelPartsButton_->setVisible(fixedType_ < 0 || fixedType_ == 0);
+        layout->addWidget(modelPartsButton_);
         connect(modelParts, &QPushButton::clicked, this, [this] {
             if (!world_.alive(selected_) || !confirmPending()) {
                 return;
@@ -291,10 +344,12 @@ class QtComponentPanel final : public QWidget {
                 status_->setText("Cannot edit model parts: " + QString::fromUtf8(error.what()));
             }
         });
-        auto* scriptReferences = new QPushButton("Edit Luau entity-reference fields…");
-        scriptReferences->setToolTip(
+        scriptReferencesButton_ = new QPushButton("Edit Luau entity-reference fields…");
+        auto* scriptReferences = scriptReferencesButton_;
+        scriptReferencesButton_->setVisible(fixedType_ < 0);
+        scriptReferencesButton_->setToolTip(
             "Edits existing exported reference values only; source/declaration tools are a separate migration part.");
-        layout->addWidget(scriptReferences);
+        layout->addWidget(scriptReferencesButton_);
         connect(scriptReferences, &QPushButton::clicked, this, [this] {
             if (!world_.alive(selected_) || !confirmPending()) {
                 return;
@@ -339,10 +394,6 @@ class QtComponentPanel final : public QWidget {
         layout->addWidget(browseNodes_);
         connect(browseNodes_, &QPushButton::clicked, this, [this] {
             try {
-                if (rawDirty_ || tabs_->currentIndex() != 0) {
-                    throw std::runtime_error(
-                        "Switch to Properties with valid JSON before choosing a node");
-                }
                 const auto& skeleton = QtBoneAttachments::sourceSkeleton(
                     world_, selected_, referenceDraft_, assetRoot_);
                 auto draft = properties_->draft();
@@ -370,12 +421,8 @@ class QtComponentPanel final : public QWidget {
                 const int index = choices.indexOf(chosen) - 1;
                 draft["settings"]["node"] = index;
                 properties_->setDocument(std::move(draft), "BoneAttachment");
-                changing_ = true;
-                json_->setPlainText(QString::fromStdString(properties_->draft().dump(2)));
-                changing_ = false;
                 nodeSourceDraft_ = referenceDraft_;
                 pending_ = true;
-                rawDirty_ = false;
                 status_->setText("Node draft modified — Apply to validate and commit.");
             } catch (const std::exception& error) {
                 status_->setText("Cannot choose node: " + QString::fromUtf8(error.what()));
@@ -442,9 +489,6 @@ class QtComponentPanel final : public QWidget {
                 if (types_->currentText() != "MeshRenderer") {
                     return;
                 }
-                if (rawDirty_ || tabs_->currentIndex() != 0) {
-                    throw std::runtime_error("Switch to Properties with valid JSON first");
-                }
                 auto draft = properties_->draft();
                 if (load) {
                     if (assetRoot_.empty()) {
@@ -460,11 +504,7 @@ class QtComponentPanel final : public QWidget {
                     draft["materialOverrides"] = 0;
                 }
                 properties_->setDocument(std::move(draft), "MeshRenderer");
-                changing_ = true;
-                json_->setPlainText(QString::fromStdString(properties_->draft().dump(2)));
-                changing_ = false;
                 pending_ = true;
-                rawDirty_ = false;
                 status_->setText(
                     "Instance material draft modified — Apply to commit. Shared asset unchanged.");
             } catch (const std::exception& error) {
@@ -477,8 +517,10 @@ class QtComponentPanel final : public QWidget {
         connect(clearInstance, &QPushButton::clicked, this, [changeMaterialDraft] {
             changeMaterialDraft(false);
         });
-        auto* preview = new QPushButton("Preview physics/query or audition audio…");
-        layout->addWidget(preview);
+        previewButton_ = new QPushButton("Preview physics/query or audition audio…");
+        auto* preview = previewButton_;
+        previewButton_->setVisible(fixedType_ < 0);
+        layout->addWidget(previewButton_);
         connect(preview, &QPushButton::clicked, this, [this] {
             try {
                 const auto name = types_->currentText();
@@ -489,9 +531,6 @@ class QtComponentPanel final : public QWidget {
                 }
                 if (!world_.alive(selected_)) {
                     return;
-                }
-                if (rawDirty_ || tabs_->currentIndex() != 0) {
-                    throw std::runtime_error("Switch to Properties with valid JSON first");
                 }
                 const auto& codec = codecs_.at(std::size_t(types_->currentIndex()));
                 auto document = codec.document(world_, selected_, meshes_());
@@ -511,14 +550,8 @@ class QtComponentPanel final : public QWidget {
                 status_->setText("Preview unavailable: " + QString::fromUtf8(error.what()));
             }
         });
-        tabs_ = new QTabWidget;
-        tabs_->setAccessibleName("Component properties");
         properties_ = new QtPropertyForm;
-        json_ = new QPlainTextEdit;
-        json_->setAccessibleName("Component properties as JSON");
-        tabs_->addTab(properties_, "Properties");
-        tabs_->addTab(json_, "Advanced JSON");
-        layout->addWidget(tabs_);
+        layout->addWidget(properties_, 1);
         status_ = new QLabel;
         status_->setWordWrap(true);
         layout->addWidget(status_);
@@ -528,38 +561,8 @@ class QtComponentPanel final : public QWidget {
                 return;
             }
             pending_ = true;
-            changing_ = true;
-            json_->setPlainText(QString::fromStdString(properties_->draft().dump(2)));
-            changing_ = false;
-            rawDirty_ = false;
             status_->setText("Draft modified — Apply validates and commits this component.");
         };
-        connect(json_, &QPlainTextEdit::textChanged, this, [this] {
-            if (!changing_) {
-                rawDirty_ = true;
-                pending_ = true;
-            }
-        });
-        connect(tabs_, &QTabWidget::currentChanged, this, [this](int tab) {
-            if (changing_ || tab != 0 || !rawDirty_) {
-                return;
-            }
-            try {
-                const auto bytes = json_->toPlainText().toUtf8();
-                if (bytes.size() > 65536) {
-                    throw std::runtime_error("Component settings exceed 64 KiB");
-                }
-                auto value = parseJson(std::string(bytes.constData(), std::size_t(bytes.size())));
-                properties_->setDocument(std::move(value), types_->currentText());
-                rawDirty_ = false;
-            } catch (const std::exception& error) {
-                status_->setText("Invalid JSON draft: " + QString::fromUtf8(error.what()));
-                changing_ = true;
-                tabs_->setCurrentIndex(1);
-                changing_ = false;
-            }
-        });
-
         auto* buttons = new QHBoxLayout;
         layout->addLayout(buttons);
         auto* draftAction = new QComboBox;
@@ -578,9 +581,6 @@ class QtComponentPanel final : public QWidget {
                 return;
             }
             try {
-                if (rawDirty_ || tabs_->currentIndex() != 0) {
-                    throw std::runtime_error("Switch to Properties with valid JSON first");
-                }
                 const auto component = types_->currentText();
                 auto draft = properties_->draft();
                 if (action == 1) {
@@ -617,19 +617,18 @@ class QtComponentPanel final : public QWidget {
                         "Choose the matching component before using this draft action");
                 }
                 properties_->setDocument(std::move(draft), component);
-                changing_ = true;
-                json_->setPlainText(QString::fromStdString(properties_->draft().dump(2)));
-                changing_ = false;
                 pending_ = true;
-                rawDirty_ = false;
                 status_->setText(
                     "Draft action ready — Apply validates and commits. No simulation or playback was started.");
             } catch (const std::exception& error) {
                 status_->setText("Draft action not applied: " + QString::fromUtf8(error.what()));
             }
         });
-        auto* apply = new QPushButton("Apply / Add");
-        auto* remove = new QPushButton("Remove");
+        applyButton_ = new QPushButton(fixedType_ < 0 ? "Apply / Add" : "Apply");
+        removeButton_ = new QPushButton("Remove");
+        removeButton_->hide();
+        auto* apply = applyButton_;
+        auto* remove = removeButton_;
         auto* reload = new QPushButton("Reload properties");
         reload->setToolTip(
             "Refresh values and project layer/tag names; asks before discarding a draft.");
@@ -659,16 +658,9 @@ class QtComponentPanel final : public QWidget {
                 return;
             }
             try {
-                const auto text = json_->toPlainText().toUtf8();
-                if (text.size() > 65536) {
-                    throw std::runtime_error("Component settings exceed 64 KiB");
-                }
                 const auto& codec = codecs_.at(std::size_t(types_->currentIndex()));
                 auto document = codec.document(world_, selected_, meshes_());
-                document["objects"][0]["components"][codec.name] =
-                    tabs_->currentIndex() == 0
-                        ? properties_->draft()
-                        : parseJson(std::string(text.constData(), std::size_t(text.size())));
+                document["objects"][0]["components"][codec.name] = properties_->draft();
                 // Wire indices belong only to the decoder's isolated World.
                 // Ignore raw indices; the scene selector is authoritative.
                 auto& wire = document["objects"][0]["components"][codec.name];
@@ -730,10 +722,18 @@ class QtComponentPanel final : public QWidget {
             if (!world_.alive(selected_)) {
                 return;
             }
+            const auto& codec = codecs_.at(std::size_t(types_->currentIndex()));
+            if (fixedType_ >= 0 && !codec.has(world_, selected_)) {
+                if (confirmPending() && onCancelAdd) {
+                    pending_ = false;
+                    onCancelAdd();
+                }
+                return;
+            }
             if (!confirmPending()) {
                 return;
             }
-            codecs_.at(std::size_t(types_->currentIndex())).remove(world_, selected_);
+            codec.remove(world_, selected_);
             if (onEdited) {
                 onEdited();
             }
@@ -767,6 +767,12 @@ class QtComponentPanel final : public QWidget {
         loadDraft();
         return true;
     }
+    void discardPending() {
+        if (pending_) {
+            pending_ = false;
+            loadDraft();
+        }
+    }
     bool select(Entity e) {
         if (e == selected_ && pending_) {
             return true;
@@ -780,11 +786,327 @@ class QtComponentPanel final : public QWidget {
             loadDraft();
         } else {
             changing_ = true;
-            json_->clear();
             properties_->setDocument(Json::object(), {});
-            rawDirty_ = false;
             changing_ = false;
             pending_ = false;
+        }
+        return true;
+    }
+};
+
+// All attached components live together in a Unity-style Inspector stack.
+// Each foldout owns an independent validated draft; the Add Component menu
+// creates an unattached section without hiding the other components.
+class QtComponentStack final : public QWidget {
+    struct Section {
+        int type = -1;
+        QToolButton* header = nullptr;
+        QWidget* body = nullptr;
+        QtComponentPanel* editor = nullptr;
+        bool keepWhenMissing = false;
+    };
+    World& world_;
+    std::function<ProjectIO::Meshes()> meshes_;
+    std::filesystem::path assetRoot_;
+    Entity selected_{};
+    QVBoxLayout* layout_ = nullptr;
+    QToolButton* addButton_ = nullptr;
+    QMenu* addMenu_ = nullptr;
+    QToolButton* scriptHeader_ = nullptr;
+    QWidget* scriptBody_ = nullptr;
+    QLabel* scriptStatus_ = nullptr;
+    bool scriptExpanded_ = true;
+    std::vector<std::unique_ptr<Section>> sections_;
+
+    Section* findSection(int type) const {
+        for (const auto& section : sections_) {
+            if (section->type == type) {
+                return section.get();
+            }
+        }
+        return nullptr;
+    }
+    void removeSectionAt(std::size_t index) {
+        if (index >= sections_.size()) {
+            return;
+        }
+        auto& section = *sections_[index];
+        layout_->removeWidget(section.header);
+        layout_->removeWidget(section.body);
+        section.header->deleteLater();
+        section.body->deleteLater();
+        sections_.erase(sections_.begin() + std::ptrdiff_t(index));
+    }
+    void insertBeforeAdd(QWidget* widget) {
+        const int index = layout_->indexOf(addButton_);
+        layout_->insertWidget(index < 0 ? layout_->count() : index, widget);
+    }
+    Section* createSection(int type, bool expanded, bool keepWhenMissing) {
+        if (auto* existing = findSection(type)) {
+            existing->keepWhenMissing = existing->keepWhenMissing || keepWhenMissing;
+            existing->header->setChecked(expanded);
+            return existing;
+        }
+        const auto names = QtComponentPanel::availableComponentNames();
+        if (type < 0 || type >= int(names.size())) {
+            return nullptr;
+        }
+        const auto name = names[type];
+        auto section = std::make_unique<Section>();
+        section->type = type;
+        section->keepWhenMissing = keepWhenMissing;
+        section->header = new QToolButton(this);
+        section->header->setObjectName("qtComponentFoldout_" + name);
+        section->header->setAccessibleName(name + " component foldout");
+        section->header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        section->header->setText(name);
+        section->header->setCheckable(true);
+        section->header->setChecked(expanded);
+        section->header->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        section->header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        section->body = new QWidget(this);
+        section->body->setObjectName("qtComponentBody_" + name);
+        section->body->setVisible(expanded);
+        auto* bodyLayout = new QVBoxLayout(section->body);
+        bodyLayout->setContentsMargins(6, 2, 6, 8);
+        bodyLayout->setSpacing(4);
+        section->editor = new QtComponentPanel(world_, meshes_, type, section->body);
+        section->editor->setAssetRoot(assetRoot_);
+        section->editor->onEdited = [this] {
+            if (onEdited) {
+                onEdited();
+            }
+        };
+        section->editor->onCancelAdd = [this, type] { removeSection(type); };
+        bodyLayout->addWidget(section->editor);
+        auto* header = section->header;
+        auto* body = section->body;
+        connect(header, &QToolButton::toggled, this, [header, body](bool open) {
+            header->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+            body->setVisible(open);
+        });
+        section->editor->select(selected_);
+        insertBeforeAdd(section->header);
+        insertBeforeAdd(section->body);
+        auto* result = section.get();
+        sections_.push_back(std::move(section));
+        return result;
+    }
+    void removeSection(int type) {
+        for (std::size_t index = 0; index < sections_.size(); ++index) {
+            if (sections_[index]->type == type) {
+                removeSectionAt(index);
+                return;
+            }
+        }
+    }
+    void createScriptSection() {
+        if (scriptHeader_) {
+            return;
+        }
+        scriptHeader_ = new QToolButton(this);
+        scriptHeader_->setObjectName("qtLuauScriptFoldout");
+        scriptHeader_->setAccessibleName("LuauScript component foldout");
+        scriptHeader_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        scriptHeader_->setText("LuauScript");
+        scriptHeader_->setCheckable(true);
+        scriptHeader_->setChecked(scriptExpanded_);
+        scriptHeader_->setArrowType(scriptExpanded_ ? Qt::DownArrow : Qt::RightArrow);
+        scriptHeader_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        scriptBody_ = new QWidget(this);
+        scriptBody_->setObjectName("qtLuauScriptBody");
+        scriptBody_->setVisible(scriptExpanded_);
+        auto* bodyLayout = new QVBoxLayout(scriptBody_);
+        bodyLayout->setContentsMargins(6, 2, 6, 8);
+        scriptStatus_ = new QLabel(
+            "Script attachments are managed by the script tools. Existing exported entity references can be edited here.");
+        scriptStatus_->setWordWrap(true);
+        bodyLayout->addWidget(scriptStatus_);
+        auto* editReferences = new QPushButton("Edit Luau entity-reference fields…", scriptBody_);
+        editReferences->setToolTip(
+            "Edits existing exported reference values only; source and declaration tools are separate.");
+        bodyLayout->addWidget(editReferences);
+        connect(editReferences, &QPushButton::clicked, this, [this] {
+            if (!world_.alive(selected_) || !confirmPending()) {
+                return;
+            }
+            try {
+                if (editQtScriptReferences(this, world_, selected_) && onEdited) {
+                    onEdited();
+                }
+            } catch (const std::exception& error) {
+                scriptStatus_->setText("Cannot edit script references: " +
+                                       QString::fromUtf8(error.what()));
+            }
+        });
+        auto* header = scriptHeader_;
+        auto* body = scriptBody_;
+        connect(header, &QToolButton::toggled, this, [this, header, body](bool open) {
+            scriptExpanded_ = open;
+            header->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+            body->setVisible(open);
+        });
+        insertBeforeAdd(scriptHeader_);
+        insertBeforeAdd(scriptBody_);
+    }
+    void refreshAddMenu() {
+        addMenu_->clear();
+        if (!world_.alive(selected_)) {
+            auto* action = addMenu_->addAction("Select an object first");
+            action->setEnabled(false);
+            return;
+        }
+        const auto names = QtComponentPanel::availableComponentNames();
+        const int count = int(names.size());
+        for (int type = 0; type < count; ++type) {
+            if (QtComponentPanel::componentAttached(world_, selected_, type) ||
+                findSection(type)) {
+                continue;
+            }
+            auto* action = addMenu_->addAction(names[type]);
+            connect(action, &QAction::triggered, this, [this, type] { addComponent(type); });
+        }
+        if (addMenu_->actions().isEmpty()) {
+            auto* action = addMenu_->addAction(
+                "Every component is attached or already has an Inspector section");
+            action->setEnabled(false);
+        }
+    }
+    void addComponent(int type) {
+        if (!world_.alive(selected_)) {
+            return;
+        }
+        auto* section = createSection(type, true, true);
+        if (!section) {
+            return;
+        }
+        section->header->setChecked(true);
+        section->editor->setFocus(Qt::OtherFocusReason);
+    }
+
+  public:
+    std::function<void()> onEdited;
+    QtComponentStack(World& world,
+                     std::function<ProjectIO::Meshes()> meshes,
+                     QWidget* parent = nullptr)
+        : QWidget(parent), world_(world), meshes_(std::move(meshes)) {
+        layout_ = new QVBoxLayout(this);
+        layout_->setContentsMargins(0, 0, 0, 0);
+        layout_->setSpacing(2);
+        addButton_ = new QToolButton(this);
+        addButton_->setObjectName("qtAddComponent");
+        addButton_->setAccessibleName("Add Component");
+        addButton_->setText("Add Component");
+        addButton_->setToolTip("Add a component section to the selected object.");
+        addButton_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        addButton_->setPopupMode(QToolButton::InstantPopup);
+        addMenu_ = new QMenu(addButton_);
+        addMenu_->setAccessibleName("Available components");
+        addButton_->setMenu(addMenu_);
+        layout_->addWidget(addButton_);
+        layout_->addStretch(1);
+        connect(addMenu_, &QMenu::aboutToShow, this, [this] { refreshAddMenu(); });
+        setEnabled(false);
+    }
+    void setAssetRoot(const std::filesystem::path& root) {
+        assetRoot_ = root;
+        for (auto& section : sections_) {
+            section->editor->setAssetRoot(root);
+        }
+    }
+    bool hasPendingDraft() const {
+        return std::any_of(sections_.begin(), sections_.end(), [](const auto& section) {
+            return section->editor->hasPendingDraft();
+        });
+    }
+    Entity selection() const {
+        return selected_;
+    }
+    bool confirmPending() {
+        if (!hasPendingDraft()) {
+            return true;
+        }
+        if (QMessageBox::question(
+                this,
+                "Unapplied component drafts",
+                "One or more component sections have unapplied edits. Cancel to return to the "
+                "Inspector and apply them, or Discard to abandon all pending drafts?",
+                QMessageBox::Discard | QMessageBox::Cancel,
+                QMessageBox::Cancel) != QMessageBox::Discard) {
+            return false;
+        }
+        for (std::size_t index = 0; index < sections_.size();) {
+            auto& section = *sections_[index];
+            if (!section.editor->hasPendingDraft()) {
+                ++index;
+                continue;
+            }
+            if (!QtComponentPanel::componentAttached(world_, selected_, section.type)) {
+                removeSectionAt(index); // Discard an unapplied Add Component section entirely.
+            } else {
+                section.editor->discardPending();
+                ++index;
+            }
+        }
+        return true;
+    }
+    bool select(Entity entity) {
+        if (entity != selected_ && !confirmPending()) {
+            return false;
+        }
+        const bool changed = entity != selected_;
+        selected_ = entity;
+        setEnabled(world_.alive(entity));
+        addButton_->setEnabled(world_.alive(entity));
+        if (changed) {
+            for (auto& section : sections_) {
+                section->keepWhenMissing = false;
+            }
+        }
+        for (auto& section : sections_) {
+            if (!section->editor->select(entity)) {
+                return false;
+            }
+        }
+        if (world_.alive(entity)) {
+            const auto names = QtComponentPanel::availableComponentNames();
+            const int count = int(names.size());
+            for (int type = 0; type < count; ++type) {
+                if (QtComponentPanel::componentAttached(world_, entity, type) &&
+                    !findSection(type)) {
+                    createSection(type, true, false);
+                }
+            }
+            for (std::size_t index = 0; index < sections_.size();) {
+                auto& section = *sections_[index];
+                const bool attached =
+                    QtComponentPanel::componentAttached(world_, entity, section.type);
+                if (attached) {
+                    section.keepWhenMissing = false;
+                }
+                if (!attached && !section.keepWhenMissing &&
+                    !section.editor->hasPendingDraft()) {
+                    removeSectionAt(index);
+                } else {
+                    ++index;
+                }
+            }
+            if (world_.has<LuauScript>(entity)) {
+                createScriptSection();
+            }
+            if (scriptHeader_) {
+                const bool hasScripts = world_.has<LuauScript>(entity);
+                scriptHeader_->setVisible(hasScripts);
+                scriptBody_->setVisible(hasScripts && scriptExpanded_);
+            }
+        } else {
+            while (!sections_.empty()) {
+                removeSectionAt(sections_.size() - 1);
+            }
+            if (scriptHeader_) {
+                scriptHeader_->hide();
+                scriptBody_->hide();
+            }
         }
         return true;
     }

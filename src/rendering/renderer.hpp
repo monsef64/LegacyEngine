@@ -205,7 +205,8 @@ class Renderer {
               const CameraEffects* effects = nullptr,
               std::uint64_t cameraKey = 0,
               Entity visibilityCamera = {},
-              bool prefabPreview = false);
+              bool prefabPreview = false,
+              bool previewLighting = false);
 
     bool meshBounds(MeshHandle handle, Vec3& low, Vec3& high) const {
         if (!validMesh(handle)) {
@@ -295,7 +296,8 @@ class Renderer {
     void prepareLighting(World& world,
                          const Mat4& viewProjection,
                          Vec3 cameraPosition,
-                         bool prefabPreview);
+                         bool prefabPreview,
+                         bool previewLighting);
     unsigned int colliderVertexArray_ = 0;
     unsigned int colliderVertexBuffer_ = 0;
     struct GpuMesh : MeshSlotIdentity {
