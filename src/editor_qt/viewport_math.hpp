@@ -7,6 +7,47 @@ namespace QtViewportMath {
 inline Vec3 axis(int index) {
     return index == 0 ? Vec3{1, 0, 0} : index == 1 ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
 }
+struct ScreenDelta {
+    float x = 0, y = 0;
+};
+// Keep linear-axis handles visible and usable when their projection collapses
+// against the camera direction, while limiting extreme projected handle sizes.
+inline ScreenDelta visibleAxisOffset(float x, float y, float minimum, float maximum) {
+    if (!std::isfinite(minimum) || minimum <= 0) {
+        return {};
+    }
+    maximum = std::isfinite(maximum) ? std::max(minimum, maximum) : minimum;
+    if (!std::isfinite(x) || !std::isfinite(y)) {
+        return {minimum, 0};
+    }
+    const float lengthSquared = x * x + y * y;
+    if (!std::isfinite(lengthSquared)) {
+        return {maximum, 0};
+    }
+    const float length = std::sqrt(lengthSquared);
+    if (length < 1e-6f) {
+        return {minimum, 0};
+    }
+    const float target = std::clamp(length, minimum, maximum);
+    const float scale = target / length;
+    return {x * scale, y * scale};
+}
+inline float pointSegmentDistanceSquared(float px,
+                                        float py,
+                                        float ax,
+                                        float ay,
+                                        float bx,
+                                        float by) {
+    const float dx = bx - ax, dy = by - ay;
+    const float lengthSquared = dx * dx + dy * dy;
+    if (!(lengthSquared > 1e-8f) || !std::isfinite(lengthSquared)) {
+        const float x = px - ax, y = py - ay;
+        return x * x + y * y;
+    }
+    const float along = std::clamp(((px - ax) * dx + (py - ay) * dy) / lengthSquared, 0.f, 1.f);
+    const float x = px - (ax + dx * along), y = py - (ay + dy * along);
+    return x * x + y * y;
+}
 inline Vec3 rotate(Quat rotation, Vec3 value) {
     rotation = normalize(rotation);
     const Vec3 vector{rotation.x, rotation.y, rotation.z};

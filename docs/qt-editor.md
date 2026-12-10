@@ -39,12 +39,19 @@ user authorization and are gated off for ordinary push/PR builds.
 Production paths for meshes/materials, lights/shadows, skyboxes, terrain/foliage,
 wind and editor grid are reached through the shared renderer. This does **not**
 mean the corresponding authoring tools or runtime simulation are migrated or
-that rendering parity has been tested. Terrain prefab trees use the shared
-incremental expansion system.
+that rendering parity has been tested. Edit-time Scene and Game views now receive
+render-only studio key/fill lights when no authored lights are visible to that
+view; Play is unchanged. Terrain prefab trees use the shared incremental
+expansion system.
 
 ## Native Qt tools implemented
 
-- Dockable/tabbed Hierarchy, Inspector, Components, Assets and Console panels.
+- Dockable/tabbed Hierarchy, Inspector, Assets and Console panels. The Inspector
+  keeps object name and Transform above all attached component foldouts in one
+  Unity-style stack, with **Add Component** below them; Terrain remains a separate
+  Inspector tab.
+- The Scene toolbar uses dedicated Move, Rotate and Scale glyphs, with keyboard
+  hints in their tooltips and accessible names on the buttons.
 - Separate `LegacyEngineQtPrototype` layout preferences and reset-layout action.
 - Hierarchical object display, selection, primitive creation, subtree deletion.
 - Name and position/rotation/scale controls; orbit/pan/zoom and bounds-based focus.
@@ -55,8 +62,8 @@ incremental expansion system.
   viewport's 16-unit plane. See picking limitations below.
 - Selected-object bounds overlay and Qt-painted beveled handles: world-axis and
   plane/view-plane movement, world/view rotation rings, local-axis and uniform
-  scaling. W/E/R selects the tool while
-  the viewport has focus. Drag handles to edit; Ctrl snaps movement to 0.5 units,
+  scaling. W/E/R selects the tool while the viewport has focus; the toolbar uses
+  matching Move/Rotate/Scale icons. Drag handles to edit; Ctrl snaps movement to 0.5 units,
   rotation to 15 degrees and scale factor to 0.1 increments. Escape or losing
   viewport focus cancels the drag. A completed drag becomes one undo entry.
 - Ctrl+D duplicates the selected forest as unlinked copies in place. Copy/Paste
@@ -72,8 +79,12 @@ incremental expansion system.
   place, or a material to assign it to the selected mesh. Establish the asset
   root by opening a scene first. Model containers create material-bearing child
   mesh entities; source assets are not changed.
-- A native component-properties form with checkboxes, numeric controls, text,
-  nested/vector groups and an Advanced JSON fallback. Validated Apply/Add/Remove for
+- A native Inspector stack shows every attached supported component in its own
+  stacked/foldout section, each with checkboxes, numeric controls, text and
+  nested/vector groups. **Add Component** is below the sections; Apply and Remove
+  live inside the relevant section. There is no raw Advanced JSON editor;
+  unsupported or oversized values remain preserved but read-only. Supported
+  component forms cover
   MeshRenderer, Skybox, ObjectLayer/Tag, Raycast, Animation/Animator, Camera, Collider, RigidBody, directional/point/spot lights, AudioSource/Listener,
   ObjectActivity, CharacterController, FPSCamera, ParticleSystem, Laser,
   LightShafts, CameraEffects, Fog, CloudSystem, Vehicle, NavMeshAgent/Obstacle,
@@ -85,25 +96,29 @@ incremental expansion system.
   confirmation.
 - Known asset-path properties offer a file picker confined to the asset root.
   Wind controls reuse the engine's shared ranges. Oversized/nested data remains
-  available through Advanced JSON rather than constructing unlimited widgets.
+  preserved in the draft instead of constructing unlimited widgets or exposing
+  a raw JSON editing escape hatch.
 
-The component panel decodes only an isolated single-entity component
-validation document, then replaces that component in the live world. It does
-not reload the open level. It is a transitional property editor, not a substitute
-for specialized visual authoring tools. Components containing external entity
-references are deliberately not exposed through that adapter. Component drafts are
-not applied until Apply. Object/component changes prompt before discarding an
-unapplied draft, and ordinary refreshes of the same object preserve that draft.
+Each component foldout decodes only an isolated single-entity validation
+document, then replaces that component in the live world; it does not reload
+the open level. The Inspector presents attached supported components together while
+keeping each draft independent. Camera, TPSCamera, BoneAttachment and Luau entity
+references use generation-safe selectors. Component drafts are not applied until
+Apply. Object/component changes prompt before discarding unapplied drafts, and
+ordinary refreshes of the same object preserve them.
 Save, document switches, close, undo/redo, deletion, duplication and asset
 placement also resolve pending drafts first. Cancel returns to the draft so it
 can be applied; Discard explicitly abandons it.
 
 Opening a `.legacy` file follows the project registry start level when one is
 available; projects without registered levels open their embedded document.
-Opening a `.level` directly does not change the persisted start level. Save-as preserves a relative reference to the current asset root; it
-is not a project copy/export operation. Terrain brush editing is not exposed, so
-this path does not save terrain sidecars. Camera navigation marks the document dirty because its state is persisted with
-the scene.
+Opening a `.level` directly does not change the persisted start level. Save-as
+preserves a relative reference to the current asset root; it is not a project
+copy/export operation. Terrain sculpting, painting and foliage tools are exposed
+in the Terrain dock. Scene save does not copy project assets or implicitly write
+`.terrain` sidecars; save terrain assets explicitly from the dock. Camera
+navigation marks the document dirty because its state is persisted with the
+scene.
 
 ## Opt-in dependency configuration
 
@@ -134,13 +149,16 @@ Keep shipping targets intact until these items are migrated and validated.
 
 ## Qt viewport interaction
 
-Left click selects; Alt+left drag orbits; middle/right drag pans; the wheel zooms.
-F focuses the current selection. Drag an axis handle to manipulate the selected
-object. Axis handles pointing almost directly at the camera are hidden to avoid
-unstable drags. The initial scale gizmo does not flip signs or scale through zero;
-negative scales remain editable in the Inspector. Handle overlays are painted in
-Qt logical pixels and project against the same camera/aspect as the GL scene.
-Component-property JSON drafts are not reloaded during a transform drag.
+Left click selects; Alt+left drag orbits around the current target; right-drag
+free-looks in place while keeping the camera eye fixed; middle-drag pans; the
+wheel zooms. F focuses the current selection. Drag an axis handle to manipulate
+the selected object. Linear gizmo axes keep a visible minimum screen length even
+when nearly edge-on, and larger hover-aware hit targets make axes, plane handles,
+rotation rings and centers easier to grab. The initial scale gizmo does not flip
+signs or scale through zero; negative scales remain editable in the Inspector.
+Handle overlays are painted in Qt logical pixels and project against the same
+camera/aspect as the GL scene. Component-property drafts are not reloaded during
+a transform drag.
 
 ## Linux Qt test package
 
@@ -221,7 +239,7 @@ layer-index changes intentionally affect objects using that index. Both settings
 are loaded when opening a document. Invalid files are reported, not silently
 replaced by the settings dialogs.
 
-Component forms and Advanced JSON track pending drafts. They survive same-object
+Native component forms track pending drafts. They survive same-object
 Inspector refreshes, and operations that would lose/overwrite a draft require
 explicit Discard or Cancel. Draft edits remain separate from committed scene
 undo/dirty state until Apply. These workflows have had static inspection only;
@@ -266,7 +284,10 @@ The Qt project shell now implements the existing editor's project-level workflow
 - Rendering, layer/collision, tag, input-binding and Discord RPC settings have
   native explicit-save dialogs. Discord settings are authored for the player;
   no Discord connection or Qt Play integration is started by this UI.
-- Editor preferences use Qt application settings: glossy/dark/system themes,
+- Editor preferences use Qt application settings: complete built-in light and
+  dark palettes plus system style, as well as imported custom themes. Both
+  palettes style the editor panels, menus, inputs, lists, tables, buttons,
+  checkboxes, scrollbars, toolbars and dock tabs;
   autosave interval, GPU instancing, grid plane/cells/spacing/position/color,
   scroll zoom speed, transform-handle visibility/size/opacity and component
   gizmo-icon visibility (level and Game view), size and opacity, always-show
@@ -505,8 +526,8 @@ checks only; no builds, tests, smoke checks or runtime launches.
 BoneAttachment now has an explicit **Choose source bone/node** action. It loads
 the selected source's skeleton metadata through the existing engine resolver and
 presents named, indexed nodes (no model thumbnail, GPU upload or pose preview).
-Cancel preserves the draft. The chosen node updates Properties and Advanced JSON
-but does not change the scene until Apply. An enabled attachment whose source
+Cancel preserves the draft. The chosen node updates the native Properties form but does not change
+the scene until Apply. An enabled attachment whose source
 changed requires explicit node selection again to avoid silently reusing a node
 index from the old skeleton.
 
@@ -561,10 +582,9 @@ inherit, and editing a value does not silently turn its override on.
 **Load assigned .mat into instance draft** explicitly reads the material path in
 the current Properties draft, validates it through `loadMaterial`, copies values
 and enables all eight overrides. **Clear instance overrides** clears the mask
-without erasing stored values or the assignment. Both operations synchronize
-Properties/Advanced JSON and remain unapplied component drafts. Raw JSON must be
-valid and synchronized into Properties first. Failed asset loads leave the draft
-unchanged. Existing Apply validation, undo callback and discard guards still
+without erasing stored values or the assignment. Both operations update the
+native property form and remain unapplied component drafts. Failed asset loads
+leave the draft unchanged. Existing Apply validation, undo callback and discard guards still
 control publication to the scene.
 
 These actions never save a shared material or generate thumbnails. Shared .mat
@@ -634,8 +654,8 @@ The remaining Inspector preview paths are now implemented:
 
 The static audit compared the original Inspector component list/reference and
 material paths against the native panel. Scene component field authoring is
-available through native forms with Advanced JSON fallback for unknown/oversized
-structures. Shared materials, existing script references, bone source/nodes,
+available through native forms only; unknown/oversized values are preserved but
+not directly editable. Shared materials, existing script references, bone source/nodes,
 physics/query diagnostics, audio audition and instance-part material assignment
 are covered. Transform/hierarchy selection remains in the main Inspector.
 
@@ -1117,7 +1137,7 @@ artifact was uploaded but not executed. Next: part 7 Terrain Inspector.
 
 ### Part 7, first batch: native Terrain Inspector
 
-A new **Terrain** dock (tabbed with Inspector/Components) provides the native
+A new **Terrain** dock (tabbed with the Inspector) provides the native
 terrain authoring surface. It activates when the selected object has a Terrain
 component and loads the terrain asset through the engine loader when needed.
 The **Terrain** tab exposes Raise/Lower/Smooth/Flatten/Paint tools, the 15
@@ -1129,8 +1149,8 @@ rate.
 With **Enable Scene brush** checked, left-dragging the viewport raycasts the
 selected heightfield and applies the active tool; the brush ring is projected
 onto the actual terrain surface and follows the pointer. Shift-drag erases
-foliage. Alt+left, middle/right navigation and wheel zoom remain camera
-controls. Strokes commit to scene Undo at press and release; the terrain's
+foliage. Alt+left orbit, right-drag free-look, middle-drag pan and wheel zoom
+remain camera controls. Strokes commit to scene Undo at press and release; the terrain's
 sculpting flag suppresses per-frame collision rebuilds during a stroke.
 Per-frame edits mark the scene dirty without creating Undo entries.
 
@@ -1229,8 +1249,9 @@ assets inside the project. **Save** validates the document with the engine's own
 also points the selected object's Animator at the controller. Removing a state
 removes its transitions and repairs the entry state.
 
-The animation timeline/curve editor (clip authoring) is still ImGui-only and
-remains for the animation follow-up batch.
+At this point in the migration the animation timeline/curve editor was still
+ImGui-only. The native clip-editor follow-up below supersedes that historical
+status and describes the editor's current authoring workflows.
 
 ### Part 11, first batch: native game export
 
@@ -1244,8 +1265,9 @@ indeterminate progress bar; the result or the validation error — including the
 case-conflict file list — is reported in the dialog. Output is never
 overwritten: the engine builds into a private sibling directory.
 
-Lightmapping, occlusion and navmesh baking, the profiler and the river editor
-are still ImGui-only and remain for the next batches.
+At this point in the migration these surfaces were still ImGui-only. The
+following native-baking and later parity sections record their Qt ports; this
+milestone note is historical, not a list of current gaps.
 
 ### Part 11, second batch: native lightmapping and occlusion baking
 
@@ -1271,7 +1293,9 @@ geometry; editor lines and unknown geometry never occlude), saves the document
 back, and clears the bake and its file. Bakes are shared with the legacy editor
 through the same file format and hash.
 
-Navmesh baking, the profiler and the river editor are still ImGui-only.
+At this point in the migration navmesh baking, the Profiler and River editor
+were still ImGui-only. Their Qt implementations are documented in the following
+sections, so this is historical status rather than an outstanding gap.
 
 ### Part 11, third batch: native navmesh baking
 
@@ -1286,9 +1310,9 @@ agents can path against the baked mesh. Reopening the dialog reloads the saved
 bake and reports whether it is stale for the current static geometry; **Clear
 navmesh** removes the file and the in-memory mesh.
 
-Remaining ImGui-only surfaces after this batch: the profiler/memory windows
-(memory coverage stays paused), the river curve editor and the animation
-timeline/curve editor.
+Historical status after this batch: the Profiler/memory tools, River curve
+editor and animation timeline/curve editor were still pending. Later follow-ups
+below document their native Qt implementations; memory coverage remains paused.
 
 ### Part 8/10 follow-up: gameplay picking, asset icons, clip editing and river curves
 
@@ -1410,11 +1434,20 @@ runs scripts or steps physics:
 - The pose follows the playhead while scrubbing and playing, and updates as
   keys are dragged, added, removed or edited. **Frame** fits the untouched
   subject; **Show unanimated pose** displays the subject without the clip for
-  comparison. Alt+left-drag orbits, middle/right-drag pans and the wheel zooms.
+  comparison. In this isolated preview, Alt+left-drag orbits, right-drag
+  free-looks, middle-drag pans and the wheel zooms.
 
-Remaining legacy-only clip editor features: capturing a key from the edited
-object's current pose, copy/paste of keys and assigning the clip to the
-selection from inside the editor (the Inspector assigns clips).
+**Scene authoring and key clipboard.** **Capture key from Scene** reads the
+current value of the opened scene selection (or the track's child target path)
+and inserts/replaces a key at the playhead without applying the preview to the
+scene. **Copy key** and **Copy track keys** place value-owned keys on a
+session-wide clipboard; **Paste at playhead** accepts only a track with the same
+property, preserves relative timing for track copies, replaces matching times,
+keeps other keys and extends the clip when needed. Ctrl+C/Ctrl+V work while the
+timeline has focus; the buttons remain available from the tables. **Assign to
+scene selection** assigns the open clip and Loop setting to the object selected
+when the editor opened as one scene Undo step. Scene-facing actions are blocked
+during Play.
 
 **Animator state graph.** The Animator controller dialog now opens on a
 **Graph** tab with the legacy state-machine canvas next to the States,
@@ -1433,7 +1466,8 @@ Transitions and Parameters tables:
   the pending link follows the pointer) or **Set as entry**. Right-click the
   background to add a state at that position, link from the blue **Any State**
   pseudo-node, unselect, reset the view or cancel a pending transition.
-- The mouse wheel zooms around the pointer; middle-drag or Alt+right-drag pans.
+- On the state-graph canvas, the mouse wheel zooms around the pointer;
+  middle-drag or Alt+right-drag pans (separate from Scene viewport navigation).
 
 Selecting a row in the States or Transitions table highlights the matching node
 or arrow, and selecting on the canvas selects the table row. The clip picker
@@ -1444,8 +1478,8 @@ viewport** in the Inspector (the flag is stored with the component). The
 viewport draws the curve through the engine's river interpolation and a handle
 on every control point: left-drag moves a point on a camera-facing plane,
 Shift-click inserts a point after the nearest one, and right-click deletes a
-point (two points are always kept). Each gesture commits one Undo entry at
-press and one at release.
+point (two points are always kept). Right-drag remains free-look—even if it
+starts on a River handle. Each edit gesture is recorded as one Undo entry.
 
 **Light range handles.** Selecting a light draws the legacy editor's light
 handles in the viewport: a point light shows its range sphere as three rings
@@ -1561,7 +1595,7 @@ preferences → Camera preview of the selected camera** switches it off.
 
 **Theme catalogue.** **Editor preferences → Theme** now also lists the legacy
 community palettes — *Purple Comfy*, *Rounded Visual Studio*, *Classic Steam*,
-*Comfortable Dark Cyan* and *Dark Red* — beside the Qt glossy, dark and system
+*Comfortable Dark Cyan* and *Dark Red* — beside the Qt Light, Dark and system
 styles, and custom themes in the legacy `.toml` format found in `Themes/` next
 to the executable's engine data or in the working directory. A custom theme is
 selected as *Custom: name* and remembered by file; its colours are applied to
@@ -1638,8 +1672,9 @@ The editor window follows the arrangement of the reference editor (Unity
 - **Hierarchy** fills the left side above the **Project** panel. **Levels** is a
   tab of the Hierarchy.
 - **Scene** and **Game** are two tabs in the middle.
-- **Inspector** fills the right side above the **Project** panel; **Components**
-  and **Terrain** are its other tabs.
+- The unified **Inspector** fills the right side above the **Project** panel.
+  Object name and Transform controls sit above the component authoring form;
+  **Terrain** is an additional Inspector tab.
 - The **Project** panel spans the full width of the window, under the Hierarchy,
   the Scene/Game tabs and the Inspector. The folder tree is on its left; on its
   right the chosen folder's assets appear as icons, with the path and a search
@@ -1672,7 +1707,7 @@ below that the Project panel gives up height too, and the Hierarchy and the
 Inspector end at the Project panel's top edge at every size. Space the window gains back
 goes to the Scene view, so a panel that had shrunk stays smaller until its
 divider is dragged or **Reset layout** is used. The Inspector is never narrower
-than 230 px, so its fields stay readable. A dragged divider keeps its place
+than 250 px, so its fields stay readable. A dragged divider keeps its place
 while the window is resized.
 
 **Keyboard and screen readers.** Every menu has a mnemonic, and the View menu

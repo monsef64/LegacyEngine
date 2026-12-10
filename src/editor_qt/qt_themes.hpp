@@ -58,6 +58,31 @@ inline Colors dark() {
     c.selection = rgba(54, 92, 134);
     return c;
 }
+inline Colors light() {
+    Colors c;
+    c.window = rgba(244, 247, 250);
+    c.panel = rgba(233, 238, 244);
+    c.popup = rgba(255, 255, 255);
+    c.input = rgba(255, 255, 255);
+    c.inputHover = rgba(239, 246, 253);
+    c.title = rgba(220, 230, 240);
+    c.menuBar = rgba(234, 240, 247);
+    c.tab = rgba(220, 229, 239);
+    c.tabActive = rgba(255, 255, 255);
+    c.tabHovered = rgba(235, 243, 251);
+    c.button = rgba(230, 237, 245);
+    c.buttonHover = rgba(211, 229, 246);
+    c.text = rgba(35, 48, 63);
+    c.textDisabled = rgba(111, 126, 142);
+    c.border = rgba(171, 184, 198);
+    c.check = rgba(36, 119, 196);
+    c.separator = rgba(198, 208, 219);
+    c.scrollBg = rgba(225, 231, 238);
+    c.scrollGrab = rgba(166, 180, 194);
+    c.selection = rgba(184, 217, 244);
+    c.rounding = 4;
+    return c;
+}
 // Purple Comfy (RegularLunar), Rounded Visual Studio (RedNicStone), Classic
 // Steam (metasprite), Comfortable Dark Cyan (SouthCraftX) and Dark Red
 // (for40255): the community palettes shipped in editor_palette.hpp.
@@ -571,40 +596,64 @@ inline QString styleSheet(const Colors& t) {
                border = hex(t.border, t.window), check = hex(t.check, t.input),
                separator = hex(t.separator, t.window), scrollBg = hex(t.scrollBg, t.window),
                scrollGrab = hex(t.scrollGrab, scrollBg), selection = hex(t.selection, t.input);
-    const auto radius = QString::number(t.rounding);
+    const auto radius = QString::number(std::clamp(t.rounding, 0, 24));
     QString sheet;
     sheet += QString("QWidget { background: %1; color: %2; }\n").arg(w, text);
-    sheet += QString("QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, "
-                     "QListView, QTreeView, QTableView, QListWidget, QTreeWidget, QTableWidget "
-                     "{ background: %1; color: %2; selection-background-color: %3; "
-                     "selection-color: %2; border: 1px solid %4; border-radius: %5px; }\n")
+    sheet += QString("QMainWindow, QDialog, QDockWidget, QScrollArea, QAbstractScrollArea "
+                     "{ background: %1; color: %2; }\n")
+                 .arg(w, text);
+    sheet += QString("QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, "
+                     "QAbstractSpinBox, QComboBox, QListView, QTreeView, QTableView, "
+                     "QListWidget, QTreeWidget, QTableWidget { background: %1; color: %2; "
+                     "selection-background-color: %3; selection-color: %2; border: 1px solid %4; "
+                     "border-radius: %5px; padding: 2px; }\n")
                  .arg(input, text, selection, border, radius);
-    sheet += QString("QComboBox QAbstractItemView { background: %1; }\n").arg(popup);
-    sheet += QString("QAbstractItemView::item:selected { background: %1; color: %2; }\n")
-                 .arg(selection, text);
-    sheet += QString("QMenu { background: %1; border: 1px solid %2; }\n"
-                     "QMenu::item:selected { background: %3; }\n")
-                 .arg(popup, border, buttonHover);
-    sheet += QString("QMenuBar { background: %1; }\nQMenuBar::item:selected { background: %2; }\n")
-                 .arg(menuBar, buttonHover);
-    sheet += QString("QToolBar { background: %1; border: 1px solid %2; spacing: 2px; }\n")
-                 .arg(panel, border);
-    sheet += QString("QDockWidget::title { background: %1; padding: 4px 6px; }\n").arg(title);
-    sheet += QString("QTabBar::tab { background: %1; color: %2; padding: 5px 10px; "
-                     "border: 1px solid %3; border-top-left-radius: %4px; "
-                     "border-top-right-radius: %4px; }\n")
-                 .arg(tab, text, border, radius);
-    // A selected tab keeps its colour while hovered: the later rule wins.
-    sheet += QString("QTabBar::tab:hover { background: %1; }\nQTabBar::tab:selected { "
-                     "background: %2; }\n")
-                 .arg(tabHovered, tabActive);
-    sheet += QString("QPushButton { background: %1; color: %2; border: 1px solid %3; "
-                     "border-radius: %4px; padding: 4px 12px; }\n"
-                     "QPushButton:hover { background: %5; }\nQPushButton:pressed { "
-                     "background: %5; }\nQPushButton:disabled { color: %6; }\n")
-                 .arg(button, text, border, radius, buttonHover, textDisabled);
+    sheet += QString("QLineEdit:hover, QPlainTextEdit:hover, QTextEdit:hover, QSpinBox:hover, "
+                     "QDoubleSpinBox:hover, QComboBox:hover { background: %1; }\n")
+                 .arg(inputHover);
+    sheet += QString("QLineEdit:disabled, QPlainTextEdit:disabled, QTextEdit:disabled, "
+                     "QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled, "
+                     "QTreeView:disabled, QListView:disabled, QTableView:disabled { "
+                     "background: %1; color: %2; }\n")
+                 .arg(panel, textDisabled);
+    sheet += QString("QComboBox QAbstractItemView { background: %1; color: %2; "
+                     "selection-background-color: %3; selection-color: %2; }\n")
+                 .arg(popup, text, selection);
+    sheet += QString("QAbstractItemView::item:hover { background: %1; }\n"
+                     "QAbstractItemView::item:selected { background: %2; color: %3; }\n")
+                 .arg(buttonHover, selection, text);
+    sheet += QString("QMenu { background: %1; color: %2; border: 1px solid %3; padding: 3px; }\n"
+                     "QMenu::item { padding: 4px 22px 4px 22px; }\n"
+                     "QMenu::item:selected { background: %4; color: %2; }\n"
+                     "QMenu::separator { height: 1px; background: %5; margin: 4px 6px; }\n")
+                 .arg(popup, text, border, buttonHover, separator);
+    sheet += QString("QMenuBar { background: %1; color: %2; }\n"
+                     "QMenuBar::item { background: transparent; padding: 4px 8px; }\n"
+                     "QMenuBar::item:selected { background: %3; }\n")
+                 .arg(menuBar, text, buttonHover);
+    sheet += QString("QToolBar { background: %1; color: %2; border: 1px solid %3; "
+                     "spacing: 3px; padding: 3px; }\n")
+                 .arg(panel, text, border);
+    sheet += QString("QToolButton, QPushButton { background: %1; color: %2; border: 1px solid %3; "
+                     "border-radius: %4px; padding: 4px 8px; }\n"
+                     "QToolButton:hover, QPushButton:hover { background: %5; }\n"
+                     "QToolButton:pressed, QPushButton:pressed, QToolButton:checked, "
+                     "QPushButton:checked { background: %6; }\n"
+                     "QToolButton:disabled, QPushButton:disabled { color: %7; background: %8; }\n")
+                 .arg(button, text, border, radius, buttonHover, selection, textDisabled, panel);
+    sheet += QString("QDockWidget::title { background: %1; color: %2; padding: 5px 7px; "
+                     "border-bottom: 1px solid %3; }\n")
+                 .arg(title, text, border);
+    sheet += QString("QTabWidget::pane { background: %1; border: 1px solid %2; top: -1px; }\n"
+                     "QTabBar::tab { background: %3; color: %4; padding: 5px 10px; "
+                     "border: 1px solid %2; border-top-left-radius: %5px; "
+                     "border-top-right-radius: %5px; margin-right: 1px; }\n"
+                     "QTabBar::tab:hover { background: %6; }\n"
+                     "QTabBar::tab:selected { background: %7; border-bottom-color: %7; }\n")
+                 .arg(panel, border, tab, text, radius, tabHovered, tabActive);
     sheet += QString("QHeaderView::section { background: %1; color: %2; border: 0px; "
-                     "border-right: 1px solid %3; border-bottom: 1px solid %3; padding: 3px; }\n")
+                     "border-right: 1px solid %3; border-bottom: 1px solid %3; padding: 4px; }\n"
+                     "QTableCornerButton::section { background: %1; border: 1px solid %3; }\n")
                  .arg(panel, text, separator);
     sheet += QString("QScrollBar:vertical { background: %1; width: 12px; margin: 0px; }\n"
                      "QScrollBar::handle:vertical { background: %2; min-height: 24px; "
@@ -615,18 +664,33 @@ inline QString styleSheet(const Colors& t) {
                      "QScrollBar::sub-page { background: none; border: none; height: 0px; "
                      "width: 0px; }\n")
                  .arg(scrollBg, scrollGrab);
-    sheet += QString("QStatusBar { background: %1; }\n").arg(title);
-    sheet += QString("QToolTip { background: %1; color: %2; border: 1px solid %3; }\n")
+    sheet += QString("QStatusBar { background: %1; color: %2; border-top: 1px solid %3; }\n"
+                     "QStatusBar::item { border: none; }\n")
+                 .arg(title, text, border);
+    sheet += QString("QToolTip { background: %1; color: %2; border: 1px solid %3; "
+                     "padding: 3px; }\n")
                  .arg(popup, text, border);
-    sheet += QString("QCheckBox::indicator, QTreeWidget::indicator, QTableWidget::indicator "
-                     "{ width: 14px; height: 14px; border: 1px solid %1; background: %2; "
-                     "border-radius: %3px; }\nQCheckBox::indicator:checked, "
-                     "QTreeWidget::indicator:checked, QTableWidget::indicator:checked "
-                     "{ background: %4; }\n")
-                 .arg(border, input, QString::number(std::min(3, t.rounding)), check);
-    sheet += QString("QSplitter::handle { background: %1; }\nQGroupBox { border: 1px solid %1; "
-                     "border-radius: %2px; margin-top: 8px; }\n")
-                 .arg(separator, radius);
+    sheet += QString("QCheckBox, QRadioButton { color: %1; spacing: 6px; }\n"
+                     "QCheckBox::indicator, QRadioButton::indicator { width: 14px; height: 14px; "
+                     "border: 1px solid %2; background: %3; border-radius: %4px; }\n"
+                     "QCheckBox::indicator:checked, QRadioButton::indicator:checked { "
+                     "background: %5; border-color: %5; }\n")
+                 .arg(text, border, input, QString::number(std::clamp(t.rounding, 0, 3)), check);
+    sheet += QString("QGroupBox { color: %1; border: 1px solid %2; border-radius: %3px; "
+                     "margin-top: 8px; padding-top: 6px; }\n"
+                     "QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; }\n")
+                 .arg(text, separator, radius);
+    sheet += QString("QSplitter::handle { background: %1; }\nQProgressBar { background: %2; "
+                     "color: %3; border: 1px solid %4; border-radius: %5px; text-align: center; }\n"
+                     "QProgressBar::chunk { background: %6; }\n")
+                 .arg(separator, input, text, border, radius, check);
+    sheet += QString("QSlider::groove:horizontal { height: 4px; background: %1; }\n"
+                     "QSlider::handle:horizontal { width: 12px; margin: -5px 0; "
+                     "border-radius: 6px; background: %2; }\n"
+                     "QSlider::groove:vertical { width: 4px; background: %1; }\n"
+                     "QSlider::handle:vertical { height: 12px; margin: 0 -5px; "
+                     "border-radius: 6px; background: %2; }\n")
+                 .arg(separator, check);
     sheet += QString("QLabel:disabled { color: %1; }\n").arg(textDisabled);
     return sheet;
 }

@@ -107,7 +107,7 @@ inline bool editQtPreferences(QWidget* parent,
     dialog.setWindowTitle("Qt editor preferences");
     auto* form = new QFormLayout(&dialog);
     auto* theme = new QComboBox;
-    theme->addItems({"Glossy light", "Dark", "System style"});
+    theme->addItems({"Light", "Dark", "System style"});
     for (const auto& [name, colors] : QtThemes::builtin()) {
         (void)colors;
         theme->addItem(QString::fromUtf8(name));

@@ -1164,7 +1164,8 @@ void Renderer::draw(World& world,
                     const CameraEffects* effects,
                     std::uint64_t cameraKey,
                     Entity visibilityCamera,
-                    bool prefabPreview) {
+                    bool prefabPreview,
+                    bool previewLighting) {
     if (backfaceCulling) {
         glEnable(GL_CULL_FACE);
         glCullFace(GL_BACK);
@@ -1524,7 +1525,11 @@ void Renderer::draw(World& world,
 
     {
         ProfileScope scope(ProfilePart::Lights);
-        prepareLighting(world, viewProjection, cameraPosition, prefabPreview && editorView);
+        prepareLighting(world,
+                        viewProjection,
+                        cameraPosition,
+                        prefabPreview && editorView,
+                        previewLighting);
     }
     glViewport(x, y, width, height);
     const Skybox* activeSky = nullptr;
@@ -2430,7 +2435,8 @@ void Renderer::drawWire(const MeshData& wire,
 void Renderer::prepareLighting(World& world,
                                const Mat4& viewProjection,
                                Vec3 cameraPosition,
-                               bool prefabPreview) {
+                               bool prefabPreview,
+                               bool previewLighting) {
     if (backfaceCulling) {
         glEnable(GL_CULL_FACE);
         glCullFace(GL_BACK);
@@ -2440,7 +2446,7 @@ void Renderer::prepareLighting(World& world,
     auto& lights = lights_;
     Lighting::gather(
         world, viewProjection, cameraPosition, lights, shadowSettings_.mode == 0, &materialAssets_);
-    if (prefabPreview) {
+    if (prefabPreview || (previewLighting && lights.empty())) {
         // Render-only studio rig: no ECS entities, hierarchy entries, undo records,
         // prefab serialization, baked lighting or gameplay state are modified.
         if (lights.size() > Lighting::maxLights - 2) {

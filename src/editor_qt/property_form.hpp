@@ -28,9 +28,8 @@
 #include <functional>
 #include <limits>
 
-// Draft-only native property widgets. Applying/validating is the component
-// panel's responsibility. Unknown/large structures remain intact in the draft
-// and are available through the advanced JSON editor.
+// Draft-only native property widgets. Applying and validating is the
+// component panel's responsibility. Unsupported values remain unchanged in the draft.
 class QtPropertyForm final : public QScrollArea {
     Json draft_;
     std::filesystem::path assetRoot_;
@@ -75,13 +74,13 @@ class QtPropertyForm final : public QScrollArea {
             return;
         }
         if (++fields_ > 256 || depth > 10) {
-            layout->addRow(new QLabel("Additional properties are available in Advanced JSON."));
+            layout->addRow(new QLabel("Additional authored properties are retained; the native form is at its size limit."));
             return;
         }
         auto label = QString::fromStdString(key);
         if ((component_ == "River" || component_ == "Water") && key == "editCurve") {
             label = "Edit curve in viewport (drag points, Shift-click inserts, "
-                    "right-click deletes)";
+                    "right-click deletes; right-drag free-look)";
         }
         if (component_ == "CameraEffects") {
             for (const auto& spec : CameraFx::boolFields) {
@@ -572,7 +571,7 @@ class QtPropertyForm final : public QScrollArea {
             auto* form = new QFormLayout(group);
             layout->addRow(group);
             if (value.empty()) {
-                form->addRow(new QLabel("Empty structure — edit Advanced JSON to add entries."));
+                form->addRow(new QLabel("Empty structure — no authored entries."));
                 return;
             }
             if (value.is_object()) {
@@ -612,7 +611,7 @@ class QtPropertyForm final : public QScrollArea {
             const bool positive = value.is_number_unsigned();
             if (integer && std::abs(value.get<double>()) > 9007199254740991.) {
                 layout->addRow(
-                    label, new QLabel("Large integer — edit Advanced JSON for exact precision."));
+                    label, new QLabel("Large integer is retained; this numeric control cannot represent it exactly."));
                 return;
             }
             auto* field = new QDoubleSpinBox;
@@ -732,7 +731,7 @@ class QtPropertyForm final : public QScrollArea {
         } else if (value.is_string()) {
             const auto text = value.get<std::string>();
             if (text.size() > 4096) {
-                layout->addRow(label, new QLabel("Long text — edit Advanced JSON."));
+                layout->addRow(label, new QLabel("Long text is retained; this field exceeds the native editor limit."));
                 return;
             }
             auto* field = new QLineEdit(QString::fromStdString(text));
@@ -793,7 +792,7 @@ class QtPropertyForm final : public QScrollArea {
                 layout->addRow(label, field);
             }
         } else {
-            layout->addRow(label, new QLabel("Null/unsupported property — edit Advanced JSON."));
+            layout->addRow(label, new QLabel("Null or unsupported value is retained and cannot be edited in this form."));
         }
     }
 

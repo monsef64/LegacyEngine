@@ -3,6 +3,7 @@
 // clang-format off
 #include <glad/gl.h>
 // clang-format on
+#include "animation/animation_component.hpp"
 #include "core/resource_budget.hpp"
 #include "core/streaming_budget.hpp"
 #include "editor/editor_history.hpp"
@@ -77,12 +78,14 @@
 #include <QFileDialog>
 #include <QFileSystemModel>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QImage>
 #include <QInputDialog>
+#include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
@@ -95,7 +98,9 @@
 #include <QMessageBox>
 #include <QOpenGLContext>
 #include <QPainter>
+#include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPolygonF>
 #include <QPushButton>
 #include <QQuaternion>
 #include <QScreen>
@@ -123,6 +128,7 @@
 #include <QVector3D>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -130,7 +136,7 @@
 namespace {
 // Saved dock layouts carry this number; a layout saved by a build with another
 // arrangement is ignored in favour of the default one.
-constexpr int layoutVersion = 3;
+constexpr int layoutVersion = 5;
 
 // Drawn here, so the toolbar needs no icon files: 0 Play, 1 Pause, 2 Stop. The
 // colours stay readable on both the light and the dark theme.
@@ -160,6 +166,74 @@ QIcon transportIcon(int kind) {
     return icon;
 }
 
+// Compact, theme-independent icons for the viewport tools. Axis colours match
+// the in-scene handles while the shape stays readable on either palette.
+QIcon sceneToolIcon(int tool) {
+    static const QColor axes[]{QColor(225, 82, 70), QColor(82, 190, 106), QColor(80, 145, 235)};
+    QIcon icon;
+    for (const int size : {16, 24, 32, 48}) {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const qreal c = size * .5, unit = size / 32.0, r = size * .32;
+        painter.setBrush(Qt::NoBrush);
+        if (tool == 0) { // Move: three axes ending in arrowheads.
+            const QPointF starts[]{{c, c}, {c, c}, {c, c}};
+            const QPointF ends[]{{size * .88, c}, {c, size * .12}, {size * .25, size * .75}};
+            for (int axis = 0; axis < 3; ++axis) {
+                const auto delta = ends[axis] - starts[axis];
+                const qreal length = std::hypot(delta.x(), delta.y());
+                const QPointF direction(delta.x() / length, delta.y() / length);
+                const QPointF normal(-direction.y(), direction.x());
+                painter.setPen(QPen(axes[axis], std::max(1.4, 2.7 * unit), Qt::SolidLine,
+                                    Qt::RoundCap, Qt::RoundJoin));
+                const QPointF tip = ends[axis];
+                const QPointF base = tip - direction * (5.5 * unit);
+                painter.drawLine(starts[axis], base);
+                painter.setBrush(axes[axis]);
+                painter.drawPolygon(QPolygonF{tip,
+                                              base + normal * (2.8 * unit),
+                                              base - normal * (2.8 * unit)});
+                painter.setBrush(Qt::NoBrush);
+            }
+            painter.setPen(QPen(QColor(245, 245, 245), std::max(1.2, 1.8 * unit)));
+            painter.setBrush(QColor(70, 76, 86));
+            painter.drawEllipse(QPointF(c, c), 2.7 * unit, 2.7 * unit);
+        } else if (tool == 1) { // Rotate: three coloured arcs around a pivot.
+            for (int axis = 0; axis < 3; ++axis) {
+                painter.setPen(QPen(axes[axis], std::max(1.5, 3.0 * unit), Qt::SolidLine,
+                                    Qt::RoundCap, Qt::RoundJoin));
+                const int start = 30 * 16 + axis * 120 * 16;
+                painter.drawArc(QRectF(c - r, c - r, 2 * r, 2 * r), start, 84 * 16);
+            }
+            painter.setPen(QPen(QColor(238, 241, 247), std::max(1.2, 1.7 * unit)));
+            painter.setBrush(QColor(70, 76, 86));
+            painter.drawEllipse(QPointF(c, c), 2.7 * unit, 2.7 * unit);
+        } else { // Scale: coloured axes with square end handles.
+            const QPointF starts[]{{c, c}, {c, c}, {c, c}};
+            const QPointF ends[]{{size * .88, c}, {c, size * .12}, {size * .25, size * .75}};
+            for (int axis = 0; axis < 3; ++axis) {
+                painter.setPen(QPen(axes[axis], std::max(1.4, 2.5 * unit), Qt::SolidLine,
+                                    Qt::SquareCap, Qt::MiterJoin));
+                painter.drawLine(starts[axis], ends[axis]);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(axes[axis]);
+                const qreal handle = 4.2 * unit;
+                painter.drawRect(QRectF(ends[axis].x() - handle * .5,
+                                        ends[axis].y() - handle * .5,
+                                        handle,
+                                        handle));
+            }
+            painter.setPen(QPen(QColor(238, 241, 247), std::max(1.2, 1.7 * unit)));
+            painter.setBrush(QColor(70, 76, 86));
+            painter.drawEllipse(QPointF(c, c), 2.7 * unit, 2.7 * unit);
+        }
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
+
 class QtEditor final : public QMainWindow {
     World world_;
     Entity selected_{};
@@ -171,7 +245,6 @@ class QtEditor final : public QMainWindow {
     QtAssetTrash assetTrash_;
     RenderingSettings rendering_;
     QtEditorPreferences preferences_;
-    QString glossyStyle_;
     std::string themeErrors_;
     QElapsedTimer autosaveClock_;
     std::string source_, savedSignature_;
@@ -196,7 +269,8 @@ class QtEditor final : public QMainWindow {
     QTreeWidget* hierarchy_ = nullptr;
     QLineEdit* name_ = nullptr;
     QWidget* inspector_ = nullptr;
-    QtComponentPanel* components_ = nullptr;
+    QWidget* objectInspector_ = nullptr;
+    QtComponentStack* components_ = nullptr;
     QtLevelsPanel* levels_ = nullptr;
     QtTerrainPanel* terrainPanel_ = nullptr;
     QtPlayMode play_;
@@ -1312,7 +1386,7 @@ class QtEditor final : public QMainWindow {
         scene_->setSelection(selected_, selection_);
         refreshing_ = true;
         const auto* transform = world_.tryGet<Transform>(selected_);
-        inspector_->setEnabled(transform != nullptr);
+        objectInspector_->setEnabled(transform != nullptr);
         if (terrainPanel_) {
             terrainPanel_->setAssetRoot(assetRoot_);
             play_.setAssetRoot(assetRoot_);
@@ -1968,8 +2042,37 @@ class QtEditor final : public QMainWindow {
                     QtMaterialDialog dialog(this, assetRoot_, path, false);
                     dialog.exec();
                 } else if (animationAsset(path)) {
-                    QtAnimationEditorDialog editor(this, assets, path, &world_, selected_);
+                    auto assignClip = [this](Entity target, const std::string& clip, bool loop) {
+                        if (play_.active() || !history_ || !world_.alive(target)) {
+                            log("Stop Play and select a live scene object before assigning an animation.");
+                            return false;
+                        }
+                        try {
+                            history_->commit(world_, target);
+                            if (!world_.has<Animation>(target)) {
+                                world_.add(target, Animation{});
+                            }
+                            auto& animation = world_.get<Animation>(target);
+                            animation.clip = clip;
+                            animation.loop = loop;
+                            edited(); // Commits the post-assignment state as one Undo step.
+                            refreshInspector();
+                            return true;
+                        } catch (const std::exception& error) {
+                            log("Animation assignment failed: " + QString::fromUtf8(error.what()));
+                            return false;
+                        }
+                    };
+                    QtAnimationEditorDialog editor(this,
+                                                   assets,
+                                                   path,
+                                                   &world_,
+                                                   selected_,
+                                                   [this] { return !play_.active(); },
+                                                   std::move(assignClip));
                     editor.exec();
+                    refreshInspector();
+                    updateViews();
                 } else if (cubemapAsset(path)) {
                     QtCubemapDialog dialog(this, assets, path);
                     if (dialog.exec() == QDialog::Accepted) {
@@ -2181,10 +2284,9 @@ class QtEditor final : public QMainWindow {
             qApp->setStyleSheet(
                 QtThemes::styleSheet(builtin[size_t(preferences_.theme - 3)].second));
         } else if (preferences_.theme == 0) {
-            qApp->setStyleSheet(glossyStyle_);
+            qApp->setStyleSheet(QtThemes::styleSheet(QtThemes::light()));
         } else if (preferences_.theme == 1) {
-            qApp->setStyleSheet(
-                "QWidget { background: #252a32; color: #edf2fa; } QLineEdit, QTreeView, QListView, QPlainTextEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: #161b22; color: #edf2fa; selection-background-color: #365c86; } QToolBar, QMenuBar, QDockWidget::title { background: #343e4b; }");
+            qApp->setStyleSheet(QtThemes::styleSheet(QtThemes::dark()));
         } else {
             qApp->setStyleSheet({});
         }
@@ -2713,7 +2815,6 @@ class QtEditor final : public QMainWindow {
 
   public:
     QtEditor() {
-        glossyStyle_ = qApp->styleSheet();
         preferences_.load();
         history_ = std::make_unique<EditorHistory>(world_);
         setWindowTitle("LegacyEngine Qt — experimental editor");
@@ -2776,45 +2877,71 @@ class QtEditor final : public QMainWindow {
         hierarchy_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         dock("Hierarchy", "qtHierarchy", hierarchy_, Qt::LeftDockWidgetArea);
         inspector_ = new QWidget;
-        auto* form = new QFormLayout(inspector_);
-        name_ = new QLineEdit;
+        inspector_->setMinimumHeight(210);
+        auto* inspectorLayout = new QVBoxLayout(inspector_);
+        inspectorLayout->setContentsMargins(8, 8, 8, 6);
+        inspectorLayout->setSpacing(6);
+        objectInspector_ = new QWidget(inspector_);
+        auto* objectLayout = new QVBoxLayout(objectInspector_);
+        objectLayout->setContentsMargins(0, 0, 0, 4);
         auto* selectionHelp = new QLabel(
-            "Inspector fields edit the primary object. Viewport handles transform the selected group.");
+            "The Inspector edits the primary object. Viewport handles transform the selected group.");
         selectionHelp->setWordWrap(true);
-        form->addRow(selectionHelp);
-        form->addRow("Name", name_);
-        const char* groups[]{"Position", "Rotation (degrees)", "Scale"};
+        objectLayout->addWidget(selectionHelp);
+        name_ = new QLineEdit;
+        name_->setAccessibleName("Object name");
+        auto* nameForm = new QFormLayout;
+        nameForm->addRow("Name", name_);
+        objectLayout->addLayout(nameForm);
+        auto* transformGroup = new QGroupBox("Transform", objectInspector_);
+        auto* transformGrid = new QGridLayout(transformGroup);
+        transformGrid->setContentsMargins(8, 14, 8, 8);
+        transformGrid->addWidget(new QLabel, 0, 0);
+        const char* axes[]{"X", "Y", "Z"};
+        for (int axis = 0; axis < 3; ++axis) {
+            auto* label = new QLabel(QString::fromLatin1(axes[axis]));
+            label->setAlignment(Qt::AlignCenter);
+            transformGrid->addWidget(label, 0, axis + 1);
+        }
+        const char* groups[]{"Position", "Rotation", "Scale"};
         for (int group = 0; group < 3; ++group) {
-            form->addRow(new QLabel(QString::fromUtf8(groups[group])));
+            auto* groupLabel = new QLabel(QString::fromLatin1(groups[group]));
+            transformGrid->addWidget(groupLabel, group + 1, 0);
             for (int axis = 0; axis < 3; ++axis) {
                 const int index = group * 3 + axis;
                 auto* spin = new QDoubleSpinBox;
                 transform_[index] = spin;
+                spin->setAccessibleName(QString("%1 %2")
+                                            .arg(QString::fromLatin1(groups[group]),
+                                                 QString::fromLatin1(axes[axis])));
                 spin->setRange(group == 1 ? -360 : -100000, group == 1 ? 360 : 100000);
                 spin->setDecimals(3);
                 spin->setSingleStep(group == 1 ? 1 : .1);
                 spin->setKeyboardTracking(false);
-                form->addRow(QString(QChar('X' + axis)), spin);
+                transformGrid->addWidget(spin, group + 1, axis + 1);
                 connect(spin, &QDoubleSpinBox::editingFinished, this, [this] { applyTransform(); });
                 connect(spin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this] {
                     applyTransform();
                 });
             }
         }
-        auto* inspectorDock =
-            dock("Inspector", "qtInspector", inspector_, Qt::RightDockWidgetArea, true);
-        // The Inspector stays readable in a narrow window. Its scroll area
-        // alone would let the column shrink to about 120 px, and Qt keeps that
-        // width when the window grows again.
-        inspectorDock->setMinimumWidth(230);
-        components_ = new QtComponentPanel(world_, [this] { return scene_->meshes(); });
+        objectLayout->addWidget(transformGroup);
+        inspectorLayout->addWidget(objectInspector_);
+        components_ = new QtComponentStack(world_, [this] { return scene_->meshes(); }, inspector_);
         components_->onEdited = [this] {
             edited();
             refreshInspector();
         };
-        auto* componentDock =
-            dock("Components", "qtComponents", components_, Qt::RightDockWidgetArea, true);
-        tabifyDockWidget(findChild<QDockWidget*>("qtInspector"), componentDock);
+        inspectorLayout->addWidget(components_);
+        inspectorLayout->addStretch(1);
+        auto* inspectorScroll = new QScrollArea;
+        inspectorScroll->setObjectName("qtInspectorScroll");
+        inspectorScroll->setWidgetResizable(true);
+        inspectorScroll->setWidget(inspector_);
+        auto* inspectorDock =
+            dock("Inspector", "qtInspector", inspectorScroll, Qt::RightDockWidgetArea, true);
+        // Keep the unified Inspector readable beside the Scene view.
+        inspectorDock->setMinimumWidth(250);
         terrainPanel_ = new QtTerrainPanel(
             this,
             [this]() -> World& { return world_; },
@@ -3361,14 +3488,23 @@ class QtEditor final : public QMainWindow {
         connect(playTimer_, &QTimer::timeout, this, [this] { playFrame(); });
         auto* tools = addToolBar("Scene tools");
         tools->setObjectName("qtSceneTools");
+        tools->setIconSize(QSize(24, 24));
         auto* toolGroup = new QActionGroup(this);
         toolGroup->setExclusive(true);
         std::array<QAction*, 3> toolActions{};
-        const char* toolNames[]{"Move (W)", "Rotate (E)", "Scale (R)"};
+        const char* toolNames[]{"Move", "Rotate", "Scale"};
+        const char* toolHints[]{"Move tool (W)", "Rotate tool (E)", "Scale tool (R)"};
         for (int i = 0; i < 3; ++i) {
-            auto* action = tools->addAction(QString::fromUtf8(toolNames[i]));
+            auto* action = tools->addAction(sceneToolIcon(i), QString::fromUtf8(toolNames[i]));
             toolActions[i] = action;
             action->setCheckable(true);
+            if (auto* button = qobject_cast<QToolButton*>(tools->widgetForAction(action))) {
+                button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+                button->setAccessibleName(QString::fromUtf8(toolHints[i]));
+            }
+            action->setToolTip(QString::fromUtf8(toolHints[i]));
+            action->setStatusTip(QString::fromUtf8(toolHints[i]));
+            action->setObjectName(QString::fromUtf8(toolNames[i]));
             toolGroup->addAction(action);
             connect(action, &QAction::triggered, this, [this, i] {
                 scene_->setTool(static_cast<QtSceneView::Tool>(i));
@@ -3416,8 +3552,8 @@ class QtEditor final : public QMainWindow {
                 updateTitle();
             }
             // Full refresh: light handle drags edit component values (range,
-            // cone angle), which the component draft must reload. A pending
-            // (unapplied) draft is preserved by QtComponentPanel::select().
+            // cone angle), which the component form must reload. Other pending
+            // drafts are preserved by QtComponentStack::select().
             refreshInspector();
         };
 
@@ -4202,8 +4338,7 @@ int main(int argc, char** argv) {
     }
     QApplication::setOrganizationName("LegacyEngine");
     QApplication::setApplicationName("LegacyEngineQtPrototype");
-    app.setStyleSheet(
-        "QMainWindow, QDockWidget { background: #e7edf4; } QToolBar, QMenuBar { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffffff,stop:0.48 #e6eff9,stop:0.52 #d4e2f1,stop:1 #f0f6fc); } QDockWidget::title { padding: 5px; color: #18354f; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #f7fcff,stop:1 #c4d9eb); } QTreeView, QListView, QLineEdit, QDoubleSpinBox, QPlainTextEdit { background: #ffffff; color: #172c40; selection-background-color: #b8d9f4; selection-color: #10283c; }");
+    app.setStyleSheet(QtThemes::styleSheet(QtThemes::light()));
     try {
         QtEditor window;
         window.show();
