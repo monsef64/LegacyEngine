@@ -278,7 +278,7 @@ jobs:
               layouts = [l for l in lines if 'QT_LAYOUT:' in l]
               # The controls the accessibility audit found without a name.
               a11y = [l for l in lines if 'QT_A11Y:' in l]
-              verdict += layouts[:5] + a11y[:12]
+              verdict += layouts[:5] + a11y[-1:] + a11y[:40]
               if name == 'plain start':
                   # The editor has no reason to quit by itself.
                   problem = None if status in (124, 137) else \

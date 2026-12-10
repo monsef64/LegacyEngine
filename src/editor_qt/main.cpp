@@ -3732,7 +3732,8 @@ class QtEditor final : public QMainWindow {
     }
     // Lists the controls a screen reader cannot name, for the accessibility
     // audit of the smoke check: controls that take input or focus and have no
-    // accessible name, text, buddy label, title or tooltip. It only reports.
+    // accessible name, text, buddy label, title or tooltip. It only reports;
+    // controls inside another control count with that one.
     void auditAccessibility() {
         QSet<QWidget*> labelled;
         for (auto* label : findChildren<QLabel*>()) {
@@ -3740,17 +3741,30 @@ class QtEditor final : public QMainWindow {
                 labelled.insert(label->buddy());
             }
         }
-        const auto takesInput = [](QWidget* widget) {
+        // One control, which may hold parts of its own such as scroll bars.
+        const auto control = [](QWidget* widget) {
             return qobject_cast<QAbstractButton*>(widget) ||
                    qobject_cast<QAbstractSpinBox*>(widget) ||
                    qobject_cast<QAbstractItemView*>(widget) || qobject_cast<QComboBox*>(widget) ||
                    qobject_cast<QLineEdit*>(widget) || qobject_cast<QAbstractSlider*>(widget) ||
                    qobject_cast<QTabBar*>(widget) || qobject_cast<QPlainTextEdit*>(widget) ||
-                   qobject_cast<QTextEdit*>(widget) || qobject_cast<QDockWidget*>(widget) ||
-                   qobject_cast<QToolBar*>(widget);
+                   qobject_cast<QTextEdit*>(widget);
         };
+        // Panels and tool bars take focus too, but hold controls of their own.
+        const auto takesInput = [&control](QWidget* widget) {
+            return control(widget) || qobject_cast<QDockWidget*>(widget) ||
+                   qobject_cast<QToolBar*>(widget) || widget->focusPolicy() != Qt::NoFocus;
+        };
+        int unnamed = 0;
         for (auto* widget : findChildren<QWidget*>()) {
-            if (!takesInput(widget) || !widget->accessibleName().isEmpty() ||
+            // A part of a control, such as a scroll bar or a combo box's
+            // pop-up, is named with that control.
+            bool part = false;
+            for (auto* owner = widget->parentWidget(); owner && owner != this;
+                 owner = owner->parentWidget()) {
+                part |= control(owner);
+            }
+            if (part || !takesInput(widget) || !widget->accessibleName().isEmpty() ||
                 !widget->accessibleDescription().isEmpty() || !widget->toolTip().isEmpty() ||
                 labelled.contains(widget)) {
                 continue;
@@ -3777,11 +3791,15 @@ class QtEditor final : public QMainWindow {
                 bar && !bar->windowTitle().isEmpty()) {
                 continue;
             }
-            qInfo("QT_A11Y: unnamed %s \"%s\"%s",
-                  widget->metaObject()->className(),
-                  widget->objectName().toUtf8().constData(),
-                  widget->isVisible() ? "" : " (hidden)");
+            ++unnamed;
+            if (unnamed <= 40) {
+                qInfo("QT_A11Y: unnamed %s \"%s\"%s",
+                      widget->metaObject()->className(),
+                      widget->objectName().toUtf8().constData(),
+                      widget->isVisible() ? "" : " (hidden)");
+            }
         }
+        qInfo("QT_A11Y: %d controls without a name", unnamed);
     }
     // Explicit opt-in CI smoke check. Runs the real window/event loop and engine
     // renderer; normal editor launches never execute this path.
