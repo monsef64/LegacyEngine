@@ -275,10 +275,19 @@ jobs:
               verdict = [l for l in lines if 'QT_SMOKE:' in l]
               # The arrangement at every size the check visits: the default size,
               # 1280x800, 1100x700, 960x600, then the default size again.
-              layouts = [l for l in lines if 'QT_LAYOUT:' in l]
+              # One line per window size, with the panel sizes only.
+              layouts = []
+              for line in (l for l in lines if 'QT_LAYOUT:' in l):
+                  window = re.search(r'window (\d+x\d+)', line)
+                  panels = re.findall(r'\d+,\d+ (\d+x\d+)', line)
+                  panels += re.findall(r'(?:tree|contents) (\d+x\d+)', line)
+                  if window and len(panels) == 6:
+                      layouts.append('QT_LAYOUT %s: ' % window.group(1) + ' '.join(
+                          '%s %s' % pair for pair in zip(
+                              ('Hierarchy', 'Project', 'Inspector', 'Scene', 'tree', 'assets'), panels)))
               # The controls the accessibility audit found without a name.
               a11y = [l for l in lines if 'QT_A11Y:' in l]
-              verdict += layouts[:5] + a11y[-1:] + a11y[:40]
+              verdict += layouts[:5] + a11y[-1:] + a11y[:30]
               if name == 'plain start':
                   # The editor has no reason to quit by itself.
                   problem = None if status in (124, 137) else \
@@ -290,12 +299,12 @@ jobs:
                   outcome = 'passed'
               summary = ['%s: exit status %d (%s)' % (name, status,
                                                        problem or outcome)]
-              verdict = verdict[:24]
+              verdict = verdict[:41]
               summary += ['  ' + l.strip()[:420] for l in exited[:2] + verdict]
               rest = [l for l in lines if l.strip() and l not in exited and l not in verdict
                       and l not in signals and l not in frames and 'QT_LAYOUT:' not in l
                       and 'QT_A11Y:' not in l]
-              summary += ['  ' + l.strip()[:300] for l in rest[-10:]]
+              summary += ['  ' + l.strip()[:300] for l in rest[-6:]]
               if signals or problem:
                   failed = True
                   emit('error', 'Qt editor ' + name + ' failed (' + path.rsplit('/', 1)[-1] + ')',

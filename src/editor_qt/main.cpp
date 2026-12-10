@@ -99,6 +99,7 @@
 #include <QQuaternion>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
 #include <QSettings>
 #include <QShortcut>
@@ -3743,7 +3744,7 @@ class QtEditor final : public QMainWindow {
         }
         // One control, which may hold parts of its own such as scroll bars.
         const auto control = [](QWidget* widget) {
-            return qobject_cast<QAbstractButton*>(widget) ||
+            return qobject_cast<QScrollArea*>(widget) || qobject_cast<QAbstractButton*>(widget) ||
                    qobject_cast<QAbstractSpinBox*>(widget) ||
                    qobject_cast<QAbstractItemView*>(widget) || qobject_cast<QComboBox*>(widget) ||
                    qobject_cast<QLineEdit*>(widget) || qobject_cast<QAbstractSlider*>(widget) ||
@@ -3764,6 +3765,9 @@ class QtEditor final : public QMainWindow {
                  owner = owner->parentWidget()) {
                 part |= control(owner);
             }
+            part |= qobject_cast<QScrollBar*>(widget) != nullptr ||
+                    (qobject_cast<QTabBar*>(widget) && widget->parentWidget() &&
+                     qobject_cast<QTabWidget*>(widget->parentWidget()->parentWidget()));
             if (part || !takesInput(widget) || !widget->accessibleName().isEmpty() ||
                 !widget->accessibleDescription().isEmpty() || !widget->toolTip().isEmpty() ||
                 labelled.contains(widget)) {
@@ -3791,11 +3795,24 @@ class QtEditor final : public QMainWindow {
                 bar && !bar->windowTitle().isEmpty()) {
                 continue;
             }
+            // Where the control is: its own name, or that of a panel or
+            // widget around it.
+            QString where = widget->objectName();
+            for (auto* owner = widget->parentWidget(); where.isEmpty() && owner;
+                 owner = owner->parentWidget()) {
+                if (const auto* dock = qobject_cast<QDockWidget*>(owner)) {
+                    where = dock->windowTitle();
+                } else if (const auto* tabs = qobject_cast<QTabWidget*>(owner)) {
+                    where = tabs->tabText(tabs->currentIndex());
+                } else {
+                    where = owner->objectName();
+                }
+            }
             ++unnamed;
-            if (unnamed <= 40) {
-                qInfo("QT_A11Y: unnamed %s \"%s\"%s",
+            if (unnamed <= 60) {
+                qInfo("QT_A11Y: %s %s%s",
                       widget->metaObject()->className(),
-                      widget->objectName().toUtf8().constData(),
+                      where.toUtf8().constData(),
                       widget->isVisible() ? "" : " (hidden)");
             }
         }
