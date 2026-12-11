@@ -7,6 +7,11 @@ function(legacy_collect_sdk_targets directory)
     if(_target STREQUAL "zlib")
       continue()
     endif()
+    # CEGUI 0.8.7 creates both shared and static variants unconditionally. The
+    # editor uses only its static configuration; avoid shipping the unused DLLs.
+    if(_target MATCHES "^CEGUI" AND NOT _target MATCHES "_Static$")
+      continue()
+    endif()
     get_target_property(_type ${_target} TYPE)
     if(_type MATCHES "^(STATIC_LIBRARY|SHARED_LIBRARY|INTERFACE_LIBRARY)$")
       set_property(GLOBAL APPEND PROPERTY LEGACY_SDK_TARGETS ${_target})

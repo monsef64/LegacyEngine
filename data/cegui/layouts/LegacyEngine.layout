@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GUILayout version="4">
+    <!--
+        CEGUI-native shell layout. The frontend binds the named menubar/toolbar
+        and wires the named buttons to the engine command queue. Copy this file
+        and set LEGACYENGINE_CEGUI_LAYOUT to its path to provide a custom layout.
+    -->
+    <Window name="main.root" type="DefaultWindow">
+        <Property name="Size" value="{{1,0},{1,0}}" />
+
+        <Window name="main.menubar" type="TaharezLook/Menubar">
+            <Property name="Position" value="{{0,0},{0,0}}" />
+            <Property name="Size" value="{{1,0},{0.03888889,0}}" />
+        </Window>
+
+        <Window name="main.toolbar" type="TaharezLook/StaticText">
+            <Property name="Text" value="" />
+            <Property name="FrameEnabled" value="True" />
+            <Property name="BackgroundEnabled" value="True" />
+            <Property name="Position" value="{{0.00625,0},{0.04305556,0}}" />
+            <Property name="Size" value="{{0.9875,0},{0.05833333,0}}" />
+
+            <Window name="toolbar.play" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.00158228,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.06487342,0},{0.80952381,0}}" />
+                <Property name="Text" value="Play F5" />
+            </Window>
+            <Window name="toolbar.pause" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.06962025,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.06962025,0},{0.80952381,0}}" />
+                <Property name="Text" value="Pause F6" />
+            </Window>
+            <Window name="toolbar.stop" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.14240506,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.06012658,0},{0.80952381,0}}" />
+                <Property name="Text" value="Stop F7" />
+            </Window>
+            <Window name="toolbar.undo" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.20569620,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.05063291,0},{0.80952381,0}}" />
+                <Property name="Text" value="Undo" />
+            </Window>
+            <Window name="toolbar.redo" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.25949367,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.05063291,0},{0.80952381,0}}" />
+                <Property name="Text" value="Redo" />
+            </Window>
+            <Window name="toolbar.separate-game" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.31329114,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.08860759,0},{0.80952381,0}}" />
+                <Property name="Text" value="Separate: Off" />
+            </Window>
+            <Window name="toolbar.fullscreen" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.40506329,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.08306962,0},{0.80952381,0}}" />
+                <Property name="Text" value="Fullscreen" />
+            </Window>
+            <Window name="toolbar.return-imgui" type="TaharezLook/Button">
+                <Property name="Position" value="{{0.92563291,0},{0.07142857,0}}" />
+                <Property name="Size" value="{{0.06962025,0},{0.80952381,0}}" />
+                <Property name="Text" value="ImGui" />
+            </Window>
+        </Window>
+    </Window>
+</GUILayout>
