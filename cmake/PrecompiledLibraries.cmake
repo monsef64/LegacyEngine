@@ -108,9 +108,7 @@ include("${_sdk_root}/LegacyDependenciesConfig.cmake")
 # Required targets must be genuinely imported binary/interface targets. No silent
 # source fallback: missing dependencies stop configuration immediately.
 foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt
-    zlibstatic libzstd_static legacy_imgui_core imguizmo
-    CEGUIOpenGLRenderer-0_Static CEGUIRapidXMLParser_Static
-    CEGUISTBImageCodec_Static CEGUICoreWindowRendererSet_Static CEGUIBase-0_Static)
+    zlibstatic libzstd_static legacy_imgui_core imguizmo)
   if(NOT TARGET ${_target})
     message(FATAL_ERROR "Precompiled dependency SDK is missing target ${_target}")
   endif()
