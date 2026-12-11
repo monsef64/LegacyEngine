@@ -2,8 +2,8 @@
 <MyGUI type="List">
 	<List file="MyGUI_GeneratedFonts.xml"/>
 	<List file="MyGUI_CommonSkins.xml"/>
-	<List file="MyGUI_BlueWhiteTheme.xml"/>
-	<List file="MyGUI_DarkTheme.xml"/>
+	<List file="MyGUI_BlackBlueTheme.xml"/>
+	<List file="MyGUI_EditorDarkTemplates.xml"/>
 	<List file="MyGUI_PointerImages.xml"/>
 	<List file="MyGUI_Pointers.xml"/>
 	<List file="MyGUI_Layers.xml"/>
