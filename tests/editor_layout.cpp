@@ -23,11 +23,6 @@ int main(){
         require(!l.scene.contains(l.inspector.x+10,l.inspector.y+30),"inspector clicks outside scene");
         require(l.scene.contains(l.scene.x+l.scene.width*0.5f,l.scene.y+l.scene.height*0.5f),"scene center inside viewport");
     }
-    const auto customHeader=EditorLayout::calculate(1280,720,31,42);
-    require(customHeader.toolbar.y==31 && customHeader.toolbar.height==42,
-            "custom frontend header bounds map to the editor toolbar");
-    require(customHeader.scene.y==73,
-            "custom frontend header bounds keep editor panels below the toolbar");
     for(int density:{1,2}) {
         const auto l=EditorLayout::calculate(1280,720,20);
         const auto pixels=scenePixels(l.scene,1280,720,1280*density,720*density);

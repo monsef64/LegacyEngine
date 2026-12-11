@@ -19,7 +19,6 @@ license remains in the repository/package root `LICENSE`.
 | meshoptimizer | v0.22 | meshoptimizer.txt |
 | Recast Navigation / Detour | v1.6.0 | RecastNavigation.txt |
 | Dear ImGui | v1.92.5-docking | DearImGui.txt |
-| CEGUI | v0-8-7, static OpenGL3 renderer with RapidXML/STB modules | CEGUI.txt |
 | ImGuizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 | ImGuizmo.txt |
 | glad and generated OpenGL/Khronos headers | glad 2.0.8 | glad.txt, Khronos.txt, Apache-2.0.txt |
 | miniaudio | vendored `third_party/miniaudio` | miniaudio.txt |

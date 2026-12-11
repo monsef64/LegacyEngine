@@ -235,9 +235,6 @@ add_library(legacy_gl_resources STATIC src/rendering/gl_object_cache.cpp)
 target_include_directories(legacy_gl_resources PUBLIC src)
 target_link_libraries(legacy_gl_resources PUBLIC legacy_low_memory glad)
 
-# --- CEGUI (runtime-selectable editor frontend) -----------------------------
-include(cmake/CEGUI.cmake)
-
 # --- Dear ImGui (SDL3 + OpenGL3 backends) -----------------------------------
 if(NOT PRECOMPILED_LIBS)
   FetchContent_Declare(imgui
@@ -322,7 +319,6 @@ include(cmake/Luau.cmake)
 
 add_executable(LegacyEngine
   src/app/main.cpp
-  src/ui/cegui_frontend.cpp
   src/rendering/mesh.cpp
   src/physics/physics.cpp
   src/rendering/renderer.cpp
@@ -361,10 +357,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fontawesome/fa-solid-900.ttf" LEGACY_ICON_HEX HEX)
 string(REGEX REPLACE "(..)" "0x\\1," LEGACY_ICON_BYTES "${LEGACY_ICON_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_icons.hpp" "#pragma once\ninline const unsigned char editorIconData[] = {${LEGACY_ICON_BYTES}};\n")
-target_include_directories(LegacyEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
-  ${LEGACY_CEGUI_RUNTIME_INCLUDE_DIRS})
+target_include_directories(LegacyEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(legacy_scripting PUBLIC legacy_low_memory)
-target_link_libraries(LegacyEngine PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt legacy_imgui imguizmo legacy_cegui legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation glad)
+target_link_libraries(LegacyEngine PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt legacy_imgui imguizmo legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation glad)
 
 target_link_libraries(LegacyEngine PRIVATE legacy_game_export)
 

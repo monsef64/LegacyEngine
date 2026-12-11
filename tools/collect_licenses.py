@@ -43,10 +43,6 @@ for folder, filename, target in [
     ('lz4', 'LICENSE', 'lz4.txt'), ('stb', 'LICENSE', 'stb.txt'), ('monocypher', 'LICENCE.md', 'Monocypher.txt')]:
     copy(ROOT / 'third_party' / folder / filename, target)
 copy(ROOT / 'LICENSE', 'LegacyEngine.txt')
-cegui_notice = dependency_root / '_deps/cegui-src/COPYING'
-if not cegui_notice.is_file():
-    raise RuntimeError(f'CEGUI license notice not found: {cegui_notice}')
-copy(cegui_notice, 'CEGUI.txt')
 luau_sdk = Path((args.build / 'luau-sdk-root.txt').read_text().strip())
 copy(luau_sdk / 'licenses/LICENSE.txt', 'Luau.txt')
 copy(luau_sdk / 'licenses/lua_LICENSE.txt', 'Luau-Lua.txt')

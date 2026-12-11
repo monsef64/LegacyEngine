@@ -6,25 +6,6 @@ objects; Windows for panel visibility/reset; Project for input, layers and rende
 Editor Settings contains themes, grid and file-picker preferences. Zenity is the
 default file picker, with ImGui available as an alternative/fallback.
 
-## Frontend selection
-
-ImGui remains the default editor frontend. Choose **File → Use CEGUI Frontend**
-to switch its menu bar and toolbar to CEGUI, or launch directly with
-`./LegacyEngine --cegui`. The CEGUI toolbar's **ImGui** button returns to the
-default frontend. The existing editor panels, picker, and loading overlay remain
-ImGui-backed in both modes, so both menu/toolbar frontends route to the same full
-set of editor tools and commands.
-
-The default CEGUI shell is `data/cegui/layouts/LegacyEngine.layout`. Set
-`LEGACYENGINE_CEGUI_LAYOUT` to an absolute CEGUI `.layout` file, or a filename
-relative to `data/cegui/layouts/`, to use a custom native layout. The layout may
-provide `main.root`, `main.menubar` (`TaharezLook/Menubar`), and `main.toolbar`
-containers. Named toolbar buttons can be repositioned/resized in the layout using
-`toolbar.play`, `toolbar.pause`, `toolbar.stop`, `toolbar.undo`, `toolbar.redo`,
-`toolbar.separate-game`, `toolbar.fullscreen`, and `toolbar.return-imgui`. Missing
-containers or buttons use the generated defaults; menu items remain connected to
-the shared editor command router.
-
 Floating windows drag only from title bars. The default dock layout places Hierarchy
 left, Inspector right, Scene/Game in the center and Assets/Console below. Console
 is read-only and supports Clear/Copy. The integrated code editor is an authoring

@@ -30,14 +30,11 @@ scenePixels(const EditorRect& rect, int windowWidth, int windowHeight, int width
 }
 struct EditorLayout {
     EditorRect toolbar, hierarchy, scene, inspector, lua, console;
-    static EditorLayout calculate(float width,
-                                  float height,
-                                  float menuHeight,
-                                  float toolbarHeight = 38.0f) {
+    static EditorLayout calculate(float width, float height, float menuHeight) {
         width = std::max(width, 1.0f);
         height = std::max(height, 1.0f);
         const float top = std::min(menuHeight, height),
-                    bar = std::min(toolbarHeight, std::max(0.0f, height - top));
+                    bar = std::min(38.0f, std::max(0.0f, height - top));
         const float y = top + bar, remaining = std::max(1.0f, height - y);
         const float left = width * 0.19f, right = width * 0.25f, middle = width - left - right;
         const float bottom = remaining * 0.34f, sceneHeight = remaining - bottom;

@@ -58,7 +58,6 @@
 #include "editor/scene_orientation.hpp"
 #include "editor/script_editor.hpp"
 #include "editor/transform_editor.hpp"
-#include "ui/cegui_frontend.hpp"
 #include "gameplay/first_person.hpp"
 #include "gameplay/raycast.hpp"
 #include "gameplay/third_person.hpp"
@@ -232,7 +231,7 @@ static void createWindow(int multisamples, SDL_Window*& window, SDL_GLContext& c
 // The scene and the main loop
 // ---------------------------------------------------------------------------
 
-static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool startWithCegui) {
+static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     World world;
     Physics physics;
     LayerSettings layerSettings;
@@ -382,10 +381,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
     PreloadBackdrop playLoadingBackdrop;
     bool tpsMouseOwned = false;
     bool showFPS = false, showGameColliders = false, showProfiler = false;
-    CeguiFrontend ceguiFrontend; // ImGui remains the default unless CEGUI is requested.
-    if (startWithCegui && !ceguiFrontend.setActive(true, window)) {
-        projectError = "Could not initialize CEGUI frontend: " + ceguiFrontend.error();
-    }
     FrameProfiler profiler;
     activeProfiler = &profiler;
     Uint64 lastTicks = SDL_GetTicksNS();
@@ -594,18 +589,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
         profiler.begin(showProfiler);
         int windowWidth = 1, windowHeight = 1;
         SDL_GetWindowSize(window, &windowWidth, &windowHeight);
-        const bool ceguiActive = ceguiFrontend.active();
-        const auto ceguiHeader = ceguiFrontend.headerMetrics(static_cast<float>(windowHeight));
-        const float editorTopOffset = ceguiActive
-                                          ? ceguiHeader.toolbarTop
-                                          : std::max(20.0f, ImGui::GetFrameHeight());
-        const float editorToolbarHeight = ceguiActive
-                                              ? std::max(0.0f, ceguiHeader.bottom - ceguiHeader.toolbarTop)
-                                              : 38.0f;
         EditorLayout layout = EditorLayout::calculate(static_cast<float>(windowWidth),
                                                       static_cast<float>(windowHeight),
-                                                      editorTopOffset,
-                                                      editorToolbarHeight);
+                                                      std::max(20.0f, ImGui::GetFrameHeight()));
         layout.scene = sceneRect;
 
         inputSettings.load(browser.assets, input);
@@ -681,14 +667,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
                         !inputSettings.visible;
         input.mouseEnabled = externalFocus || gameHovered || sceneHovered || input.mouseLocked;
         input.beginFrame();
-        ceguiFrontend.setRecentProjects(recentProjects.paths());
-        const bool ceguiGameFullscreen =
-            gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_FULLSCREEN);
-        ceguiFrontend.setPlaybackState(playMode.active(),
-                                       playMode.state() == PlayMode::State::Paused,
-                                       separateGame,
-                                       gameWindow != nullptr,
-                                       ceguiGameFullscreen);
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (gameWindow && event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
@@ -768,14 +746,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
                             diagnostics.message(forward ? "Set/Redo input binding"
                                                         : "Undo input binding");
                         });
-                }
-                continue;
-            }
-            if (ceguiFrontend.active() && ceguiFrontend.processEvent(event, window)) {
-                if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
-                    event.type == SDL_EVENT_MOUSE_BUTTON_UP ||
-                    event.type == SDL_EVENT_MOUSE_MOTION) {
-                    clicking = false;
                 }
                 continue;
             }
@@ -1080,135 +1050,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
         }
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
-
-        bool ceguiOpenProject = false, ceguiSaveProject = false, ceguiSaveAsProject = false;
-        bool ceguiSaveLevel = false, ceguiNewLevel = false, ceguiExportGame = false;
-        bool ceguiUndo = false, ceguiRedo = false, ceguiDuplicate = false, ceguiCopy = false;
-        bool ceguiPaste = false, ceguiParent = false, ceguiBackupProject = false;
-        bool ceguiFixProject = false, ceguiPlay = false, ceguiPause = false, ceguiStop = false;
-        int ceguiCreateObject = -1;
-        bool showAbout = false;
-        auto openManual = [&](const char* page) {
-            try {
-                const char* base = SDL_GetBasePath();
-                const auto executable = std::filesystem::path(base ? base : ".");
-                const std::filesystem::path roots[]{
-                    executable / "docs",
-                    engineDataRoot / "docs",
-                    executable / "../share/legacyengine/docs",
-                    std::filesystem::current_path() / "build/docs",
-                    std::filesystem::current_path() / "docs"};
-                for (const auto& root : roots) {
-                    if (std::filesystem::is_regular_file(root / page)) {
-                        openDesktopURL(desktopFileURL(root / page));
-                        return;
-                    }
-                }
-                const std::string source = std::string(page) == "index.html"
-                                               ? "editor.md"
-                                               : "scripting-reference.md";
-                openDesktopURL("https://github.com/monsef64/LegacyEngine/blob/main/docs/" + source);
-            } catch (const std::exception& exception) {
-                browser.assets.error = exception.what();
-            }
-        };
-        std::string ceguiSelectedRecent;
-        for (const auto& action : ceguiFrontend.takeActions()) {
-            switch (action.action) {
-            case CeguiFrontend::Action::OpenProject: ceguiOpenProject = true; break;
-            case CeguiFrontend::Action::OpenRecentProject:
-                if (action.value >= 0 && static_cast<size_t>(action.value) < recentProjects.paths().size()) {
-                    ceguiSelectedRecent = recentProjects.paths()[static_cast<size_t>(action.value)];
-                    ceguiOpenProject = true;
-                }
-                break;
-            case CeguiFrontend::Action::SaveProject: ceguiSaveProject = true; break;
-            case CeguiFrontend::Action::SaveProjectAs: ceguiSaveAsProject = true; break;
-            case CeguiFrontend::Action::NewLevel: ceguiNewLevel = true; break;
-            case CeguiFrontend::Action::SaveLevel: ceguiSaveLevel = true; break;
-            case CeguiFrontend::Action::ExportGame: ceguiExportGame = true; break;
-            case CeguiFrontend::Action::Quit: exitRequested = true; break;
-            case CeguiFrontend::Action::Undo: ceguiUndo = true; break;
-            case CeguiFrontend::Action::Redo: ceguiRedo = true; break;
-            case CeguiFrontend::Action::Duplicate: ceguiDuplicate = true; break;
-            case CeguiFrontend::Action::Copy: ceguiCopy = true; break;
-            case CeguiFrontend::Action::Paste: ceguiPaste = true; break;
-            case CeguiFrontend::Action::Parent: ceguiParent = true; break;
-            case CeguiFrontend::Action::Play: ceguiPlay = true; break;
-            case CeguiFrontend::Action::Pause: ceguiPause = true; break;
-            case CeguiFrontend::Action::Stop: ceguiStop = true; break;
-            case CeguiFrontend::Action::ToggleSeparateGame:
-                if (!playMode.active() && !gameExport.busy())
-                    separateGame = !separateGame;
-                break;
-            case CeguiFrontend::Action::ToggleGameFullscreen:
-                toggleGameFullscreen();
-                break;
-            case CeguiFrontend::Action::CreateObject: ceguiCreateObject = action.value; break;
-            case CeguiFrontend::Action::ToggleMainPanel:
-                if (action.value >= 0 && action.value < 7)
-                    panelOpen[action.value] = !panelOpen[action.value];
-                break;
-            case CeguiFrontend::Action::ToggleAnimation: animationWindow.visible = !animationWindow.visible; break;
-            case CeguiFrontend::Action::ToggleAnimator: animatorWindow.visible = !animatorWindow.visible; break;
-            case CeguiFrontend::Action::ToggleLighting: lightmappingWindow.visible = !lightmappingWindow.visible; break;
-            case CeguiFrontend::Action::ToggleOcclusion: occlusionWindow.visible = !occlusionWindow.visible; break;
-            case CeguiFrontend::Action::ToggleNavigation: navigationWindow.visible = !navigationWindow.visible; break;
-            case CeguiFrontend::Action::ResetLayout: resetWorkspace = true; break;
-            case CeguiFrontend::Action::BackupProject: ceguiBackupProject = true; break;
-            case CeguiFrontend::Action::FixProject: ceguiFixProject = true; break;
-            case CeguiFrontend::Action::InputSettings: inputSettings.visible = true; break;
-            case CeguiFrontend::Action::Tags: tagSettings.visible = true; break;
-            case CeguiFrontend::Action::Layers: layerSettings.visible = true; break;
-            case CeguiFrontend::Action::DiscordSettings: discordSettings.visible = true; break;
-            case CeguiFrontend::Action::RenderingSettings: renderingSettings.visible = true; break;
-            case CeguiFrontend::Action::ScriptEditor: scriptEditor.show(); break;
-            case CeguiFrontend::Action::EditorSettings: browser.settings.visible = true; break;
-            case CeguiFrontend::Action::ShowFPS: showFPS = !showFPS; break;
-            case CeguiFrontend::Action::ShowProfiler: showProfiler = !showProfiler; break;
-            case CeguiFrontend::Action::ShowGameColliders: showGameColliders = !showGameColliders; break;
-            case CeguiFrontend::Action::Documentation: openManual("index.html"); break;
-            case CeguiFrontend::Action::ScriptReference: openManual("scripting-reference.html"); break;
-            case CeguiFrontend::Action::GitHub:
-                try {
-                    openDesktopURL("https://github.com/monsef64/LegacyEngine");
-                } catch (const std::exception& exception) {
-                    browser.assets.error = exception.what();
-                }
-                break;
-            case CeguiFrontend::Action::About: showAbout = true; break;
-            case CeguiFrontend::Action::ReturnToImGui: ceguiFrontend.setActive(false, window); break;
-            }
-        }
         static bool confirmOpen = false, confirmExit = false;
         static std::string pendingRecent;
         static int continueAfterSave = 0;
-        std::string selectedRecent = std::move(ceguiSelectedRecent);
-        bool openProject = ceguiOpenProject, saveProject = ceguiSaveProject;
-        bool saveAsProject = ceguiSaveAsProject;
+        std::string selectedRecent;
+        bool openProject = false, saveProject = false, saveAsProject = false;
         const bool projectEnabled = !gameExport.busy() && !browser.busy() && !prefabLevel &&
                                     !levels.busy() && !playMode.active() && !editor.dragging() &&
                                     !projectDialog.pending() && !browser.dialog.pending() &&
                                     HierarchyProperty::pending.owner != &world;
-        if (projectEnabled) {
-            newLevelPopup |= ceguiNewLevel;
-            gameExport.visible |= ceguiExportGame;
-        }
         profiler.checkpoint(ProfilePart::Events);
-        auto saveCurrentLevel = [&] {
-            try {
-                if (!animatorWindow.saveIfDirty(browser.assets, &world)) {
-                    throw std::runtime_error(animatorWindow.error());
-                }
-                if (!animationWindow.saveIfDirty(browser.assets)) {
-                    throw std::runtime_error(animationWindow.error());
-                }
-                levels.saveCurrent(world, reservedSource, camera);
-            } catch (const std::exception& exception) {
-                levels.error = exception.what();
-            }
-        };
-        if (!ceguiFrontend.active() && ImGui::BeginMainMenuBar()) {
+        if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
                 openProject = ImGui::MenuItem("Open Project...", "Ctrl+O", false, projectEnabled);
                 if (ImGui::BeginMenu("Open Recent", projectEnabled)) {
@@ -1231,7 +1083,19 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
                     newLevelPopup = true;
                 }
                 if (ImGui::MenuItem("Save Level", nullptr, false, projectEnabled)) {
-                    saveCurrentLevel();
+                    try {
+
+                        if (!animatorWindow.saveIfDirty(browser.assets, &world)) {
+                            throw std::runtime_error(animatorWindow.error());
+                        }
+                        if (!animationWindow.saveIfDirty(browser.assets)) {
+                            throw std::runtime_error(animationWindow.error());
+                        }
+
+                        levels.saveCurrent(world, reservedSource, camera);
+                    } catch (const std::exception& e) {
+                        levels.error = e.what();
+                    }
                 }
                 ImGui::Separator();
                 if (ImGui::MenuItem("Export Game...", nullptr, false, projectEnabled)) {
@@ -1242,18 +1106,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
                     SDL_Log("Shutdown requested: File > Quit");
                     exitRequested = true;
                 }
-                ImGui::Separator();
-                if (ImGui::MenuItem("Use CEGUI Frontend")) {
-                    if (!ceguiFrontend.setActive(true, window)) {
-                        projectError = ceguiFrontend.error();
-                    }
-                }
                 ImGui::EndMenu();
             }
             ImGui::EndMainMenuBar();
-        }
-        if (ceguiSaveLevel && projectEnabled) {
-            saveCurrentLevel();
         }
         if (projectEnabled && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive()) {
             openProject |= ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, ImGuiInputFlags_RouteGlobal);
@@ -1322,26 +1177,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
             exitAfterSave = false;
             return saved;
         };
-        if (ceguiBackupProject && projectEnabled && !currentProject.empty()) {
-            try {
-                if (saveTo(currentProject)) {
-                    backupStatus = "Backup created: " + backupProject(currentProject).u8string();
-                }
-            } catch (const std::exception& exception) {
-                projectError = exception.what();
-            }
-        }
-        if (ceguiFixProject && projectEnabled && !currentProject.empty()) {
-            try {
-                if (!std::filesystem::exists(currentProject + ".before-fix.bak"))
-                    std::filesystem::copy_file(currentProject, currentProject + ".before-fix.bak");
-                fixProjectAssets(browser.assets, projectMeshes);
-                reservedSource.clear();
-                saveTo(currentProject);
-            } catch (const std::exception& exception) {
-                projectError = exception.what();
-            }
-        }
         if (projectEnabled) {
             if (saveProject && !currentProject.empty()) {
                 saveTo(currentProject);
@@ -1458,7 +1293,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
             world, browser.assets, reservedSource, camera, projectMeshes, levels, projectEnabled);
         drawWorkspace(layout.toolbar, resetWorkspace);
         ImGui::BeginDisabled(projectDialog.pending() || browser.dialog.pending());
-        const int created = ceguiFrontend.active() ? ceguiCreateObject : drawCreateMenu();
+        const int created = drawCreateMenu();
         auto createObject = [&](int created) {
             editor.finish(world);
             clicking = false;
@@ -1487,17 +1322,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
                 setParent(world, selectedEntity, prefabRoot);
             }
         };
-        if (created >= 0 && !projectDialog.pending() && !browser.dialog.pending()) {
+        if (created >= 0) {
             createObject(created);
         }
-        bool undoRequested = ceguiUndo, redoRequested = ceguiRedo;
-        bool duplicateRequested = ceguiDuplicate, copyRequested = ceguiCopy;
-        bool pasteRequested = ceguiPaste, parentRequested = ceguiParent;
+        bool undoRequested = false, redoRequested = false;
+        bool duplicateRequested = false, copyRequested = false, pasteRequested = false,
+             parentRequested = false;
         const bool editAllowed = !input.mouseLocked && !editor.dragging() && !levels.busy() &&
                                  !projectDialog.pending() && !browser.dialog.pending() &&
                                  HierarchyProperty::pending.owner != &world;
         const bool objectSelected = world.alive(selectedEntity);
-        if (!ceguiFrontend.active() && ImGui::BeginMainMenuBar()) {
+        if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Edit")) {
                 undoRequested = ImGui::MenuItem(
                     "Undo",
@@ -1524,7 +1359,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
             }
             ImGui::EndMainMenuBar();
         }
-        if (!ceguiFrontend.active() && ImGui::BeginMainMenuBar()) {
+        if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Windows")) {
                 for (int i = 0; i < 7; ++i) {
                     ImGui::MenuItem(panelNames[i], nullptr, &panelOpen[i]);
@@ -1542,7 +1377,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
             }
             ImGui::EndMainMenuBar();
         }
-        if (!ceguiFrontend.active() && ImGui::BeginMainMenuBar()) {
+        bool showAbout = false;
+        if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Project", !prefabLevel)) {
 
                 if (ImGui::MenuItem(
@@ -1613,6 +1449,31 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Help")) {
+                auto openManual = [&](const char* page) {
+                    try {
+                        const char* base = SDL_GetBasePath();
+                        const auto executable = std::filesystem::path(base ? base : ".");
+                        const std::filesystem::path roots[]{
+                            executable / "docs",
+                            engineDataRoot / "docs",
+                            executable / "../share/legacyengine/docs",
+                            std::filesystem::current_path() / "build/docs",
+                            std::filesystem::current_path() / "docs"};
+                        for (const auto& root : roots) {
+                            if (std::filesystem::is_regular_file(root / page)) {
+                                openDesktopURL(desktopFileURL(root / page));
+                                return;
+                            }
+                        }
+                        const std::string source = std::string(page) == "index.html"
+                                                       ? "editor.md"
+                                                       : "scripting-reference.md";
+                        openDesktopURL("https://github.com/monsef64/LegacyEngine/blob/main/docs/" +
+                                       source);
+                    } catch (const std::exception& ex) {
+                        browser.assets.error = ex.what();
+                    }
+                };
                 if (ImGui::MenuItem("Documentation")) {
                     openManual("index.html");
                 }
@@ -2110,12 +1971,12 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
                                   !browser.deleting() && !projectDialog.pending() &&
                                   !browser.dialog.pending() &&
                                   HierarchyProperty::pending.owner != &world;
-        const bool playKey = ceguiPlay ||
-            (playbackKeys && ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal));
-        const bool pauseKey = ceguiPause ||
-            (playbackKeys && ImGui::Shortcut(ImGuiKey_F6, ImGuiInputFlags_RouteGlobal));
-        const bool stopKey = ceguiStop ||
-            (playbackKeys && ImGui::Shortcut(ImGuiKey_F7, ImGuiInputFlags_RouteGlobal));
+        const bool playKey =
+            playbackKeys && ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal);
+        const bool pauseKey =
+            playbackKeys && ImGui::Shortcut(ImGuiKey_F6, ImGuiInputFlags_RouteGlobal);
+        const bool stopKey =
+            playbackKeys && ImGui::Shortcut(ImGuiKey_F7, ImGuiInputFlags_RouteGlobal);
         const float playbackWidth = 90 + 2 * ImGui::GetStyle().ItemSpacing.x;
         ImGui::SetCursorPosX((layout.toolbar.width - playbackWidth) * 0.5f);
         ImGui::BeginDisabled(prefabLevel || playMode.active() || levels.busy() ||
@@ -3633,10 +3494,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool sta
             glClearColor(.07f, .08f, .10f, 1);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-            if (ceguiFrontend.active()) {
-                ceguiFrontend.update(seconds, width, height);
-                ceguiFrontend.render();
-            }
             profiler.checkpoint(ProfilePart::UI);
         }
 
@@ -3823,12 +3680,9 @@ int engineMain(int argc, char** argv) {
     }
 
     bool smokeTest = false;
-    bool startWithCegui = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
             smokeTest = true;
-        } else if (std::strcmp(argv[i], "--cegui") == 0) {
-            startWithCegui = true;
         } else if (std::strcmp(argv[i], "-debug") == 0) {
             // Console setup happens before logging is initialized in main.
         } else {
@@ -3836,8 +3690,7 @@ int engineMain(int argc, char** argv) {
             return 1;
         }
     }
-    SDL_Log("Run mode: %s editor%s",
-            startWithCegui ? "CEGUI" : "ImGui",
+    SDL_Log("Run mode: ImGui editor%s",
             smokeTest ? " smoke test (120 frames)" : " interactive");
     SDL_Log("Initializing SDL video");
 #ifdef __linux__
@@ -3901,7 +3754,7 @@ int engineMain(int argc, char** argv) {
             return 1;
         }
         SDL_Log("Editor started");
-        runSucceeded = run(window, renderer, smokeTest, startWithCegui);
+        runSucceeded = run(window, renderer, smokeTest);
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
