@@ -62,10 +62,11 @@ unselected Scene colliders in translucent green; the selected collider stays
 bright green. **Debug > Show Game Colliders** controls the separate Game overlay.
 
 Choose a theme under **Settings > Editor Settings > Theme**. Available themes:
-**Dark Theme**, **Light Theme**, **Purple Comfy**, **Rounded Visual Studio**,
+**Midnight Blue**, **Light Theme**, **Purple Comfy**, **Rounded Visual Studio**,
 **Classic Steam**, **Comfortable Dark Cyan**, and **Dark Red**. The choice persists
-between launches. Dark/Light use the Dear ImGui built-in styles; the five named
-ImThemes presets use their supplied colors and metrics without added gloss.
+between launches. Midnight Blue uses rounded dark panels with blue accents; Light
+Theme uses the Dear ImGui light palette, and the other five presets retain their
+supplied colors with the editor's shared rounded control metrics.
 
 ## Reference layout and orientation gizmo
 
@@ -867,7 +868,7 @@ hard total-process memory cap. Large scenes may therefore have fewer undo steps.
 ### Editor theme presets
 
 The previous Legacy Dark, Grey, Classic Light, Classic Dark and Atomic themes
-have been removed. Old numeric preferences fall back to Dark Theme; newly saved
+have been removed. Old numeric preferences fall back to Midnight Blue; newly saved
 preferences retain the selected replacement theme. Switching resets all style
 metrics and colors without rebuilding fonts or changing project assets.
 
@@ -1055,7 +1056,7 @@ Create a `Themes` directory inside your project, or inside the editor's current
 working directory. Add files such as `Themes/dark.toml`. Open **Editor Settings**
 and choose its `themeName` in **Theme** (filename fallback when omitted). **Refresh themes** rescans files and reloads
 the selected theme; reopening settings also rescans. Hover a custom entry to see its full file path; duplicate names have separate UI identities. Selection persists by absolute
-file path, not list index. Missing/invalid selected files fall back to Dark Theme;
+file path, not list index. Missing/invalid selected files fall back to Midnight Blue;
 errors appear in settings without rewriting the file or removing its preference.
 
 Start with [the example](examples/custom-theme.toml). The supported ImThemes TOML

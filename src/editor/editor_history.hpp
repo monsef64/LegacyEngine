@@ -453,8 +453,14 @@ class EditorHistory {
         error.clear();
         return true;
     }
-    // Filesystem-only actions do not alter the scene. Reuse its snapshot rather
-    // than deep-copying a potentially large world for every asset deletion.
+    // Record an already-applied filesystem-only action. The asset operation can
+    // run on a worker; its completion is published on the editor thread without
+    // cloning the (possibly large) scene snapshot.
+    bool recordAssetApplied(World& world, Entity selection, std::function<void(bool)> action) {
+        commit(world, selection);
+        return recordAssetAppliedCommitted(world, selection, std::move(action));
+    }
+    // Synchronous callers keep the original all-or-nothing operation semantics.
     bool performAsset(World& world, Entity selection, std::function<void(bool)> action) {
         commit(world, selection);
         try {
@@ -463,17 +469,7 @@ class EditorHistory {
             error = e.what();
             return false;
         }
-        Entry next{baseline_.scene,
-                   selection,
-                   baseline_.signature,
-                   std::move(action),
-                   selectionSnapshot(world, selection)};
-        next.assetOnly = true;
-        push(undo_, std::move(baseline_));
-        redo_.clear();
-        baseline_ = std::move(next);
-        error.clear();
-        return true;
+        return recordAssetAppliedCommitted(world, selection, std::move(action));
     }
     bool undo(World& world, Entity& selection) {
         return restore(world, selection, undo_, redo_);
@@ -513,6 +509,21 @@ class EditorHistory {
             return selected;
         }
         return world.alive(primary) ? std::vector<Entity>{primary} : std::vector<Entity>{};
+    }
+    bool recordAssetAppliedCommitted(World& world,
+                                     Entity selection,
+                                     std::function<void(bool)> action) {
+        Entry next{baseline_.scene,
+                   selection,
+                   baseline_.signature,
+                   std::move(action),
+                   selectionSnapshot(world, selection)};
+        next.assetOnly = true;
+        push(undo_, std::move(baseline_));
+        redo_.clear();
+        baseline_ = std::move(next);
+        error.clear();
+        return true;
     }
     static std::vector<TransformChange> transformChanges(const World& before, World& after) {
         std::vector<TransformChange> changes;

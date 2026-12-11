@@ -296,9 +296,6 @@ target_link_libraries(legacy_levels PUBLIC legacy_json legacy_audio legacy_low_m
                                     PRIVATE SDL3::SDL3)
 target_link_libraries(legacy_imgui PUBLIC legacy_json)
 
-# Alternate editor frontend; the default remains the existing ImGui UI.
-include(cmake/MyGUI.cmake)
-
 add_library(legacy_material_textures STATIC src/rendering/material_textures.cpp src/rendering/skybox_renderer.cpp)
 target_link_libraries(legacy_material_textures PUBLIC legacy_low_memory legacy_gl_resources)
 target_include_directories(legacy_material_textures PUBLIC src PRIVATE third_party/stb)
@@ -322,7 +319,6 @@ include(cmake/Luau.cmake)
 
 add_executable(LegacyEngine
   src/app/main.cpp
-  src/ui/mygui_frontend.cpp
   src/rendering/mesh.cpp
   src/physics/physics.cpp
   src/rendering/renderer.cpp
@@ -363,7 +359,7 @@ string(REGEX REPLACE "(..)" "0x\\1," LEGACY_ICON_BYTES "${LEGACY_ICON_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_icons.hpp" "#pragma once\ninline const unsigned char editorIconData[] = {${LEGACY_ICON_BYTES}};\n")
 target_include_directories(LegacyEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(legacy_scripting PUBLIC legacy_low_memory)
-target_link_libraries(LegacyEngine PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt legacy_imgui imguizmo legacy_mygui_opengl3 legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation glad)
+target_link_libraries(LegacyEngine PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt legacy_imgui imguizmo legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation glad)
 
 target_link_libraries(LegacyEngine PRIVATE legacy_game_export)
 
@@ -400,9 +396,6 @@ foreach(runtime_target LegacyEngine LegacyPlayer)
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:${runtime_target}>/data")
   endif()
 endforeach()
-
-# Optional Qt migration experiment; does not replace the shipping editor.
-include(cmake/QtEditor.cmake)
 
 # Opt-in CPU benchmark; not part of runtime packaging.
 option(LEGACY_BUILD_BENCHMARKS "Build CPU render-setup benchmarks" OFF)

@@ -5,7 +5,7 @@
 #include <fstream>
 #include <iomanip>
 
-// UI-independent codec shared by the ImGui and Qt editors. Does not construct
+// UI-independent codec shared by editor frontends. Does not construct
 // InputState (which would replace InputState::current) or touch input capture.
 namespace InputBindings {
 using Bindings = std::map<std::string, std::array<int, 3>>;

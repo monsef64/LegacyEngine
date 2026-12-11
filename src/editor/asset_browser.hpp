@@ -26,9 +26,22 @@
 #include <set>
 
 class AssetBrowser {
+    enum class DeleteKind { Trash, Permanent };
+    struct DeleteResult {
+        DeleteKind kind = DeleteKind::Trash;
+        std::filesystem::path root;
+        std::string path, error;
+        bool success = false, directory = false, selectedMoved = false;
+        std::vector<TrashFile> receipts;
+    };
     UntitledProjectAssets staging_;
     ProjectDialog extractPicker_;
     std::string extractingTexture_;
+    std::future<DeleteResult> deleteJob_;
+    std::string deletingPath_;
+    std::filesystem::path deletingRoot_;
+    DeleteKind deletingKind_ = DeleteKind::Trash;
+    bool permanentDeletePopupPending_ = false;
     struct ModelGroup {
         std::filesystem::file_time_type stamp{};
         unsigned revision = ~0u;
@@ -148,8 +161,97 @@ class AssetBrowser {
     bool importing() const {
         return importJob_.valid() || !importQueue_.empty();
     }
+    bool deleting() const {
+        return deleteJob_.valid();
+    }
+    bool busy() const {
+        return importing() || deleting();
+    }
+    void pollDelete(World& world, Entity selectedObject, EditorHistory* history) {
+        if (!deleteJob_.valid() ||
+            deleteJob_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return;
+        }
+        DeleteResult result;
+        result.kind = deletingKind_;
+        result.root = deletingRoot_;
+        result.path = deletingPath_;
+        try {
+            result = deleteJob_.get();
+        } catch (const std::exception& e) {
+            result.error = e.what();
+        } catch (...) {
+            result.error = "Asset deletion failed with an unknown error";
+        }
+        deletingPath_.clear();
+        deletingRoot_.clear();
+        listingUntil_ = 0;
+
+        if (result.kind == DeleteKind::Permanent) {
+            if (result.success) {
+                const auto inside = [&](const std::string& path) {
+                    return path == result.path ||
+                           path.rfind(result.path + "/", 0) == 0;
+                };
+                if (inside(currentFolder)) {
+                    currentFolder = std::filesystem::path(result.path)
+                                        .parent_path()
+                                        .generic_string();
+                }
+                if (inside(selected)) {
+                    clearAssetSelection();
+                }
+                preview.stop();
+                AssetChanges::publish(result.root, result.path);
+                assets.error.clear();
+                permanentDelete_.clear();
+                permanentRoot_.clear();
+                permanentDeletePopupPending_ = false;
+            } else {
+                assets.error = result.error.empty() ? "Permanent deletion failed" : result.error;
+                permanentDeletePopupPending_ = result.root == assets.root;
+            }
+            return;
+        }
+
+        if (!result.receipts.empty()) {
+            auto receipts = std::make_shared<std::vector<TrashFile>>(std::move(result.receipts));
+            const auto root = result.root;
+            auto action = [receipts, root](bool redo) { applyTrashTransition(*receipts, root, redo); };
+            try {
+                if (!history) {
+                    throw std::runtime_error("Asset deletion requires editor history");
+                }
+                history->recordAssetApplied(world, selectedObject, action);
+            } catch (const std::exception& e) {
+                try {
+                    applyTrashTransition(*receipts, root, false);
+                } catch (const std::exception& restoreError) {
+                    assets.error = std::string(e.what()) + "; recovery failed: " + restoreError.what();
+                    return;
+                }
+                assets.error = e.what();
+                return;
+            }
+            publishTrashChanges(*receipts, root);
+            if (result.selectedMoved) {
+                clearAssetSelection();
+                preview.stop();
+            }
+        }
+        if (!result.success) {
+            assets.error = result.error.empty() ? "Asset deletion failed" : result.error;
+            if (result.directory && result.root == assets.root) {
+                permanentDelete_ = result.path;
+                permanentRoot_ = result.root;
+                permanentDeletePopupPending_ = true;
+            }
+        } else {
+            assets.error.clear();
+        }
+    }
     void startNextImport() {
-        if (importJob_.valid() || importQueue_.empty()) {
+        if (deleting() || importJob_.valid() || importQueue_.empty()) {
             return;
         }
         auto request = std::move(importQueue_.front());
@@ -728,11 +830,14 @@ class AssetBrowser {
   public:
     // Uses the same reference-remapping and Trash/history machinery as the browser.
     void resolveExportConflict(World& world,
-                               EditorHistory& history,
-                               Entity selection,
+                               EditorHistory&,
+                               Entity,
                                const std::string& path,
                                const std::string& newName,
                                bool remove) {
+        if (busy()) {
+            throw std::runtime_error("Another asset operation is still running");
+        }
         if (path.empty() || embeddedAsset(path) ||
             std::filesystem::is_symlink(assets.root / path) ||
             !std::filesystem::is_regular_file(assets.resolve(path))) {
@@ -740,22 +845,13 @@ class AssetBrowser {
                                      path);
         }
         if (remove) {
-            auto receipt = std::make_shared<TrashFile>(assets.resolve(path));
-            const auto assetRoot = assets.root;
-            if (!history.performAsset(world, selection, [receipt, assetRoot, path](bool redo) {
-                    if (redo) {
-                        receipt->remove();
-                    } else {
-                        receipt->restore();
-                    }
-                    AssetChanges::publish(assetRoot, path);
-                })) {
-                throw std::runtime_error(history.error);
+            if (deleting()) {
+                throw std::runtime_error("Another asset operation is still running");
             }
-            if (selected == path) {
-                clearAssetSelection();
-            }
-            preview.stop();
+            // Preserve export-conflict semantics: remove only the exact file,
+            // not its model-owned sidecars or generated data directory.
+            startTrashDelete(path, false);
+            return;
         } else {
             const std::filesystem::path leaf(newName);
             if (leaf.empty() || leaf.has_parent_path() || leaf == "." || leaf == ".." ||
@@ -871,9 +967,30 @@ class AssetBrowser {
         }
 
         pollImports();
+        pollDelete(world, selectedObject, history);
         preview.update();
         lowResolutionPreviews_.beginFrame(assets);
-        if (ImGui::GetTime() >= selectionCheckAt_) {
+        if (deleting() && dockedEditor && !panelOpen[5]) {
+            const auto* viewport = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(
+                ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 14,
+                       viewport->WorkPos.y + 14),
+                ImGuiCond_Always,
+                ImVec2(1, 0));
+            ImGui::SetNextWindowBgAlpha(0.96f);
+            if (ImGui::Begin("Asset operation",
+                             nullptr,
+                             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration |
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+                                 ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing)) {
+                ImGui::TextUnformatted(deletingKind_ == DeleteKind::Trash
+                                           ? "Moving asset to Trash..."
+                                           : "Permanently deleting folder...");
+                ImGui::TextWrapped("%s", deletingPath_.c_str());
+            }
+            ImGui::End();
+        }
+        if (!deleting() && ImGui::GetTime() >= selectionCheckAt_) {
             selectionCheckAt_ = ImGui::GetTime() + 1.0;
             for (auto it = selectedAssets_.begin(); it != selectedAssets_.end();) {
                 if (!std::filesystem::exists(assetContainerPath(assets.resolve(*it)))) {
@@ -897,6 +1014,15 @@ class AssetBrowser {
                 ImGui::TextWrapped("%s", activeImportPath_.c_str());
                 ImGui::TextDisabled(
                     "One worker is converting and compressing meshes. Asset edits are paused.");
+                ImGui::End();
+                return;
+            }
+            if (deleting()) {
+                ImGui::TextUnformatted(deletingKind_ == DeleteKind::Trash
+                                           ? "Moving asset to Trash..."
+                                           : "Permanently deleting folder...");
+                ImGui::TextWrapped("%s", deletingPath_.c_str());
+                ImGui::TextDisabled("Filesystem work is running in the background.");
                 ImGui::End();
                 return;
             }
@@ -1661,131 +1787,18 @@ class AssetBrowser {
                 if (deleteRequested_) {
                     deleteRequested_ = false;
                     if (history && !selected.empty()) {
-                        auto receipts = std::make_shared<std::vector<TrashFile>>();
-                        receipts->emplace_back(assets.resolve(selected));
-                        if (modelAsset(selected)) {
-                            try {
-                                const auto docOwner = modelMetadata(assets, selected);
-                                const auto& doc = *docOwner;
-                                if (!doc.contains("embeddedAssets") && doc.contains("subAssets") &&
-                                    doc["subAssets"].is_array() &&
-                                    doc["subAssets"].size() <= 10000) {
-                                    std::set<std::string> included;
-                                    for (const auto& value : doc["subAssets"]) {
-                                        const auto child = value.get<std::string>();
-                                        if (child != selected && included.insert(child).second &&
-                                            std::filesystem::path(child).parent_path() ==
-                                                std::filesystem::path(selected).parent_path() &&
-                                            std::filesystem::path(child).filename().string().find(
-                                                "__") != std::string::npos &&
-                                            std::filesystem::is_regular_file(
-                                                assets.resolve(child))) {
-                                            receipts->emplace_back(assets.resolve(child));
-                                        }
-                                    }
-                                }
-                                std::string owned = doc.value("dataFolder", std::string{});
-                                if (owned.empty() && doc.value("version", 0) == 2 &&
-                                    doc.contains("parts") && !doc["parts"].empty()) {
-                                    const auto part = std::filesystem::path(
-                                        doc["parts"][0].at("mesh").get<std::string>());
-                                    const auto candidate = part.parent_path();
-                                    const auto parent =
-                                        std::filesystem::path(selected).parent_path();
-                                    if (candidate.parent_path() == parent &&
-                                        candidate.filename().string().rfind(
-                                            std::filesystem::path(selected).stem().string() +
-                                                "_data",
-                                            0) == 0) {
-                                        owned = candidate.generic_string();
-                                    }
-                                }
-                                if (!owned.empty() &&
-                                    std::filesystem::is_directory(assets.resolve(owned)) &&
-                                    std::filesystem::path(owned).parent_path() ==
-                                        std::filesystem::path(selected).parent_path() &&
-                                    !std::filesystem::path(owned).filename().empty() &&
-                                    owned != selected) {
-                                    // All generated part meshes must belong to this directory;
-                                    // never remove an arbitrary directory named in a damaged file.
-                                    bool ownsParts = doc.contains("parts") &&
-                                                     doc["parts"].is_array() &&
-                                                     !doc["parts"].empty();
-                                    if (ownsParts) {
-                                        for (const auto& part : doc["parts"]) {
-                                            const auto mesh = part.at("mesh").get<std::string>();
-                                            ownsParts &= mesh.rfind(owned + "/", 0) == 0;
-                                        }
-                                    }
-                                    if (ownsParts) {
-                                        receipts->emplace_back(assets.resolve(owned));
-                                    }
-                                }
-                            } catch (const std::exception&) { /* A damaged model itself can still be
-                                                                 deleted. */
-                            }
-                        }
-                        if (history->performAsset(
-                                world,
-                                selectedObject,
-                                [receipts, assetRoot = assets.root](bool redo) {
-                                    if (redo) {
-                                        std::size_t done = 0;
-                                        try {
-                                            for (auto& receipt : *receipts) {
-                                                receipt.remove();
-                                                ++done;
-                                            }
-                                        } catch (...) {
-                                            while (done) {
-                                                (*receipts)[--done].restore();
-                                            }
-                                            throw;
-                                        }
-                                    } else {
-                                        std::size_t done = 0;
-                                        try {
-                                            for (auto it = receipts->rbegin();
-                                                 it != receipts->rend();
-                                                 ++it) {
-                                                it->restore();
-                                                ++done;
-                                            }
-                                        } catch (...) {
-                                            for (std::size_t i = receipts->size() - done;
-                                                 i < receipts->size();
-                                                 ++i) {
-                                                (*receipts)[i].remove();
-                                            }
-                                            throw;
-                                        }
-                                    }
-                                    for (const auto& receipt : *receipts) {
-                                        AssetChanges::publish(
-                                            assetRoot,
-                                            receipt.original
-                                                .lexically_relative(
-                                                    std::filesystem::absolute(assetRoot))
-                                                .generic_string());
-                                    }
-                                })) {
-
-                            clearAssetSelection();
-                            preview.stop();
-                        } else {
-                            assets.error = history->error;
-                            // A failed Trash move is never silently converted into data loss.
-                            const auto folder = assets.resolve(selected);
-                            if (std::filesystem::is_directory(folder) &&
-                                !std::filesystem::is_symlink(folder)) {
-                                permanentDelete_ = selected;
-                                permanentRoot_ = assets.root;
-                                ImGui::OpenPopup("Permanently delete folder?");
-                            }
+                        try {
+                            startTrashDelete(selected);
+                        } catch (const std::exception& e) {
+                            assets.error = e.what();
                         }
                     } else {
                         assets.error = "Asset deletion requires editor history";
                     }
+                }
+                if (permanentDeletePopupPending_) {
+                    permanentDeletePopupPending_ = false;
+                    ImGui::OpenPopup("Permanently delete folder?");
                 }
                 if (ImGui::BeginPopupModal(
                         "Permanently delete folder?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -1798,30 +1811,7 @@ class AssetBrowser {
                             if (permanentDelete_.empty() || embeddedAsset(permanentDelete_)) {
                                 throw std::runtime_error("Invalid folder");
                             }
-                            const auto folder = assets.resolve(permanentDelete_);
-                            if (folder == std::filesystem::weakly_canonical(assets.root) ||
-                                !std::filesystem::is_directory(folder) ||
-                                std::filesystem::is_symlink(folder)) {
-                                throw std::runtime_error("Folder changed; deletion cancelled");
-                            }
-                            std::filesystem::remove_all(folder);
-                            auto inside = [&](const std::string& path) {
-                                return path == permanentDelete_ ||
-                                       path.rfind(permanentDelete_ + "/", 0) == 0;
-                            };
-
-                            if (inside(currentFolder)) {
-                                currentFolder = std::filesystem::path(permanentDelete_)
-                                                    .parent_path()
-                                                    .generic_string();
-                            }
-                            if (inside(selected)) {
-                                clearAssetSelection();
-                            }
-                            preview.stop();
-                            AssetChanges::publish(assets.root, permanentDelete_);
-                            assets.error.clear();
-                            permanentDelete_.clear();
+                            startPermanentDelete(permanentDelete_);
                             ImGui::CloseCurrentPopup();
                         } catch (const std::exception& e) {
                             assets.error = e.what();
@@ -1831,6 +1821,8 @@ class AssetBrowser {
                     ImGui::SameLine();
                     if (ImGui::Button("Cancel")) {
                         permanentDelete_.clear();
+                        permanentRoot_.clear();
+                        permanentDeletePopupPending_ = false;
                         ImGui::CloseCurrentPopup();
                     }
                     ImGui::EndPopup();
@@ -1929,6 +1921,219 @@ class AssetBrowser {
     }
 
   private:
+    static std::vector<TrashFile> collectTrashReceipts(const AssetManager& manager,
+                                                       const std::string& selected,
+                                                       bool includeModelOwned) {
+        if (selected.empty() || embeddedAsset(selected)) {
+            throw std::runtime_error("Invalid asset");
+        }
+        std::vector<TrashFile> receipts;
+        receipts.emplace_back(manager.resolve(selected));
+        if (!includeModelOwned || !modelAsset(selected)) {
+            return receipts;
+        }
+        try {
+            const auto docOwner = modelMetadata(manager, selected);
+            const auto& doc = *docOwner;
+            if (!doc.contains("embeddedAssets") && doc.contains("subAssets") &&
+                doc["subAssets"].is_array() && doc["subAssets"].size() <= 10000) {
+                std::set<std::string> included;
+                for (const auto& value : doc["subAssets"]) {
+                    const auto child = value.get<std::string>();
+                    if (child != selected && included.insert(child).second &&
+                        std::filesystem::path(child).parent_path() ==
+                            std::filesystem::path(selected).parent_path() &&
+                        std::filesystem::path(child).filename().string().find("__") !=
+                            std::string::npos &&
+                        std::filesystem::is_regular_file(manager.resolve(child))) {
+                        receipts.emplace_back(manager.resolve(child));
+                    }
+                }
+            }
+            std::string owned = doc.value("dataFolder", std::string{});
+            if (owned.empty() && doc.value("version", 0) == 2 && doc.contains("parts") &&
+                !doc["parts"].empty()) {
+                const auto part = std::filesystem::path(doc["parts"][0].at("mesh").get<std::string>());
+                const auto candidate = part.parent_path();
+                const auto parent = std::filesystem::path(selected).parent_path();
+                if (candidate.parent_path() == parent &&
+                    candidate.filename().string().rfind(
+                        std::filesystem::path(selected).stem().string() + "_data",
+                        0) == 0) {
+                    owned = candidate.generic_string();
+                }
+            }
+            if (!owned.empty() && std::filesystem::is_directory(manager.resolve(owned)) &&
+                std::filesystem::path(owned).parent_path() ==
+                    std::filesystem::path(selected).parent_path() &&
+                !std::filesystem::path(owned).filename().empty() && owned != selected) {
+                // Only remove a generated folder when every declared part belongs
+                // to it; never trust an arbitrary directory in a damaged manifest.
+                bool ownsParts = doc.contains("parts") && doc["parts"].is_array() &&
+                                 !doc["parts"].empty();
+                if (ownsParts) {
+                    for (const auto& part : doc["parts"]) {
+                        const auto mesh = part.at("mesh").get<std::string>();
+                        ownsParts &= mesh.rfind(owned + "/", 0) == 0;
+                    }
+                }
+                if (ownsParts) {
+                    receipts.emplace_back(manager.resolve(owned));
+                }
+            }
+        } catch (const std::exception&) {
+            // A damaged model can still be deleted; preserve any individually
+            // validated generated assets found before parsing failed.
+        }
+        return receipts;
+    }
+    static bool trashDestinationExists(const TrashFile& receipt) {
+        return receipt.movedToTrash;
+    }
+    static void publishTrashChanges(const std::vector<TrashFile>& receipts,
+                                    const std::filesystem::path& root) {
+        const auto absoluteRoot = std::filesystem::absolute(root);
+        for (const auto& receipt : receipts) {
+            AssetChanges::publish(
+                root, receipt.original.lexically_relative(absoluteRoot).generic_string());
+        }
+    }
+    static void applyTrashTransition(std::vector<TrashFile>& receipts,
+                                     const std::filesystem::path& root,
+                                     bool redo) {
+        if (redo) {
+            std::size_t done = 0;
+            try {
+                for (auto& receipt : receipts) {
+                    receipt.remove();
+                    ++done;
+                }
+            } catch (...) {
+                while (done) {
+                    receipts[--done].restore();
+                }
+                throw;
+            }
+        } else {
+            std::size_t done = 0;
+            try {
+                for (auto it = receipts.rbegin(); it != receipts.rend(); ++it) {
+                    it->restore();
+                    ++done;
+                }
+            } catch (...) {
+                for (std::size_t i = receipts.size() - done; i < receipts.size(); ++i) {
+                    receipts[i].remove();
+                }
+                throw;
+            }
+        }
+        publishTrashChanges(receipts, root);
+    }
+    static DeleteResult runTrashDelete(AssetManager manager,
+                                       std::string path,
+                                       bool includeModelOwned) {
+        DeleteResult result;
+        result.kind = DeleteKind::Trash;
+        result.root = manager.root;
+        result.path = path;
+        try {
+            const auto primary = manager.resolve(path);
+            result.directory = std::filesystem::is_directory(primary) &&
+                               !std::filesystem::is_symlink(primary);
+            result.receipts = collectTrashReceipts(manager, path, includeModelOwned);
+            std::size_t done = 0;
+            try {
+                for (auto& receipt : result.receipts) {
+                    receipt.remove();
+                    ++done;
+                }
+                result.success = true;
+                result.selectedMoved = done > 0 && result.receipts.front().original == primary;
+            } catch (const std::exception& e) {
+                std::string rollbackError;
+                while (done) {
+                    try {
+                        result.receipts[--done].restore();
+                    } catch (const std::exception& restoreError) {
+                        if (!rollbackError.empty()) {
+                            rollbackError += "; ";
+                        }
+                        rollbackError += restoreError.what();
+                    }
+                }
+                std::vector<TrashFile> remaining;
+                for (const auto& receipt : result.receipts) {
+                    if (trashDestinationExists(receipt)) {
+                        remaining.push_back(receipt);
+                        result.selectedMoved |= receipt.original == primary;
+                    }
+                }
+                result.receipts = std::move(remaining);
+                result.error = e.what();
+                if (!rollbackError.empty()) {
+                    result.error += "; rollback incomplete: " + rollbackError;
+                }
+            }
+        } catch (const std::exception& e) {
+            result.error = e.what();
+        } catch (...) {
+            result.error = "Asset deletion failed with an unknown error";
+        }
+        return result;
+    }
+    static DeleteResult runPermanentDelete(AssetManager manager, std::string path) {
+        DeleteResult result;
+        result.kind = DeleteKind::Permanent;
+        result.root = manager.root;
+        result.path = path;
+        try {
+            if (path.empty() || embeddedAsset(path)) {
+                throw std::runtime_error("Invalid folder");
+            }
+            const auto folder = manager.resolve(path);
+            if (folder == std::filesystem::weakly_canonical(manager.root) ||
+                !std::filesystem::is_directory(folder) || std::filesystem::is_symlink(folder)) {
+                throw std::runtime_error("Folder changed; deletion cancelled");
+            }
+            result.directory = true;
+            std::filesystem::remove_all(folder);
+            result.success = true;
+        } catch (const std::exception& e) {
+            result.error = e.what();
+        } catch (...) {
+            result.error = "Permanent deletion failed with an unknown error";
+        }
+        return result;
+    }
+    void startTrashDelete(const std::string& path, bool includeModelOwned = true) {
+        if (busy()) {
+            throw std::runtime_error("Another asset operation is still running");
+        }
+        const AssetManager snapshot = assets;
+        auto job = std::async(std::launch::async, [snapshot, path, includeModelOwned] {
+            return runTrashDelete(snapshot, path, includeModelOwned);
+        });
+        deletingPath_ = path;
+        deletingRoot_ = assets.root;
+        deletingKind_ = DeleteKind::Trash;
+        deleteJob_ = std::move(job);
+        preview.stop();
+    }
+    void startPermanentDelete(const std::string& path) {
+        if (busy()) {
+            throw std::runtime_error("Another asset operation is still running");
+        }
+        const AssetManager snapshot = assets;
+        auto job = std::async(std::launch::async, [snapshot, path] {
+            return runPermanentDelete(snapshot, path);
+        });
+        deletingPath_ = path;
+        deletingRoot_ = assets.root;
+        deletingKind_ = DeleteKind::Permanent;
+        deleteJob_ = std::move(job);
+        permanentDeletePopupPending_ = false;
+    }
     void createFolder() {
         try {
             selected = assets.createFolder(currentFolder);

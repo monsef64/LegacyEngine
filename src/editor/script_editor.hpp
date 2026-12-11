@@ -451,7 +451,7 @@ class ScriptEditor {
     void show() {
         visible = true;
     }
-    void draw(const AssetManager& assets) {
+    void draw(const AssetManager& assets, bool allowEdits = true) {
         if (checking.valid() &&
             checking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             try {
@@ -489,6 +489,7 @@ class ScriptEditor {
         if (visible) {
             ImGui::SetNextWindowSize({960, 700}, ImGuiCond_FirstUseEver);
             if (ImGui::Begin("Script Editor", &visible, ImGuiWindowFlags_MenuBar)) {
+                ImGui::BeginDisabled(!allowEdits);
                 if (!error.empty()) {
                     ImGui::TextWrapped("%s", error.c_str());
                     if (ImGui::SmallButton("Dismiss")) {
@@ -522,7 +523,9 @@ class ScriptEditor {
                                 (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
                                  ImGui::GetIO().KeyCtrl &&
                                  ImGui::IsKeyPressed(ImGuiKey_S, false))) {
-                                save(*doc);
+                                if (allowEdits) {
+                                    save(*doc);
+                                }
                             }
                             ImGui::SameLine();
                             if (ImGui::Button("Undo")) {
@@ -585,7 +588,10 @@ class ScriptEditor {
                             if (editorCodeFont) {
                                 ImGui::PushFont(editorCodeFont, fontSize_);
                             }
+                            const bool wasReadOnly = doc->editor.IsReadOnlyEnabled();
+                            doc->editor.SetReadOnlyEnabled(wasReadOnly || !allowEdits);
                             doc->editor.Render("Source", {0, 0});
+                            doc->editor.SetReadOnlyEnabled(wasReadOnly);
                             if (editorCodeFont) {
                                 ImGui::PopFont();
                             }
@@ -637,6 +643,7 @@ class ScriptEditor {
                     ImGui::EndTabBar();
                 }
                 ImGui::EndChild();
+                ImGui::EndDisabled();
             }
             ImGui::End();
         }
@@ -653,6 +660,7 @@ class ScriptEditor {
                 "Unsaved script changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(exitDialog ? "Save script buffers before exiting?"
                                               : "Save this script before closing?");
+            ImGui::BeginDisabled(!allowEdits);
             auto finish = [&] {
                 if (exitDialog) {
                     exitReady = true;
@@ -689,6 +697,7 @@ class ScriptEditor {
                 }
                 finish();
             }
+            ImGui::EndDisabled();
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) {
                 closeId = 0;

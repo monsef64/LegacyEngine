@@ -23,17 +23,22 @@ stage.mkdir()
 # Preserve paths within fetched projects; discard implementation sources and build
 # products other than headers/libraries. CMake exports point to these same paths.
 allowed = {'.h', '.hpp', '.hh', '.hxx', '.inl', '.inc', '.a', '.lib', '.dll', '.so', '.dylib', '.cmake'}
-for source in (build / '_deps').rglob('*'):
-    if not source.is_file():
+# Limit SDK contents to dependencies in the current engine graph. Reused CMake
+# build trees can retain fetched projects after they are no longer configured.
+sdk_projects = {'imgui', 'imguizmo', 'jolt', 'meshoptimizer', 'recastnavigation', 'sdl3', 'zlib', 'zstd'}
+dependency_root = build / '_deps'
+for source in dependency_root.rglob('*'):
+    relative = source.relative_to(dependency_root)
+    project = relative.parts[0].split('-', 1)[0]
+    if project not in sdk_projects or not source.is_file():
         continue
     if source.name != 'imgui_impl_opengl3.cpp' and source.suffix.lower() not in allowed and not source.name.lower().startswith(('license', 'copying', 'copyright')):
         continue
-    destination = stage / '_deps' / source.relative_to(build / '_deps')
+    destination = stage / '_deps' / relative
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination)
-# The engine-owned ImGui and MyGUI frontend libraries are deliberately outside _deps.
-for pattern in ('*legacy_imgui_core*.a', '*legacy_imgui_core*.lib',
-                '*legacy_mygui*.a', '*legacy_mygui*.lib'):
+# The engine-owned ImGui core library is deliberately outside _deps.
+for pattern in ('*legacy_imgui_core*.a', '*legacy_imgui_core*.lib'):
     for source in build.rglob(pattern):
         destination = stage / source.relative_to(build)
         destination.parent.mkdir(parents=True, exist_ok=True)

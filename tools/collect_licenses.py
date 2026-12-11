@@ -54,10 +54,6 @@ for folder, filename, target in [
     ('imgui', 'LICENSE.txt', 'DearImGui.txt'), ('imguizmo', 'LICENSE', 'ImGuizmo.txt'),
     ('meshoptimizer', 'LICENSE.md', 'meshoptimizer.txt'), ('recastnavigation', 'License.txt', 'RecastNavigation.txt')]:
     copy(dependency_root / '_deps' / (folder + '-src') / filename, target)
-copy(dependency_root / '_deps/legacy_mygui-src/COPYING.MIT', 'MyGUI.txt')
-copy(dependency_root / '_deps/legacy_mygui_pugixml-src/LICENSE.md', 'pugixml.txt')
-copy(dependency_root / '_deps/legacy_mygui_utf8cpp-src/LICENSE', 'utf8cpp.txt')
-copy(ROOT / 'data/mygui/DejaVu-LICENSE.txt', 'DejaVu.txt')
 # New SDKs keep zlib as a standalone dependency. The checked-in zlib notice
 # also covers legacy SDKs whose archive stores the same ABI under a former importer.
 zlib_notice = dependency_root / '_deps/zlib-src/LICENSE'

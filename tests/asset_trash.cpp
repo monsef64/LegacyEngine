@@ -1,6 +1,7 @@
 #include "editor/asset_browser.hpp"
 #include "editor/level_objects.hpp"
 #include <cassert>
+#include <thread>
 
 int main() {
 #if defined(__linux__)
@@ -41,14 +42,14 @@ int main() {
     // UI: list/grid both draw; F2/Delete require Assets focus and do not prompt.
     AssetBrowser browser;browser.assets.root=temp/"Assets";browser.selected="Tile.lua";
     {std::ofstream out(temp/"Assets"/"Tile.lua");out<<"print(1)";}
-    ScriptEditor scripts;EditorHistory uiHistory(world,object);
+    EditorHistory uiHistory(world,object);
     ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;
     io.DisplaySize=ImVec2(1000,700);io.DeltaTime=1.0f/60;io.Fonts->Build();
     auto frame=[&](bool assetsFocus) {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(10,10));ImGui::SetNextWindowSize(ImVec2(650,480));
         if(assetsFocus)ImGui::SetNextWindowFocus();
-        browser.draw(nullptr,world,object,scripts,true,&uiHistory);
+        browser.draw(nullptr,world,object,true,&uiHistory);
         ImGui::SetNextWindowPos(ImVec2(700,10));ImGui::SetNextWindowSize(ImVec2(200,200));
         if(!assetsFocus)ImGui::SetNextWindowFocus();
         ImGui::Begin("Other panel");ImGui::TextUnformatted("Focus isolation");ImGui::End();
@@ -62,7 +63,22 @@ int main() {
     assert(ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId));
     io.AddKeyEvent(ImGuiKey_F2,false);io.AddKeyEvent(ImGuiKey_Escape,true);frame(true);
     io.AddKeyEvent(ImGuiKey_Escape,false);frame(true);frame(true);
-    io.AddKeyEvent(ImGuiKey_Delete,true);frame(true);
+    browser.selected="Tile.lua";
+    io.AddKeyEvent(ImGuiKey_Delete,true);
+    const auto deleteStarted = std::chrono::steady_clock::now();
+    frame(true);
+    const auto deleteDispatch = std::chrono::steady_clock::now() - deleteStarted;
+    assert(deleteDispatch < std::chrono::milliseconds(250));
+    assert(browser.deleting()); // The UI schedules work instead of doing filesystem I/O inline.
+    frame(true); // Another ImGui frame can be built while the worker owns the Trash operation.
+    for (int i = 0; browser.deleting() && i < 5000; ++i) {
+        browser.pollDelete(world, object, &uiHistory);
+        if (browser.deleting()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+    browser.pollDelete(world, object, &uiHistory);
+    assert(!browser.deleting());
     assert(!std::filesystem::exists(temp/"Assets"/"Tile.lua"));
     assert(!ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId));
     assert(uiHistory.undo(world,selection));assert(std::filesystem::exists(temp/"Assets"/"Tile.lua"));

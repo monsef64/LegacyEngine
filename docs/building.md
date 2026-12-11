@@ -2,12 +2,9 @@
 Requires a C++17 compiler, CMake 3.20+, Git and platform development libraries.
 Supported desktop platforms are Linux and Windows; macOS builds are not supported,
 and CMake rejects Darwin targets.
-CMake fetches SDL3 (if not installed), Jolt, Dear ImGui, ImGuizmo, and the pinned
-MyGUI 3.5.5 frontend with pugixml/UTF8-CPP. MyGUI's upstream build requires CMake
-3.22, so this project compiles its pinned upstream source lists directly to retain
-the engine's CMake 3.20 minimum. Luau uses [pinned precompiled SDKs](luau-prebuilt.md)
-for the supported Linux/MinGW-w64 x64 platforms; normal engine builds do not clone
-or compile upstream Luau.
+CMake fetches SDL3 (if not installed), Jolt, Dear ImGui and ImGuizmo. Luau uses
+[pinned precompiled SDKs](luau-prebuilt.md) for the supported Linux/MinGW-w64 x64
+platforms; normal engine builds do not clone or compile upstream Luau.
 Use the SDK's GCC major or newer on Linux (exact major on MinGW), or provide a compatible prebuilt
 `LEGACY_LUAU_ROOT` for an offline/custom toolchain.
 GLAD, Roboto/Font Awesome fonts, miniaudio, simdjson, nlohmann/json and stb_image
@@ -22,14 +19,9 @@ cmake --build build --target LegacyEngine LegacyPlayer --parallel 2
 ./build/LegacyEngine
 ```
 
-Convenience wrappers for these commands live in `scripts/`:
-`scripts/build-engine.sh` builds the ImGui editor/player and
-`scripts/build-qt-editor.sh` builds the native Qt editor. Both default to
-source dependencies and accept `--prebuilt`, `--jobs`, `--clean` and `--run`;
-see [`scripts/README.md`](../scripts/README.md). The alternate MyGUI launcher/editor
-can be selected with `./build/LegacyEngine --mygui`; its smoke path is
-`./build/LegacyEngine --mygui --smoke-test`. The default launch remains the existing
-ImGui editor.
+The `scripts/build-engine.sh` convenience wrapper builds the editor/player and
+accepts `--prebuilt`, `--jobs`, `--clean` and `--run`; see
+[`scripts/README.md`](../scripts/README.md).
 
 Use `-DLEGACY_VENDORED_SDL=ON` to force a static vendored SDL build.
 A graphical session and an OpenGL 3.3-capable driver are required at runtime.
@@ -61,8 +53,6 @@ archives include it. Keep that directory beside the engine when moving binaries;
 shader files are loaded from the executable's directory, not the working directory.
 Missing shader data is reported as an initialization/render error. Edit these
 files and rebuild to refresh the runtime copy; no C++ shader strings are maintained.
-The alternate MyGUI frontend also loads the packaged `data/mygui/` skin, pointer,
-font atlas and OpenGL shaders. Keep the full `data/` directory with the executable.
 
 ## Offline scripting reference
 
@@ -332,10 +322,9 @@ manager-specific spellings; filenames retain the original release version.
 
 Source models use standalone OBJ, FBX (ufbx), M3D and VOX decoders. Assimp and
 glTF/GLB source import are not enabled. Source builds fetch standalone zlib for
-engine documents. Prebuilt SDK production/download uses
-`dependencies-mygui-v2`; this frontend's binary SDK must be published by the
-Dependency libraries workflow before `PRECOMPILED_LIBS=ON` can use it. Clear stale
-SDK path/URL/hash overrides when switching dependency sets.
+engine documents. Prebuilt SDK mode downloads the immutable
+`dependencies-model-loaders-v1` package. Clear stale SDK path/URL/hash overrides
+when switching dependency sets.
 Geometry residency is demand-driven, not proactively loaded for every scene model.
 See [model formats and boundaries](models.md#format-specific-loaders-assimp-replacement).
 No builds or tests were run for this migration.

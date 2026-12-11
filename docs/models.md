@@ -371,8 +371,7 @@ static streamed mesh or LOD. Skin input uploads occur when needed for animation.
 Normal GPU rendering/skinning, bounded render-thread transfers, unload cleanup,
 and the asynchronous viewer loading-state fix remain in place.
 
-The last standalone source decoders are restored: OBJ, FBX (ufbx), M3D and VOX.
-Assimp and glTF/GLB import are removed again. The dependency producer/consumer now
-uses `dependencies-mygui-v2` to avoid collisions with historical SDK releases; the
-MyGUI-enabled SDK must be built and published separately before binary-SDK mode is
-available for this dependency set.
+The current standalone source decoders are OBJ, FBX (ufbx), M3D and VOX. Assimp
+and glTF/GLB import are not enabled. Binary-SDK mode uses the immutable
+`dependencies-model-loaders-v1` package, which contains the engine's shared
+precompiled dependencies.

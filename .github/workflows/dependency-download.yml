@@ -5,8 +5,7 @@ on:
   push:
     branches-ignore: [main]
     paths:
-      - cmake/dependency-packages.json
-      - cmake/dependency-packages-v4.json
+      - cmake/dependency-packages-model-loaders-v1.json
       - patches/jolt/**
       - scripts/patch_jolt.py
       - cmake/PrecompiledLibraries.cmake

@@ -1,10 +1,8 @@
-> **Model-loader migration:** current engine code uses vendored tinyobj_loader_c,
-> ufbx, m3d.h and vox_loader. It no longer requires or links an Assimp target.
-> New SDK producer builds fetch standalone zlib 1.3.1. Previously published SDKs
-> listed below may still contain unused Assimp archives; the consumer only uses
-> their zlib/native dependencies. They are historical artifacts, not evidence
-> that the replacement loaders have been built or validated. New SDK artifacts
-> require a producer build/publication; none was run for this migration.
+> **Model-loader scope:** the engine uses vendored tinyobj_loader_c, ufbx, m3d.h
+> and vox_loader; it does not require or link Assimp. The selected
+> `dependencies-model-loaders-v1` SDK includes standalone zlib 1.3.1 and the
+> matching shared libraries. Older releases may contain unused Assimp archives.
+> Producer checks validate dependency linkage, not runtime model-decoder behavior.
 
 # Precompiled dependency libraries
 
@@ -18,12 +16,13 @@ cmake --build build --parallel 2
 ```
 
 No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
-or Windows MSYS2 MINGW64/MSVCRT and downloads the `dependencies-mygui-v2` release archive once published. Until then use a source build (`PRECOMPILED_LIBS=OFF`).
-SHA256 is checked before extraction. Checked-in digests take precedence; for the
-initial publication, checksums are retrieved from the same publisher's immutable
-HTTPS release asset. Missing/incomplete publications fail clearly; they never
-fall back to cloning/building dependencies. Use a new build directory when
-switching source/binary modes, or remove the old CMake cache.
+or Windows MSYS2 MINGW64/MSVCRT and downloads the published
+`dependencies-model-loaders-v1` archive. SHA256 is checked before extraction.
+Checked-in digests take precedence; when the package manifest has no digest,
+checksums are retrieved from the same publisher's immutable HTTPS release asset.
+Missing/incomplete publications fail clearly; they never fall back to
+cloning/building dependencies. Use a new build directory when switching
+source/binary modes, or remove the old CMake cache.
 
 **Previous release (incompatible with the memory fork):** [dependency SDK v3](https://github.com/monsef64/LegacyEngine/releases/tag/dependencies-v3).
 All three producer jobs and relocated editor/player link checks passed in
@@ -58,9 +57,11 @@ Producer source/build trees are then hidden and a clean consumer must link both
 LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automated
 tests or test targets are used.
 
-After all platforms succeed, the workflow publishes archives and SHA256SUMS.txt
-to the new immutable `dependencies-mygui-v2` GitHub release. It never overwrites a published
-version; dependency/ABI changes require bumping the release tag and rebuilding.
+After all platforms succeed, the workflow prepares platform archives and
+SHA256SUMS.txt. The published `dependencies-model-loaders-v1` release is
+immutable; the publisher leaves an existing tag untouched. Dependency/ABI
+changes require bumping the SDK tag in both `cmake/PrecompiledLibraries.cmake`
+and `.github/workflows/dependency-libraries.yml`, then rebuilding all platforms.
 
 ## SDK provider contract, format 1
 
@@ -108,9 +109,6 @@ Required imported target names:
 | libzstd_static | 1.5.7 |
 | legacy_imgui_core | ImGui 1.92.5-docking core + imgui_impl_sdl3.cpp |
 | imguizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 |
-| legacy_mygui_pugixml | pugixml 1.16, static |
-| legacy_mygui_engine | MyGUI 3.5.5 engine, static; UTF8-CPP 4.1.1 headers |
-| legacy_mygui_opengl3 | MyGUI 3.5.5 OpenGL3 platform |
 | Luau.VM, Luau.Compiler, Luau.Ast, Luau.Common | 97b2f4bf9cd935bed666f3e643a3b749b4d22f38 |
 
 Include any additional transitive targets (for example Luau.Bytecode). Each target
