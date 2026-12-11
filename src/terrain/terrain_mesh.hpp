@@ -5,6 +5,7 @@ namespace Terrains {
 struct Vertex {
     Vec3 position, normal;
     std::array<float, 4> weights;
+    std::array<float, 2> lightmapUV;
 };
 inline MeshOwnedArray<Vertex> chunk(const Data& d, int cx, int cz, int step) {
     MeshOwnedArray<Vertex> out;
@@ -14,7 +15,11 @@ inline MeshOwnedArray<Vertex> chunk(const Data& d, int cx, int cz, int step) {
     const auto cells = std::size_t(chunkCells / step);
     out.reserve(cells * cells * 6);
     auto vertex = [&](int x, int z) {
-        return Vertex{point(d, x, z), normal(d, x, z), d.weights[z * d.resolution + x]};
+        const float last = float(d.resolution - 1);
+        return Vertex{point(d, x, z),
+                      normal(d, x, z),
+                      d.weights[z * d.resolution + x],
+                      {x / last, z / last}};
     };
     auto tri = [&](Vertex a, Vertex b, Vertex c) {
         out.push_back(a);

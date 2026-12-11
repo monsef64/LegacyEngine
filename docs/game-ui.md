@@ -1,7 +1,7 @@
 # Gameplay UI Designer
 
-LegacyEngine stores screen-space gameplay UI with each scene and draws it with
-Dear ImGui in editor Play mode and exported games. Open **Windows → UI Designer**
+LegacyEngine stores screen-space gameplay UI with each scene and renders it with
+RmlUi in editor Play mode and exported games. Open **Windows → UI Designer**
 to create a UI Canvas. Its **2D Mode** is the authoring view; **3D Mode** hides the
 canvas in the editor without changing how the game renders it.
 
@@ -12,6 +12,8 @@ size the canvas to the current game view or display. Drag Panel, Text, Button,
 Checkbox, or Slider from the palette onto the canvas. Select an element in the
 canvas or hierarchy to edit its name, text, type, anchor, position, size, colors,
 font size, visibility, enabled/input-blocking state, value, and event names.
+An optional background image path is relative to the project's `Assets` directory;
+images are decoded by the engine and can also be embedded in an exported game package.
 
 The nine anchors are left-top, left-middle, left-bottom, middle-top, center,
 middle-bottom, right-top, right-middle, and right-bottom. Position is an offset

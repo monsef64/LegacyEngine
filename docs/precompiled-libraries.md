@@ -1,7 +1,7 @@
 > **Model-loader scope:** the engine uses vendored tinyobj_loader_c, ufbx, m3d.h
 > and vox_loader; it does not require or link Assimp. The selected
-> `dependencies-model-loaders-v1` SDK includes standalone zlib 1.3.1 and the
-> matching shared libraries. Older releases may contain unused Assimp archives.
+> `dependencies-model-loaders-v2` SDK includes standalone zlib 1.3.1, RmlUi 6.2,
+> and static FreeType. Older releases may contain unused Assimp archives.
 > Producer checks validate dependency linkage, not runtime model-decoder behavior.
 
 # Precompiled dependency libraries
@@ -17,7 +17,7 @@ cmake --build build --parallel 2
 
 No SDK path is required. CMake selects Linux x86_64 GCC, Windows MSYS2 UCRT64,
 or Windows MSYS2 MINGW64/MSVCRT and downloads the published
-`dependencies-model-loaders-v1` archive. SHA256 is checked before extraction.
+`dependencies-model-loaders-v2` archive. SHA256 is checked before extraction.
 Checked-in digests take precedence; when the package manifest has no digest,
 checksums are retrieved from the same publisher's immutable HTTPS release asset.
 Missing/incomplete publications fail clearly; they never fall back to
@@ -54,11 +54,11 @@ the same dependency versions/options as the engine with physics IPO disabled.
 `tools/package_dependencies.py` packages matching headers, generated headers,
 archives and licenses, relocates the exported CMake targets, and bundles Luau.
 Producer source/build trees are then hidden and a clean consumer must link both
-LegacyEngine and LegacyPlayer against the relocated SDK before upload. No automated
-tests or test targets are used.
+LegacyEngine and LegacyPlayer against the relocated SDK before upload. This
+producer check validates packaging and linkage, not runtime model-decoder behavior.
 
 After all platforms succeed, the workflow prepares platform archives and
-SHA256SUMS.txt. The published `dependencies-model-loaders-v1` release is
+SHA256SUMS.txt. The published `dependencies-model-loaders-v2` release is
 immutable; the publisher leaves an existing tag untouched. Dependency/ABI
 changes require bumping the SDK tag in both `cmake/PrecompiledLibraries.cmake`
 and `.github/workflows/dependency-libraries.yml`, then rebuilding all platforms.
@@ -108,6 +108,9 @@ Required imported target names:
 | zlibstatic | Standalone zlib 1.3.1 |
 | libzstd_static | 1.5.7 |
 | legacy_imgui_core | ImGui 1.92.5-docking core + imgui_impl_sdl3.cpp |
+| Core (`RmlUi::Core` alias) | RmlUi 6.2 Core, static |
+| freetype | FreeType 2.13.3, static, optional codecs disabled |
+| legacy_rmlui_platform | RmlUi 6.2 SDL3 and patched GL3 backends |
 | imguizmo | 105e4fde45e4e74aae8973d98750820ef7aca7e2 |
 | Luau.VM, Luau.Compiler, Luau.Ast, Luau.Common | 97b2f4bf9cd935bed666f3e643a3b749b4d22f38 |
 
@@ -130,19 +133,24 @@ set_target_properties(meshoptimizer PROPERTIES
 
 The engine's custom OpenGL ImGui backend remains engine source, separate from
 `legacy_imgui_core`; do not include `src/ui/imgui_opengl3.cpp` in the SDK archive.
-ImGuizmo links against the core, not the engine's UI wrapper. Zlib/zstd include
-paths must be public on their imported targets. Published SDKs import their bundled Luau, without downloading the separate Luau package.
+The RmlUi SDL3/GL3 platform adapters are exported as `legacy_rmlui_platform`,
+while the Gameplay UI runtime wrapper remains engine source. ImGuizmo links
+against the ImGui core, not the engine's UI wrapper. Zlib/zstd include paths
+must be public on their imported targets. Published SDKs import their bundled
+Luau, without downloading the separate Luau package.
 Custom SDKs may omit Luau to use the existing separate pinned Luau downloader.
 
 ## Manual verification
 
-No automated tests or test targets are added. Configuration rejects an
-unavailable release, invalid hash, incompatible metadata, missing target or non-imported
-target before dependency source configuration. A matching SDK still requires a
-real editor/player link and desktop launch on each supported platform; metadata
-validation is not an ABI compatibility proof. All three full SDKs passed
-editor/player link verification on GitHub Actions.
-Desktop launches remain unverified.
+Configuration rejects an unavailable release, invalid hash, incompatible
+metadata, missing target or non-imported target before dependency source
+configuration. A matching SDK still requires a real editor/player link and
+desktop launch on each supported platform; metadata validation is not an ABI
+compatibility proof. The optional `legacy_validate_gameplay_ui_gl` target checks
+RmlUi rendering into a non-default framebuffer and requires a usable OpenGL
+context. It is deliberately excluded from the CPU validation aggregate. The v2
+SDK producer workflow must verify editor/player links on all supported platforms
+before publication; desktop application launches remain unverified.
 
 Configuration-only manual checks completed in this checkout: no-SDK error and
 missing-target error were confirmed; a deliberately synthetic SDK containing

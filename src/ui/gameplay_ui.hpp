@@ -5,9 +5,8 @@
 #include <string>
 #include <vector>
 
-// Persistent, screen-space UI authored in the editor and drawn by the game.
-// Dear ImGui remains an implementation detail of the editor/runtime renderer;
-// these value types are safe to serialize and snapshot with the ECS world.
+// Persistent, screen-space UI authored in the editor and rendered by RmlUi at
+// runtime. These value types are safe to serialize and snapshot with the ECS world.
 enum class GameplayUIType : std::uint8_t { Panel, Text, Button, Checkbox, Slider };
 enum class GameplayUIAnchor : std::uint8_t {
     LeftTop,
@@ -31,6 +30,8 @@ struct GameplayUIElement {
     GameplayUIAnchor anchor = GameplayUIAnchor::LeftTop;
     std::string name = "Button";
     std::string text = "Button";
+    // Optional project-relative image used as a CSS background by RmlUi.
+    std::string imagePath;
     float x = 48.0f, y = 48.0f;
     float width = 180.0f, height = 48.0f;
     float fontSize = 20.0f;
@@ -52,6 +53,30 @@ struct GameplayUIElement {
 };
 
 inline constexpr std::size_t gameplayUIMaxElements = 512;
+
+inline bool gameplayUIImagePathValid(const std::string& path) {
+    if (path.empty()) {
+        return true;
+    }
+    if (path.size() > 512 || path.find('\0') != std::string::npos ||
+        path.front() == '/' || path.find('\\') != std::string::npos ||
+        path.find(':') != std::string::npos) {
+        return false;
+    }
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const auto end = path.find('/', start);
+        const auto part = path.substr(start, end == std::string::npos ? end : end - start);
+        if (part.empty() || part == "." || part == "..") {
+            return false;
+        }
+        if (end == std::string::npos) {
+            break;
+        }
+        start = end + 1;
+    }
+    return true;
+}
 
 struct GameplayUI {
     int width = 1280;

@@ -323,7 +323,7 @@ manager-specific spellings; filenames retain the original release version.
 Source models use standalone OBJ, FBX (ufbx), M3D and VOX decoders. Assimp and
 glTF/GLB source import are not enabled. Source builds fetch standalone zlib for
 engine documents. Prebuilt SDK mode downloads the immutable
-`dependencies-model-loaders-v1` package. Clear stale SDK path/URL/hash overrides
+`dependencies-model-loaders-v2` package. Clear stale SDK path/URL/hash overrides
 when switching dependency sets.
 Geometry residency is demand-driven, not proactively loaded for every scene model.
 See [model formats and boundaries](models.md#format-specific-loaders-assimp-replacement).

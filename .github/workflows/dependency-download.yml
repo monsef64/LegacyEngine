@@ -5,10 +5,14 @@ on:
   push:
     branches-ignore: [main]
     paths:
-      - cmake/dependency-packages-model-loaders-v1.json
+      - cmake/dependency-packages-model-loaders-v2.json
+      - cmake/RmlUi.cmake
       - patches/jolt/**
+      - patches/rmlui-6.2-gameplay-framebuffer.patch
       - scripts/patch_jolt.py
+      - cmake/ExportDependencySDK.cmake
       - cmake/PrecompiledLibraries.cmake
+      - tools/package_dependencies.py
       - .github/workflows/dependency-download.yml
 
 permissions:
@@ -43,14 +47,25 @@ jobs:
             ${{ matrix.prefix }}-gcc
             ${{ matrix.prefix }}-cmake
             ${{ matrix.prefix }}-ninja
+      - name: Check whether the immutable SDK has been published
+        id: sdk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view dependencies-model-loaders-v2 >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SDK v2 is not published yet; download verification is skipped."
+          fi
       - name: One-flag download and configure (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.sdk.outputs.available == 'true'
         shell: bash
         run: |
           cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True
           cmake --build build-binary --target legacy_json --parallel 2
       - name: One-flag download and configure (MinGW)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && steps.sdk.outputs.available == 'true'
         shell: msys2 {0}
         run: |
           cmake -S . -B build-binary -DCMAKE_BUILD_TYPE=Release -DPRECOMPILED_LIBS=True

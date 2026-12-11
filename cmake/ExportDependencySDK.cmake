@@ -26,17 +26,22 @@ foreach(_child IN LISTS _children)
   endif()
 endforeach()
 get_property(_sdk_targets GLOBAL PROPERTY LEGACY_SDK_TARGETS)
-list(APPEND _sdk_targets legacy_imgui_core)
+list(APPEND _sdk_targets legacy_imgui_core legacy_rmlui_platform)
 list(REMOVE_DUPLICATES _sdk_targets)
 export(TARGETS ${_sdk_targets} FILE "${CMAKE_BINARY_DIR}/sdk-targets.cmake")
 add_custom_target(legacy_dependency_binaries DEPENDS ${_sdk_targets} SDL3-static)
 set(_sdk_aliases "")
-foreach(_name meshoptimizer Recast Detour Jolt zlibstatic libzstd_static legacy_imgui_core imguizmo)
+foreach(_name meshoptimizer Recast Detour Jolt zlibstatic libzstd_static legacy_imgui_core imguizmo
+    Freetype::Freetype)
   get_target_property(_alias ${_name} ALIASED_TARGET)
   if(_alias)
     string(APPEND _sdk_aliases "if(NOT TARGET ${_name})\n  add_library(${_name} ALIAS ${_alias})\nendif()\n")
   endif()
 endforeach()
+# RmlUi's core export uses the upstream EXPORT_NAME "Core". Add its public
+# namespace alias only after importing the dependency target set.
+string(APPEND _sdk_aliases
+  "if(NOT TARGET RmlUi::Core)\n  add_library(RmlUi::Core ALIAS Core)\nendif()\n")
 file(WRITE "${CMAKE_BINARY_DIR}/sdk-aliases.cmake" "${_sdk_aliases}")
 string(REGEX MATCH "^[0-9]+" _major "${CMAKE_CXX_COMPILER_VERSION}")
 file(WRITE "${CMAKE_BINARY_DIR}/LegacyDependenciesVersion.cmake"

@@ -2,6 +2,7 @@
 #include "core/hierarchy.hpp"
 #include "editor/selection.hpp"
 #include "models/model_asset.hpp"
+#include "terrain/terrain.hpp"
 #include <limits>
 
 namespace {
@@ -385,10 +386,11 @@ Vec3 TransformEditor::selectionCenter(World& world, Entity selected, const Asset
             const auto& data = *terrain->data;
             if (!data.heights.empty()) {
                 const auto span = std::minmax_element(data.heights.begin(), data.heights.end());
+                const auto footprint = Terrains::footprintBounds(data);
                 for (int i = 0; i < 8; ++i) {
-                    Vec3 p{i & 1 ? data.size : 0.f,
+                    Vec3 p{i & 1 ? footprint.maxX : footprint.minX,
                            i & 2 ? *span.second : *span.first,
-                           i & 4 ? data.size : 0.f};
+                           i & 4 ? footprint.maxZ : footprint.minZ};
                     include(pose.position + rotateVector(pose.rotation, p * pose.scale),
                             low,
                             high,

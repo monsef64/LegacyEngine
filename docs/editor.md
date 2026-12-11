@@ -1556,13 +1556,16 @@ execution, or runtime runs performed.
 All terrain sculpt/paint, grass/tree, asset save/load, heightmap import and resize
 controls now live directly in the Terrain component. There is no Terrain tools
 window or dock tab. Collapsing the component stops its brush. With the brush off,
-four blue surface-edge handles move only the selected perimeter row. Interior
-geometry, heights, other sides, and foliage positions are not scaled. Inward
-movement stops just before the adjacent row to prevent inverted cells. Edge
-extents persist with the terrain, participate in Undo/Redo, update collision and
-picking, and invalidate stale lightmaps. Nonuniform edge geometry uses the
-chunked terrain renderer rather than the uniform-grid CDLOD path. The numeric
-**Apply terrain size** control remains a separate whole-terrain scaling operation.
+four cyan corner handles move the terrain's perimeter corners independently.
+Each corner displacement interpolates along its two adjacent boundaries while
+the other three corners remain fixed. Movement stops before boundary cells fold;
+perimeter strips remain sculptable. Corner geometry persists with the terrain,
+participates in Undo/Redo, updates collision and picking, and invalidates stale
+lightmaps. Nonuniform perimeter geometry uses the chunked terrain renderer
+rather than the uniform-grid CDLOD path. Terrain-editor tool choices and
+parameters are saved in the main project document and mark the project dirty;
+they are not stored in `Settings/ProjectSettings.json`. The numeric **Apply
+terrain size** control remains a separate whole-terrain scaling operation.
 
 River curve points are under a collapsed **Curve points** dropdown. Expand it to
 show/edit all points and add/remove points.

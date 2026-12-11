@@ -28,28 +28,110 @@ inline void resize(Terrain& terrain, float size) {
         instance.x *= ratio;
         instance.z *= ratio;
     }
-    for (auto& edge : data.edges) {
-        edge = std::clamp(edge * ratio, -size / (data.resolution - 1) + .001f, 10000.f - size);
+    auto corners = data.corners;
+    for (auto& corner : corners) {
+        corner.x *= ratio;
+        corner.z *= ratio;
     }
     data.size = size;
+    if (!validCornerOffsets(data, corners)) {
+        float low = 0.f, high = 1.f;
+        for (int i = 0; i < 20; ++i) {
+            const float t = (low + high) * .5f;
+            auto candidate = corners;
+            for (int corner = 0; corner < 4; ++corner) {
+                candidate[corner].x *= t;
+                candidate[corner].z *= t;
+            }
+            if (validCornerOffsets(data, candidate)) low = t;
+            else high = t;
+        }
+        for (auto& corner : corners) {
+            corner.x *= low;
+            corner.z *= low;
+        }
+    }
+    data.corners = corners;
     data.lightmap.clear();
     data.lightmapLease = {};
     invalidate(data); // Rebuild render bounds, chunks and the terrain collision shape.
 }
-// Move one perimeter row only. Do not scale the terrain, interior heights,
-// splat weights or foliage. The adjacent row is a hard inward limit (no folding).
+// Drag one footprint corner in the terrain's local XZ plane. Its displacement
+// is interpolated along both adjacent boundaries, while the other corners stay
+// fixed. Binary clamping stops a drag at the first non-folding footprint.
+inline void moveCorner(Terrain& terrain, int corner, float x, float z) {
+    if (corner < 0 || corner > 3 || !std::isfinite(x) || !std::isfinite(z) || !terrain.data) {
+        return;
+    }
+    const auto& original = terrain.data->corners;
+    const auto& current = original[corner];
+    const CornerOffset desired{x, z};
+    if (current.x == desired.x && current.z == desired.z) {
+        return;
+    }
+    auto candidate = original;
+    candidate[corner] = desired;
+    if (!validCornerOffsets(*terrain.data, candidate)) {
+        // Preserve the last valid shape while still allowing a long drag to stop
+        // naturally at the first non-folding boundary.
+        float low = 0.f, high = 1.f;
+        for (int i = 0; i < 20; ++i) {
+            const float t = (low + high) * .5f;
+            candidate[corner] = {current.x + (desired.x - current.x) * t,
+                                 current.z + (desired.z - current.z) * t};
+            if (validCornerOffsets(*terrain.data, candidate)) {
+                low = t;
+            } else {
+                high = t;
+            }
+        }
+        if (low <= 1e-5f) {
+            return;
+        }
+        candidate[corner] = {current.x + (desired.x - current.x) * low,
+                             current.z + (desired.z - current.z) * low};
+    }
+    writable(terrain);
+    auto& d = *terrain.data;
+    d.corners = candidate;
+    for (auto* instances : {&d.grass, &d.trees}) {
+        instances->erase(std::remove_if(instances->begin(),
+                                        instances->end(),
+                                        [&](const auto& f) { return !contains(d, f.x, f.z); }),
+                         instances->end());
+    }
+    d.lightmap.clear();
+    d.lightmapLease = {};
+    invalidate(d);
+}
+
+// Compatibility helper for old edge-drag tooling. New editor handles use
+// moveCorner(); moving an entire side applies the same legacy displacement to
+// both endpoint corners.
 inline void moveEdge(Terrain& terrain, int side, float outward) {
-    if (side < 0 || side > 3 || !std::isfinite(outward)) {
+    if (side < 0 || side > 3 || !std::isfinite(outward) || !terrain.data) {
+        return;
+    }
+    auto corners = terrain.data->corners;
+    if (side == 0) {
+        corners[0].z = corners[1].z = -outward;
+    } else if (side == 1) {
+        corners[1].x = corners[2].x = outward;
+    } else if (side == 2) {
+        corners[2].z = corners[3].z = outward;
+    } else {
+        corners[0].x = corners[3].x = -outward;
+    }
+    for (auto& corner : corners) {
+        corner.x = std::clamp(corner.x, -terrain.data->size, 10000.f - terrain.data->size);
+        corner.z = std::clamp(corner.z, -terrain.data->size, 10000.f - terrain.data->size);
+    }
+    if (!validCornerOffsets(*terrain.data, corners)) {
         return;
     }
     writable(terrain);
     auto& d = *terrain.data;
-    const float cell = d.size / (d.resolution - 1);
-    const float next = std::clamp(outward, -cell + .001f, 10000.f - d.size);
-    if (next == d.edges[side]) {
-        return;
-    }
-    d.edges[side] = next;
+    d.corners = corners;
     for (auto* instances : {&d.grass, &d.trees}) {
         instances->erase(std::remove_if(instances->begin(),
                                         instances->end(),
@@ -61,87 +143,103 @@ inline void moveEdge(Terrain& terrain, int side, float outward) {
     invalidate(d);
 }
 inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
-    float entry = 0, exit = 1e6f;
+    float nearest = std::numeric_limits<float>::infinity();
+    auto triangle = [&](Vec3 a, Vec3 b, Vec3 c, float minT, float maxT, float& t) {
+        const Vec3 e1 = b - a, e2 = c - a, p = cross(direction, e2);
+        const float determinant = dot(e1, p);
+        if (std::abs(determinant) < 1e-8f) {
+            return false;
+        }
+        const float inverse = 1.f / determinant;
+        const Vec3 delta = origin - a;
+        const float u = dot(delta, p) * inverse;
+        if (u < 0 || u > 1) {
+            return false;
+        }
+        const Vec3 q = cross(delta, e1);
+        const float v = dot(direction, q) * inverse;
+        if (v < 0 || u + v > 1) {
+            return false;
+        }
+        t = dot(e2, q) * inverse;
+        return t >= minT - 1e-4f && t <= maxT + 1e-4f;
+    };
+    auto testCell = [&](int x, int z, float minT, float maxT) {
+        const auto a = point(d, x, z), b = point(d, x + 1, z),
+                   c = point(d, x, z + 1), e = point(d, x + 1, z + 1);
+        float t = 0;
+        if (triangle(a, c, b, minT, std::min(maxT, nearest), t)) {
+            nearest = std::min(nearest, t);
+        }
+        if (triangle(b, c, e, minT, std::min(maxT, nearest), t)) {
+            nearest = std::min(nearest, t);
+        }
+    };
+    const int last = d.resolution - 1;
+    // Corner offsets warp only the outer grid row and column. Visit those
+    // perimeter cells directly, then use grid DDA for the unchanged interior.
+    for (int x = 0; x < last; ++x) {
+        testCell(x, 0, 0.f, nearest);
+        testCell(x, last - 1, 0.f, nearest);
+    }
+    for (int z = 1; z < last - 1; ++z) {
+        testCell(0, z, 0.f, nearest);
+        testCell(last - 1, z, 0.f, nearest);
+    }
+
+    const float cell = d.size / last;
+    float entry = 0.f, exit = nearest;
     for (int axis : {0, 2}) {
-        float o = axis == 0 ? origin.x : origin.z, v = axis == 0 ? direction.x : direction.z;
-        const float lo = coordinate(d, 0, axis == 2),
-                    hi = coordinate(d, d.resolution - 1, axis == 2);
+        const float o = axis == 0 ? origin.x : origin.z;
+        const float v = axis == 0 ? direction.x : direction.z;
+        const float lo = cell, hi = d.size - cell;
         if (std::abs(v) < 1e-9f) {
             if (o < lo || o > hi) {
+                if (nearest < std::numeric_limits<float>::infinity()) {
+                    hit = origin + direction * nearest;
+                    return true;
+                }
                 return false;
             }
         } else {
             float a = (lo - o) / v, b = (hi - o) / v;
-            if (a > b) {
-                std::swap(a, b);
-            }
+            if (a > b) std::swap(a, b);
             entry = std::max(entry, a);
             exit = std::min(exit, b);
         }
     }
-    if (entry > exit) {
+    if (entry <= exit) {
+        const Vec3 start = origin + direction * (entry + 1e-5f);
+        int x = std::clamp(int(std::floor(start.x / cell)), 1, last - 2);
+        int z = std::clamp(int(std::floor(start.z / cell)), 1, last - 2);
+        const int sx = direction.x >= 0 ? 1 : -1, sz = direction.z >= 0 ? 1 : -1;
+        const float infinity = std::numeric_limits<float>::infinity();
+        auto next = [&](int index, float o, float v, int step) {
+            if (std::abs(v) < 1e-9f) return infinity;
+            const float boundary = (index + (step > 0 ? 1 : 0)) * cell;
+            return (boundary - o) / v;
+        };
+        float tx = next(x, origin.x, direction.x, sx), tz = next(z, origin.z, direction.z, sz);
+        for (int i = 0; i < last * 2 + 4 && x >= 1 && z >= 1 && x <= last - 2 && z <= last - 2;
+             ++i) {
+            testCell(x, z, entry, std::min(exit, nearest));
+            if (std::min(tx, tz) > exit || std::min(tx, tz) >= nearest) break;
+            const bool advanceX = tx <= tz, advanceZ = tz <= tx;
+            if (advanceX) {
+                x += sx;
+                tx = next(x, origin.x, direction.x, sx);
+            }
+            if (advanceZ) {
+                z += sz;
+                tz = next(z, origin.z, direction.z, sz);
+            }
+        }
+    }
+    if (!std::isfinite(nearest)) {
         return false;
     }
-    Vec3 start = origin + direction * (entry + 1e-5f);
-    int x = std::clamp(int(std::floor(sampleIndex(d, start.x, false))), 0, d.resolution - 2),
-        z = std::clamp(int(std::floor(sampleIndex(d, start.z, true))), 0, d.resolution - 2);
-    int sx = direction.x >= 0 ? 1 : -1, sz = direction.z >= 0 ? 1 : -1;
-    auto next = [&](int index, float o, float v, int step, bool zAxis) {
-        return std::abs(v) < 1e-9f ? 1e30f
-                                   : (coordinate(d, index + (step > 0 ? 1 : 0), zAxis) - o) / v;
-    };
-    float tx = next(x, origin.x, direction.x, sx, false),
-          tz = next(z, origin.z, direction.z, sz, true);
-    auto triangle = [&](Vec3 a, Vec3 b, Vec3 c, float& t) {
-        Vec3 e1 = b - a, e2 = c - a, p = cross(direction, e2);
-        float determinant = dot(e1, p);
-        if (std::abs(determinant) < 1e-8f) {
-            return false;
-        }
-        float inv = 1 / determinant;
-        Vec3 delta = origin - a;
-        float u = dot(delta, p) * inv;
-        if (u < 0 || u > 1) {
-            return false;
-        }
-        Vec3 q = cross(delta, e1);
-        float v = dot(direction, q) * inv;
-        if (v < 0 || u + v > 1) {
-            return false;
-        }
-        t = dot(e2, q) * inv;
-        return t >= entry - 1e-4f && t <= exit;
-    };
-    for (int i = 0; i < d.resolution * 2 + 4 && x >= 0 && z >= 0 && x < d.resolution - 1 &&
-                    z < d.resolution - 1;
-         ++i) {
-        float best = 1e30f, t;
-        auto a = point(d, x, z), b = point(d, x + 1, z), c = point(d, x, z + 1),
-             e = point(d, x + 1, z + 1);
-        if (triangle(a, c, b, t)) {
-            best = t;
-        }
-        if (triangle(b, c, e, t)) {
-            best = std::min(best, t);
-        }
-        if (best < 1e29f && best <= std::min(tx, tz) + 1e-4f) {
-            hit = origin + direction * best;
-            return true;
-        }
-        if (std::min(tx, tz) > exit) {
-            return false;
-        }
-        const bool advanceX = tx <= tz, advanceZ = tz <= tx;
-        if (advanceX) {
-            x += sx;
-            tx = next(x, origin.x, direction.x, sx, false);
-        }
-        if (advanceZ) {
-            z += sz;
-            tz = next(z, origin.z, direction.z, sz, true);
-        }
-    }
-    return false;
+    hit = origin + direction * nearest;
+    return true;
 }
 inline void brush(Terrain& terrain,
                   Vec3 center,
@@ -153,24 +251,26 @@ inline void brush(Terrain& terrain,
                   int layer,
                   float dt,
                   int shape = 0) {
+    if (!terrain.data || !std::isfinite(radius) || radius <= 1e-6f ||
+        !std::isfinite(center.x) || !std::isfinite(center.z)) {
+        return;
+    }
     writable(terrain);
     auto& d = *terrain.data;
     const int n = d.resolution;
-    int x0 = std::max(0, int(std::floor(sampleIndex(d, center.x - radius, false)))),
-        x1 = std::min(n - 1, int(std::ceil(sampleIndex(d, center.x + radius, false)))),
-        z0 = std::max(0, int(std::floor(sampleIndex(d, center.z - radius, true)))),
-        z1 = std::min(n - 1, int(std::ceil(sampleIndex(d, center.z + radius, true))));
-    if (x0 > x1 || z0 > z1) {
-        return;
-    }
     PayloadVector<float> original;
     if (tool == 2) {
         original = d.heights;
     }
     bool changed = false;
-    for (int z = z0; z <= z1; ++z) {
-        for (int x = x0; x <= x1; ++x) {
-            float dx = coordinate(d, x, false) - center.x, dz = coordinate(d, z, true) - center.z,
+    int minX = n, minZ = n, maxX = -1, maxZ = -1;
+    // Boundary vertices can move far from their original grid coordinates, so
+    // visit the bounded 65/129/257 grid and test each vertex in world footprint
+    // coordinates. Interior terrain still remains stationary during corner edits.
+    for (int z = 0; z < n; ++z) {
+        for (int x = 0; x < n; ++x) {
+            const auto sample = point(d, x, z);
+            float dx = sample.x - center.x, dz = sample.z - center.z,
                   r2 = (dx * dx + dz * dz) / (radius * radius);
             if (r2 > 1) {
                 continue;
@@ -178,13 +278,14 @@ inline void brush(Terrain& terrain,
             float weight = brushWeight(shape, dx / radius, dz / radius, falloff),
                   amount = strength * dt * weight;
             auto i = z * n + x;
+            bool sampleChanged = false;
             if (tool == 4) {
                 auto old = d.weights[i];
                 for (int k = 0; k < 4; ++k) {
                     d.weights[i][k] +=
                         ((k == layer ? 1.f : 0.f) - d.weights[i][k]) * std::clamp(amount, 0.f, 1.f);
                 }
-                changed |= old != d.weights[i];
+                sampleChanged = old != d.weights[i];
             } else {
                 float old = d.heights[i], value = old;
                 if (tool < 2) {
@@ -203,7 +304,14 @@ inline void brush(Terrain& terrain,
                     value += (sum / count - old) * std::clamp(amount, 0.f, 1.f);
                 }
                 d.heights[i] = std::clamp(value, -10000.f, 10000.f);
-                changed |= old != d.heights[i];
+                sampleChanged = old != d.heights[i];
+            }
+            if (sampleChanged) {
+                changed = true;
+                minX = std::min(minX, x);
+                minZ = std::min(minZ, z);
+                maxX = std::max(maxX, x);
+                maxZ = std::max(maxZ, z);
             }
         }
     }
@@ -212,12 +320,12 @@ inline void brush(Terrain& terrain,
         if (tool != 4) {
             d.shapeRevision = d.revision;
         }
-        int count = chunkCount(d);
-        for (int z = std::max(0, (z0 - 1) / chunkCells);
-             z <= std::min(count - 1, (z1 + 1) / chunkCells);
+        const int count = chunkCount(d);
+        for (int z = std::max(0, (minZ - 1) / chunkCells);
+             z <= std::min(count - 1, (maxZ + 1) / chunkCells);
              ++z) {
-            for (int x = std::max(0, (x0 - 1) / chunkCells);
-                 x <= std::min(count - 1, (x1 + 1) / chunkCells);
+            for (int x = std::max(0, (minX - 1) / chunkCells);
+                 x <= std::min(count - 1, (maxX + 1) / chunkCells);
                  ++x) {
                 d.chunks[z * count + x] = d.revision;
                 if (tool != 4) {

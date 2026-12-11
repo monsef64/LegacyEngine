@@ -5,6 +5,7 @@
 #include "editor/editor_layout.hpp"
 #include "editor/value_context.hpp"
 #include "scene/scene_camera.hpp"
+#include "terrain/terrain_editor_settings.hpp"
 #include "terrain/terrain_tools.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -266,6 +267,60 @@ class Editor {
     }
 
   public:
+    EditorSettings settings() const {
+        EditorSettings result;
+        result.tool = tool_;
+        result.layer = layer_;
+        result.resolution = resolution_;
+        result.brushShape = brushShape_;
+        result.tab = tab_;
+        result.grassType = grassType_;
+        result.treeType = treeType_;
+        result.radius = radius_;
+        result.strength = strength_;
+        result.falloff = falloff_;
+        result.flattenHeight = flatten_;
+        result.terrainSize = size_;
+        result.importScale = importScale_;
+        result.importOffset = importOffset_;
+        result.resizeSize = resizeSize_;
+        result.foliageRate = foliageRate_;
+        result.foliageRandom = foliageRandom_;
+        result.terrainAsset = source_;
+        result.heightmap = heightmap_;
+        return result;
+    }
+    void setSettings(const EditorSettings& stored) {
+        const auto value = sanitizeEditorSettings(stored);
+        tool_ = value.tool;
+        layer_ = value.layer;
+        resolution_ = value.resolution;
+        brushShape_ = value.brushShape;
+        tab_ = value.tab;
+        grassType_ = value.grassType;
+        treeType_ = value.treeType;
+        radius_ = value.radius;
+        strength_ = value.strength;
+        falloff_ = value.falloff;
+        flatten_ = value.flattenHeight;
+        size_ = value.terrainSize;
+        importScale_ = value.importScale;
+        importOffset_ = value.importOffset;
+        resizeSize_ = value.resizeSize;
+        foliageRate_ = value.foliageRate;
+        foliageRandom_ = value.foliageRandom;
+        source_ = value.terrainAsset;
+        heightmap_ = value.heightmap;
+        // A loaded project may replace the world while a panel was active.
+        // Never carry an in-progress gesture or enable a paint brush implicitly.
+        selected_ = {};
+        stroke_ = {};
+        resizeIdentity_ = 0;
+        foliageAccumulator_ = 0;
+        enabled_ = false;
+        visible_ = false;
+        error_.clear();
+    }
     bool active(World& world, Entity selected) const {
         return enabled_ && visible_ && world.has<Terrain>(selected);
     }
@@ -422,14 +477,14 @@ class Editor {
                     "Changes footprint while preserving heights and texture density. Foliage positions scale with the terrain; baked lightmaps are invalidated.");
                 auto& data = *terrain.data;
                 ImGui::TextDisabled("Texture reference span: %.1f m", data.textureSize);
-                ImGui::Text(
-                    "%d x %d height samples | %.1f x %.1f m",
-                    data.resolution,
-                    data.resolution,
-                    coordinate(data, data.resolution - 1, false) - coordinate(data, 0, false),
-                    coordinate(data, data.resolution - 1, true) - coordinate(data, 0, true));
+                const auto footprint = footprintBounds(data);
+                ImGui::Text("%d x %d height samples | %.1f x %.1f m",
+                            data.resolution,
+                            data.resolution,
+                            footprint.maxX - footprint.minX,
+                            footprint.maxZ - footprint.minZ);
                 editorHelp(
-                    "Blue Level edge handles move only the perimeter row from its existing geometry. The interior and other sides stay fixed. Inward dragging stops at the adjacent row to avoid folded cells. Apply terrain size is a separate whole-terrain scaling operation.");
+                    "Drag a cyan corner handle to move that corner independently. Its displacement interpolates along the two adjacent boundaries while the other corners stay fixed. The new perimeter strips remain sculptable, and corner movement stops before cells fold. Apply terrain size is a separate whole-terrain scaling operation.");
                 for (int i = 0; i < 4; ++i) {
                     ImGui::PushID(i);
                     std::string title = "Material layer " + std::to_string(i);
@@ -551,13 +606,7 @@ class Editor {
             if (!Terrains::contains(d, x, z)) {
                 return false;
             }
-            float fx = Terrains::sampleIndex(d, x, false), fz = Terrains::sampleIndex(d, z, true);
-            int ix = std::min(int(fx), d.resolution - 2), iz = std::min(int(fz), d.resolution - 2);
-            float u = fx - ix, v = fz - iz;
-            auto a = point(d, ix, iz), b = point(d, ix + 1, iz), c = point(d, ix, iz + 1),
-                 e = point(d, ix + 1, iz + 1);
-            float y = u + v <= 1 ? a.y * (1 - u - v) + b.y * u + c.y * v
-                                 : b.y * (1 - v) + c.y * (1 - u) + e.y * (u + v - 1);
+            const float y = Terrains::height(d, x, z);
             auto worldPoint = t->position + rotateVector(t->rotation, Vec3{x, y, z} * t->scale);
             float w = vp.m[3] * worldPoint.x + vp.m[7] * worldPoint.y + vp.m[11] * worldPoint.z +
                       vp.m[15];

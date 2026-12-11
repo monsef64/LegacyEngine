@@ -373,5 +373,5 @@ and the asynchronous viewer loading-state fix remain in place.
 
 The current standalone source decoders are OBJ, FBX (ufbx), M3D and VOX. Assimp
 and glTF/GLB import are not enabled. Binary-SDK mode uses the immutable
-`dependencies-model-loaders-v1` package, which contains the engine's shared
+`dependencies-model-loaders-v2` package, which contains the engine's shared
 precompiled dependencies.

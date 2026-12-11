@@ -17,8 +17,8 @@ if(NOT PRECOMPILED_LIBS_ROOT)
     else()
       message(FATAL_ERROR "No automatic SDK for this toolchain; use Linux GCC or MSYS2 UCRT64/MINGW64")
     endif()
-    set(_tag dependencies-model-loaders-v1)
-    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-model-loaders-v1.json" _packages)
+    set(_tag dependencies-model-loaders-v2)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/dependency-packages-model-loaders-v2.json" _packages)
     string(JSON _hash ERROR_VARIABLE _error GET "${_packages}" "${_platform}" sha256)
     if(_error)
       # The immutable release publishes all three packages and checksums together.
@@ -108,7 +108,8 @@ include("${_sdk_root}/LegacyDependenciesConfig.cmake")
 # Required targets must be genuinely imported binary/interface targets. No silent
 # source fallback: missing dependencies stop configuration immediately.
 foreach(_target IN ITEMS meshoptimizer Recast Detour SDL3::SDL3 Jolt
-    zlibstatic libzstd_static legacy_imgui_core imguizmo)
+    zlibstatic libzstd_static legacy_imgui_core imguizmo
+    Core freetype legacy_rmlui_platform)
   if(NOT TARGET ${_target})
     message(FATAL_ERROR "Precompiled dependency SDK is missing target ${_target}")
   endif()

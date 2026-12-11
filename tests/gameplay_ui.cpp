@@ -1,9 +1,25 @@
 #include "editor/editor_history.hpp"
+#include "input/input.hpp"
 #include "project/project_io.hpp"
+#include "scripting/luau_vm.hpp"
 #include "ui/gameplay_ui_renderer.hpp"
 #include <cassert>
 
 int main() {
+    InputState inputState;
+    inputState.keys[SDL_SCANCODE_SPACE] = true;
+    inputState.pressed[SDL_SCANCODE_SPACE] = true;
+    inputState.pendingKeyPressed[SDL_SCANCODE_SPACE] = true;
+    inputState.suppressKeyboardKey(SDL_SCANCODE_SPACE);
+    assert(!inputState.keys[SDL_SCANCODE_SPACE]);
+    assert(!inputState.pressed[SDL_SCANCODE_SPACE]);
+    assert(inputState.released[SDL_SCANCODE_SPACE]);
+    assert(inputState.pendingKeyReleased[SDL_SCANCODE_SPACE]);
+    assert(!inputState.pendingKeyPressed[SDL_SCANCODE_SPACE]);
+    assert(inputState.suppressedKeys[SDL_SCANCODE_SPACE]);
+    inputState.clear();
+    assert(!inputState.suppressedKeys[SDL_SCANCODE_SPACE]);
+
     const ProjectIO::Meshes meshes{MeshHandle{1},
                                   MeshHandle{2},
                                   MeshHandle{3},
@@ -23,6 +39,7 @@ int main() {
     button.anchor = GameplayUIAnchor::RightMiddle;
     button.name = "Play";
     button.text = "Start game";
+    button.imagePath = "UI/Play button.png";
     button.x = -24;
     button.y = 12;
     button.width = 280;
@@ -50,11 +67,23 @@ int main() {
     assert(roundTrip && roundTrip->width == 1920 && roundTrip->height == 1080);
     assert(roundTrip->editor2D && roundTrip->elements.size() == 2);
     assert(roundTrip->elements[0].anchor == GameplayUIAnchor::RightMiddle);
+    assert(roundTrip->elements[0].imagePath == "UI/Play button.png");
     assert(roundTrip->elements[0].clickEvent == "menu.play");
     assert(roundTrip->elements[1].value == .72f);
 
     const auto json = parseJson(encoded);
+    assert(json.at("version") == 37);
+    assert(gameplayUIImagePathValid("UI/Play button.png"));
+    assert(!gameplayUIImagePathValid("../outside.png"));
+    assert(!gameplayUIImagePathValid("UI\\absolute.png"));
     assert(json.at("objects")[0].at("components").contains("GameplayUI"));
+    const auto imagePath = world.get<GameplayUI>(canvasEntity).elements[0].imagePath;
+    world.get<GameplayUI>(canvasEntity).elements[0].imagePath.clear();
+    const auto withoutImage = parseJson(ProjectIO::encode(world, "", OrbitCamera{}, meshes));
+    world.get<GameplayUI>(canvasEntity).elements[0].imagePath = imagePath;
+    assert(withoutImage.at("version") != 37);
+    assert(!withoutImage.at("objects")[0].at("components")["GameplayUI"]["elements"][0]
+                .contains("image"));
     auto malformed = json;
     malformed["objects"][0]["components"]["GameplayUI"]["elements"][0]["anchor"] = 99;
     bool rejected = false;
@@ -74,6 +103,17 @@ int main() {
         rejected = true;
     }
     assert(rejected);
+    malformed = json;
+    malformed["objects"][0]["components"]["GameplayUI"]["elements"][0]["image"] =
+        "../outside.png";
+    rejected = false;
+    try {
+        ProjectIO::Loaded invalid;
+        ProjectIO::decode(malformed.dump(), invalid, meshes);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    assert(rejected);
 
     EditorHistory history(world);
     world.get<GameplayUI>(canvasEntity).elements[0].text = "Changed";
@@ -83,6 +123,12 @@ int main() {
     assert(world.get<GameplayUI>(canvasEntity).elements[0].text == "Start game");
     assert(history.canRedo() && history.redo(world, selection));
     assert(world.get<GameplayUI>(canvasEntity).elements[0].text == "Changed");
+    world.get<GameplayUI>(canvasEntity).elements[0].imagePath = "UI/Changed.png";
+    history.observe(world, canvasEntity, false);
+    assert(history.canUndo() && history.undo(world, selection));
+    assert(world.get<GameplayUI>(canvasEntity).elements[0].imagePath == "UI/Play button.png");
+    assert(history.canRedo() && history.redo(world, selection));
+    assert(world.get<GameplayUI>(canvasEntity).elements[0].imagePath == "UI/Changed.png");
 
     const auto rect = GameplayUIRuntime::rect(
         world.get<GameplayUI>(canvasEntity), world.get<GameplayUI>(canvasEntity).elements[0], 960, 540);

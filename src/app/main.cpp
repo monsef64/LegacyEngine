@@ -429,6 +429,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         try {
             World loadedWorld;
             OrbitCamera loadedCamera;
+            Terrains::EditorSettings loadedTerrainSettings;
             std::string source, assetDirectory;
             if (!ProjectIO::load(path,
                                  loadedWorld,
@@ -436,7 +437,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                  loadedCamera,
                                  projectMeshes,
                                  error,
-                                 &assetDirectory)) {
+                                 &assetDirectory,
+                                 &loadedTerrainSettings)) {
                 return false;
             }
             AssetManager assets;
@@ -462,7 +464,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     return false;
                 }
             }
-            const auto originalContent = projectContentState(loadedWorld, source, loadedCamera);
+            const auto originalContent =
+                projectContentState(loadedWorld, source, loadedCamera, loadedTerrainSettings);
             ProjectIO::pruneMissingAssets(loadedWorld, assets);
             renderingSettings.load(assets);
             TextureQuality::lifecycle(false);
@@ -484,6 +487,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             input.releaseMouse();
             world.adopt(std::move(loadedWorld));
             gameplayUI.reset();
+            terrainEditor.setSettings(loadedTerrainSettings);
             camera = loadedCamera;
             reservedSource = std::move(source);
             browser.setRoot(assets.root);
@@ -500,7 +504,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             // Keep the pre-repair signature so removed assignments are visible
             // as unsaved edits. Only an explicit Save writes the repaired data.
             savedProjectState = originalContent;
-            projectDirty = savedProjectState != projectContentState(world, reservedSource, camera);
+            projectDirty = savedProjectState !=
+                           projectContentState(world, reservedSource, camera, terrainEditor.settings());
             lastTicks = SDL_GetTicksNS();
             lastAutosave = std::chrono::steady_clock::now();
             return true;
@@ -524,14 +529,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 auto path = std::filesystem::path(result.path);
                 if (result.saving) {
                     try {
-                        path = ProjectCreation::create(
+                            path = ProjectCreation::create(
                             path, [&](const std::filesystem::path& project) {
+                                const auto terrainSettings = terrainEditor.settings();
                                 if (!ProjectIO::save(project.string(),
                                                      world,
                                                      "",
                                                      camera,
                                                      projectMeshes,
-                                                     error)) {
+                                                     error,
+                                                     &terrainSettings)) {
                                     throw std::runtime_error(
                                         error.empty() ? "Could not save new project" : error);
                                 }
@@ -673,6 +680,38 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         !inputSettings.visible;
         input.mouseEnabled = externalFocus || gameHovered || sceneHovered || input.mouseLocked;
         input.beginFrame();
+        auto gameplayUITarget = [&](SDL_Window* targetWindow,
+                                    bool separateWindow,
+                                    GameplayUIInputTarget& target) {
+            target = {};
+            target.window = targetWindow;
+            target.inputEnabled = playMode.playing() && input.enabled && !input.mouseLocked;
+            target.emitEvents = playMode.playing();
+            if (separateWindow) {
+                int logicalWidth = 1, logicalHeight = 1;
+                SDL_GetWindowSize(targetWindow, &logicalWidth, &logicalHeight);
+                SDL_GetWindowSizeInPixels(targetWindow, &target.width, &target.height);
+                target.layoutWidth = float(std::max(1, logicalWidth));
+                target.layoutHeight = float(std::max(1, logicalHeight));
+                target.viewWidth = target.layoutWidth;
+                target.viewHeight = target.layoutHeight;
+                return true;
+            }
+            if (gameWindow || !panelOpen[6] || gameImageSize.x <= 0 || gameImageSize.y <= 0 ||
+                gameSurface.width <= 0 || gameSurface.height <= 0) {
+                return false;
+            }
+            target.width = gameSurface.width;
+            target.height = gameSurface.height;
+            target.layoutWidth = gameImageSize.x;
+            target.layoutHeight = gameImageSize.y;
+            const auto* viewport = ImGui::GetMainViewport();
+            target.viewX = gameImageOrigin.x - (viewport ? viewport->Pos.x : 0.f);
+            target.viewY = gameImageOrigin.y - (viewport ? viewport->Pos.y : 0.f);
+            target.viewWidth = gameImageSize.x;
+            target.viewHeight = gameImageSize.y;
+            return true;
+        };
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             if (gameWindow && event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
@@ -726,6 +765,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         toggleGameFullscreen();
                     }
                     continue;
+                }
+                if (playMode.active()) {
+                    GameplayUIInputTarget target;
+                    if (gameplayUITarget(gameWindow, true, target) &&
+                        gameplayUI.processEvent(world, browser.assets, event, target)) {
+                        if (event.type == SDL_EVENT_KEY_DOWN) {
+                            input.suppressKeyboardKey(event.key.scancode);
+                        }
+                        continue;
+                    }
                 }
                 input.event(event);
                 continue;
@@ -784,6 +833,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             // cannot remain stuck in the editor. Scene RMB clears the text focus.
             if (!navigationMouse) {
                 ImGui_ImplSDL3_ProcessEvent(&event);
+            }
+            if (playMode.active() && !gameWindow) {
+                GameplayUIInputTarget target;
+                if (gameplayUITarget(window, false, target) &&
+                    gameplayUI.processEvent(world, browser.assets, event, target)) {
+                    if (event.type == SDL_EVENT_KEY_DOWN) {
+                        input.suppressKeyboardKey(event.key.scancode);
+                    }
+                    continue;
+                }
             }
             input.event(event);
             const bool mouseEvent = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
@@ -1162,7 +1221,14 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 exitAfterSave = false;
                 return false;
             }
-            if (ProjectIO::save(path, world, reservedSource, camera, projectMeshes, projectError)) {
+            const auto terrainSettings = terrainEditor.settings();
+            if (ProjectIO::save(path,
+                                world,
+                                reservedSource,
+                                camera,
+                                projectMeshes,
+                                projectError,
+                                &terrainSettings)) {
                 if (std::filesystem::weakly_canonical(browser.assets.root) !=
                     std::filesystem::weakly_canonical(assetRoot)) {
                     history = EditorHistory(
@@ -1172,7 +1238,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 browser.assets.root = assetRoot;
                 currentProject = path;
                 recentProjects.remember(path);
-                savedProjectState = projectContentState(world, reservedSource, camera);
+                savedProjectState =
+                    projectContentState(world, reservedSource, camera, terrainEditor.settings());
                 projectDirty = false;
                 saved = true;
                 lastAutosave = std::chrono::steady_clock::now();
@@ -1191,7 +1258,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     projectDirty =
                         currentProject.empty() || animationWindow.hasUnsavedChanges() ||
                         animatorWindow.hasUnsavedChanges() ||
-                        projectContentState(world, reservedSource, camera) != savedProjectState;
+                        projectContentState(world, reservedSource, camera, terrainEditor.settings()) !=
+                        savedProjectState;
                 }
                 if (openProject && projectDirty) {
                     pendingRecent = selectedRecent;
@@ -2854,7 +2922,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (curveInteracting) {
                     clicking = false;
                 }
-                terrainEdgeInteracting = drawTerrainEdges(
+                terrainEdgeInteracting = drawTerrainCorners(
                     world,
                     selectedEntity,
                     camera,
@@ -3460,30 +3528,35 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     gameSurface.framebuffer, gameSurface.width, gameSurface.height);
                 glBindFramebuffer(GL_FRAMEBUFFER, gameSurface.framebuffer);
                 float uiMouseX = -1, uiMouseY = -1;
-                if (gameWindow && externalFocus) {
+                float uiLayoutWidth = float(gameSurface.width);
+                float uiLayoutHeight = float(gameSurface.height);
+                if (gameWindow) {
                     int logicalWidth = 1, logicalHeight = 1;
-                    float mouseX = 0, mouseY = 0;
                     SDL_GetWindowSize(gameWindow, &logicalWidth, &logicalHeight);
-                    SDL_GetMouseState(&mouseX, &mouseY);
-                    uiMouseX = mouseX * gameSurface.width / std::max(1, logicalWidth);
-                    uiMouseY = mouseY * gameSurface.height / std::max(1, logicalHeight);
+                    uiLayoutWidth = float(std::max(1, logicalWidth));
+                    uiLayoutHeight = float(std::max(1, logicalHeight));
+                    if (externalFocus) {
+                        SDL_GetMouseState(&uiMouseX, &uiMouseY);
+                    }
                 } else if (gameImageSize.x > 0 && gameImageSize.y > 0) {
                     const auto mouse = ImGui::GetMousePos();
-                    uiMouseX = (mouse.x - gameImageOrigin.x) * gameSurface.width / gameImageSize.x;
-                    uiMouseY = (mouse.y - gameImageOrigin.y) * gameSurface.height / gameImageSize.y;
+                    uiLayoutWidth = gameImageSize.x;
+                    uiLayoutHeight = gameImageSize.y;
+                    uiMouseX = mouse.x - gameImageOrigin.x;
+                    uiMouseY = mouse.y - gameImageOrigin.y;
                 }
                 const bool uiInputEnabled = playMode.playing() && input.enabled &&
                                             input.mouseEnabled && !input.mouseLocked;
                 renderGameplayUIOverlay(world,
                                         gameplayUI,
+                                        browser.assets,
                                         gameSurface.width,
                                         gameSurface.height,
+                                        uiLayoutWidth,
+                                        uiLayoutHeight,
                                         uiMouseX,
                                         uiMouseY,
                                         uiInputEnabled,
-                                        input.mouse[1],
-                                        input.mousePressed[1],
-                                        input.mouseReleased[1],
                                         playMode.playing());
             }
             if (gameWindow && gameVisible) {
@@ -3582,7 +3655,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             lastDirtyCheck = std::chrono::steady_clock::now();
             projectDirty = currentProject.empty() || animationWindow.hasUnsavedChanges() ||
                            animatorWindow.hasUnsavedChanges() ||
-                           projectContentState(world, reservedSource, camera) != savedProjectState;
+                           projectContentState(world, reservedSource, camera, terrainEditor.settings()) !=
+                               savedProjectState;
         }
         if (projectEnabled && !currentProject.empty() && projectDirty &&
             browser.settings.autosaveSeconds > 0 &&
@@ -3637,7 +3711,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 projectDirty =
                     currentProject.empty() || animationWindow.hasUnsavedChanges() ||
                     animatorWindow.hasUnsavedChanges() ||
-                    projectContentState(world, reservedSource, camera) != savedProjectState;
+                    projectContentState(world, reservedSource, camera, terrainEditor.settings()) !=
+                    savedProjectState;
             }
             if (browser.busy() || prefabLevel || levels.busy() || projectDialog.pending()) {
                 projectError =

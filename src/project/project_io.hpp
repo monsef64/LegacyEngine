@@ -10,6 +10,7 @@
 #include "scene/camera.hpp"
 #include "scene/scene_camera.hpp"
 
+#include "terrain/terrain_editor_settings.hpp"
 #include "terrain/terrain_io.hpp"
 #include <array>
 #include <chrono>
@@ -29,6 +30,83 @@ inline void require(bool ok) {
     if (!ok) {
         throw std::runtime_error("Invalid or unsupported project file");
     }
+}
+inline Json encodeTerrainEditorSettings(const Terrains::EditorSettings& settings) {
+    require(validEditorSettings(settings));
+    return Json{{"tool", settings.tool},
+                {"layer", settings.layer},
+                {"resolution", settings.resolution},
+                {"brushShape", settings.brushShape},
+                {"tab", settings.tab},
+                {"grassType", settings.grassType},
+                {"treeType", settings.treeType},
+                {"radius", settings.radius},
+                {"strength", settings.strength},
+                {"falloff", settings.falloff},
+                {"flattenHeight", settings.flattenHeight},
+                {"terrainSize", settings.terrainSize},
+                {"importScale", settings.importScale},
+                {"importOffset", settings.importOffset},
+                {"resizeSize", settings.resizeSize},
+                {"foliageRate", settings.foliageRate},
+                {"foliageRandom", settings.foliageRandom},
+                {"terrainAsset", settings.terrainAsset},
+                {"heightmap", settings.heightmap}};
+}
+inline Terrains::EditorSettings decodeTerrainEditorSettings(const Json& stored) {
+    Terrains::EditorSettings result;
+    if (!stored.is_object()) {
+        return result;
+    }
+    auto integer = [&](const char* key, int fallback) {
+        if (!stored.contains(key) || !stored.at(key).is_number_integer()) {
+            return fallback;
+        }
+        const double value = stored.at(key).get<double>();
+        return std::isfinite(value) && value >= std::numeric_limits<int>::min() &&
+                       value <= std::numeric_limits<int>::max()
+                   ? static_cast<int>(value)
+                   : fallback;
+    };
+    auto number = [&](const char* key, float fallback) {
+        if (!stored.contains(key) || !stored.at(key).is_number()) {
+            return fallback;
+        }
+        const double value = stored.at(key).get<double>();
+        return std::isfinite(value) && std::abs(value) <= 1000000.0
+                   ? static_cast<float>(value)
+                   : fallback;
+    };
+    auto text = [&](const char* key, const std::string& fallback) {
+        return stored.contains(key) && stored.at(key).is_string()
+                   ? stored.at(key).get<std::string>()
+                   : fallback;
+    };
+    result.tool = integer("tool", result.tool);
+    result.layer = integer("layer", result.layer);
+    result.resolution = integer("resolution", result.resolution);
+    result.brushShape = integer("brushShape", result.brushShape);
+    result.tab = integer("tab", result.tab);
+    result.grassType = integer("grassType", result.grassType);
+    result.treeType = integer("treeType", result.treeType);
+    result.radius = number("radius", result.radius);
+    result.strength = number("strength", result.strength);
+    result.falloff = number("falloff", result.falloff);
+    result.flattenHeight = number("flattenHeight", result.flattenHeight);
+    result.terrainSize = number("terrainSize", result.terrainSize);
+    result.importScale = number("importScale", result.importScale);
+    result.importOffset = number("importOffset", result.importOffset);
+    result.resizeSize = number("resizeSize", result.resizeSize);
+    result.foliageRate = number("foliageRate", result.foliageRate);
+    if (stored.contains("foliageRandom") && stored.at("foliageRandom").is_number_integer()) {
+        const double seed = stored.at("foliageRandom").get<double>();
+        if (std::isfinite(seed) && seed >= 0 && seed <= UINT32_MAX) {
+            result.foliageRandom = static_cast<std::uint32_t>(seed);
+        }
+    }
+    result.terrainAsset = text("terrainAsset", result.terrainAsset);
+    result.heightmap = text("heightmap", result.heightmap);
+    return sanitizeEditorSettings(std::move(result));
 }
 inline float gameplayUINumber(const Json& value, double limit) {
     require(value.is_number());
@@ -61,6 +139,7 @@ inline Json gameplayUISettings(const GameplayUI& canvas) {
                     static_cast<unsigned>(GameplayUIAnchor::RightBottom) &&
                 gameplayUIString(element.name, 128, false) &&
                 gameplayUIString(element.text, 4096, true) &&
+                gameplayUIImagePathValid(element.imagePath) &&
                 std::isfinite(element.x) && std::abs(element.x) <= 8192 &&
                 std::isfinite(element.y) && std::abs(element.y) <= 8192 &&
                 std::isfinite(element.width) && element.width >= 1 && element.width <= 8192 &&
@@ -90,28 +169,32 @@ inline Json gameplayUISettings(const GameplayUI& canvas) {
         if (element.type == GameplayUIType::Slider) {
             require(element.value >= element.minimum && element.value <= element.maximum);
         }
-        elements.push_back(Json{{"id", element.id},
-                                {"type", static_cast<int>(element.type)},
-                                {"anchor", static_cast<int>(element.anchor)},
-                                {"name", element.name},
-                                {"text", element.text},
-                                {"position", Json::array({element.x, element.y})},
-                                {"size", Json::array({element.width, element.height})},
-                                {"fontSize", element.fontSize},
-                                {"color", color(element.color)},
-                                {"textColor", color(element.textColor)},
-                                {"visible", element.visible},
-                                {"enabled", element.enabled},
-                                {"blocksInput", element.blocksInput},
-                                {"checked", element.checked},
-                                {"value", element.value},
-                                {"minimum", element.minimum},
-                                {"maximum", element.maximum},
-                                {"events",
-                                 Json{{"click", element.clickEvent},
-                                      {"change", element.changeEvent},
-                                      {"enter", element.enterEvent},
-                                      {"leave", element.leaveEvent}}}});
+        Json stored{{"id", element.id},
+                    {"type", static_cast<int>(element.type)},
+                    {"anchor", static_cast<int>(element.anchor)},
+                    {"name", element.name},
+                    {"text", element.text},
+                    {"position", Json::array({element.x, element.y})},
+                    {"size", Json::array({element.width, element.height})},
+                    {"fontSize", element.fontSize},
+                    {"color", color(element.color)},
+                    {"textColor", color(element.textColor)},
+                    {"visible", element.visible},
+                    {"enabled", element.enabled},
+                    {"blocksInput", element.blocksInput},
+                    {"checked", element.checked},
+                    {"value", element.value},
+                    {"minimum", element.minimum},
+                    {"maximum", element.maximum},
+                    {"events",
+                     Json{{"click", element.clickEvent},
+                          {"change", element.changeEvent},
+                          {"enter", element.enterEvent},
+                          {"leave", element.leaveEvent}}}};
+        if (!element.imagePath.empty()) {
+            stored["image"] = element.imagePath;
+        }
+        elements.push_back(std::move(stored));
     }
     return Json{{"width", canvas.width},
                 {"height", canvas.height},
@@ -150,8 +233,10 @@ inline GameplayUI parseGameplayUI(const Json& value) {
         element.anchor = static_cast<GameplayUIAnchor>(anchor);
         element.name = stored.at("name").get<std::string>();
         element.text = stored.at("text").get<std::string>();
+        element.imagePath = stored.value("image", std::string{});
         require(gameplayUIString(element.name, 128, false) &&
-                gameplayUIString(element.text, 4096, true));
+                gameplayUIString(element.text, 4096, true) &&
+                gameplayUIImagePathValid(element.imagePath));
         const auto& position = stored.at("position");
         const auto& size = stored.at("size");
         require(position.is_array() && position.size() == 2 && size.is_array() && size.size() == 2);
@@ -527,6 +612,7 @@ struct Loaded {
     World world;
     std::string source, assetDirectory;
     OrbitCamera camera;
+    Terrains::EditorSettings terrainEditorSettings;
 };
 inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& meshes) {
     require(text.size() <= maxBytes);
@@ -1107,7 +1193,8 @@ inline std::string encode(World& world,
                           std::string_view source,
                           const OrbitCamera& camera,
                           const Meshes& meshes,
-                          std::string_view assetDirectory = {}) {
+                          std::string_view assetDirectory = {},
+                          const Terrains::EditorSettings* terrainEditorSettings = nullptr) {
     auto document = ProjectJson::fromLegacy(encodeLegacy(
         world, source, camera, meshes, assetDirectory.empty() ? "Assets" : assetDirectory));
     const auto entities = persistentEntities(world);
@@ -1220,16 +1307,33 @@ inline std::string encode(World& world,
             entities.begin(), entities.end(), [&](Entity e) { return world.has<Wind>(e); })) {
         document["version"] = 35;
     }
+    if (terrainEditorSettings) {
+        document["terrainEditorSettings"] = encodeTerrainEditorSettings(*terrainEditorSettings);
+        document["version"] = 36;
+    }
+    if (std::any_of(entities.begin(), entities.end(), [&](Entity entity) {
+            const auto* ui = world.tryGet<GameplayUI>(entity);
+            return ui && std::any_of(ui->elements.begin(), ui->elements.end(), [](const auto& item) {
+                       return !item.imagePath.empty();
+                   });
+        })) {
+        document["version"] = 37;
+    }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
     return text;
 }
 inline void decode(const std::string& text, Loaded& result, const Meshes& meshes) {
+    result.terrainEditorSettings = {};
     const auto first = text.find_first_not_of(" \t\r\n");
     if (first != text.npos && text[first] == '{') {
         require(text.size() <= maxBytes);
         const auto document = parseJson(text);
         decodeLegacy(ProjectJson::toLegacy(document), result, meshes);
+        result.terrainEditorSettings =
+            document.contains("terrainEditorSettings")
+                ? decodeTerrainEditorSettings(document.at("terrainEditorSettings"))
+                : Terrains::EditorSettings{};
         const auto entities = result.world.entities();
         const auto& objects = document.at("objects");
         require(objects.size() == entities.size());
@@ -1367,7 +1471,7 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
     // Validate the document envelope before attempting property repair.
     require(document.is_object() && document.at("format") == "LegacyEngine" &&
             document.at("version").is_number_integer() && document.at("version").get<int>() >= 9 &&
-            document.at("version").get<int>() <= 35 && document.at("objects").is_array() &&
+            document.at("version").get<int>() <= 37 && document.at("objects").is_array() &&
             document.at("objects").size() <= maxObjects);
     auto tryDecode = [&](const Json& candidate, Loaded& target) {
         try {
@@ -1384,6 +1488,7 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
         result.source = std::move(loaded.source);
         result.assetDirectory = std::move(loaded.assetDirectory);
         result.camera = loaded.camera;
+        result.terrainEditorSettings = loaded.terrainEditorSettings;
     };
     {
         Loaded complete;
@@ -1499,10 +1604,11 @@ inline bool save(const std::string& path,
                  std::string_view source,
                  const OrbitCamera& camera,
                  const Meshes& meshes,
-                 std::string& error) {
+                 std::string& error,
+                 const Terrains::EditorSettings* terrainEditorSettings = nullptr) {
     std::filesystem::path temporary;
     try {
-        auto text = encode(world, source, camera, meshes, "Assets");
+        auto text = encode(world, source, camera, meshes, "Assets", terrainEditorSettings);
         Loaded check;
         decode(text, check, meshes); // Never replace a project with invalid values.
         auto document = parseJson(text);
@@ -1695,7 +1801,8 @@ inline bool load(const std::string& path,
                  OrbitCamera& camera,
                  const Meshes& meshes,
                  std::string& error,
-                 std::string* assetDirectory = nullptr) {
+                 std::string* assetDirectory = nullptr,
+                 Terrains::EditorSettings* terrainEditorSettings = nullptr) {
     try {
         std::ifstream in(path, std::ios::binary);
         if (!in) {
@@ -1741,6 +1848,9 @@ inline bool load(const std::string& path,
         camera = loaded.camera;
         if (assetDirectory) {
             *assetDirectory = std::move(loaded.assetDirectory);
+        }
+        if (terrainEditorSettings) {
+            *terrainEditorSettings = loaded.terrainEditorSettings;
         }
         error.clear();
         return true;
