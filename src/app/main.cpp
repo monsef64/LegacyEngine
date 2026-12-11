@@ -85,7 +85,6 @@
 #include "terrain/tree_prefabs.hpp"
 
 #include "terrain/terrain_editor.hpp"
-#include "ui/mygui_frontend.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -407,16 +406,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             return false;
         }
         if (!playMode.active() && !gameExport.busy() && !projectDialog.pending() &&
-            !levels.busy() && event.drop.data) {
+            !levels.busy() && !browser.deleting() && event.drop.data) {
             // SDL drop payloads are transient: importFile owns a copy before the next event pump.
             browser.importFile(event.drop.data);
         }
         return true;
     };
     auto waitWhileSuspended = [&](SDL_Event& event) {
-        // Import workers need no window event to finish. Only wake periodically
-        // while imports need servicing; an idle unfocused engine still blocks normally.
-        return browser.importing() ? SDL_WaitEventTimeout(&event, 100) : SDL_WaitEvent(&event);
+        // Background filesystem/import jobs need no window event to finish.
+        // Wake periodically while they are active; an idle unfocused engine blocks.
+        return browser.busy() ? SDL_WaitEventTimeout(&event, 100) : SDL_WaitEvent(&event);
     };
     RecentProjects recentProjects;
     // Decode/repair privately, then publish the editor world. Opening an editor
@@ -548,6 +547,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (playMode.active()) {
         }
         browser.pollImports();
+        browser.pollDelete(world, selectedEntity, &history);
         // Wayland compositors may not map/focus a window until its first buffer
         // is presented. Never wait for focus before submitting that first frame.
         if (renderedFrames > 0 && !smokeTest && !playMode.playing() &&
@@ -567,6 +567,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             while (!(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&
                    !(gameWindow && (SDL_GetWindowFlags(gameWindow) & SDL_WINDOW_INPUT_FOCUS))) {
                 browser.pollImports();
+                browser.pollDelete(world, selectedEntity, &history);
                 SDL_Event wake;
                 if (!waitWhileSuspended(wake)) {
                     SDL_Delay(50);
@@ -727,7 +728,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 inputSettings.waiting.empty() ? decltype(input.buttons){} : input.buttons;
             const auto captureAlternatives =
                 inputSettings.waiting.empty() ? decltype(input.alternatives){} : input.alternatives;
-            if (inputSettings.capture(event, browser.assets, input)) {
+            if (!browser.deleting() && inputSettings.capture(event, browser.assets, input)) {
                 if (!playMode.active() && (captureButtons != input.buttons ||
                                            captureAlternatives != input.alternatives)) {
                     const auto afterButtons = input.buttons;
@@ -1054,7 +1055,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         static int continueAfterSave = 0;
         std::string selectedRecent;
         bool openProject = false, saveProject = false, saveAsProject = false;
-        const bool projectEnabled = !gameExport.busy() && !browser.importing() && !prefabLevel &&
+        const bool projectEnabled = !gameExport.busy() && !browser.busy() && !prefabLevel &&
                                     !levels.busy() && !playMode.active() && !editor.dragging() &&
                                     !projectDialog.pending() && !browser.dialog.pending() &&
                                     HierarchyProperty::pending.owner != &world;
@@ -1327,7 +1328,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         bool undoRequested = false, redoRequested = false;
         bool duplicateRequested = false, copyRequested = false, pasteRequested = false,
              parentRequested = false;
-        const bool editAllowed = !input.mouseLocked && !editor.dragging() &&
+        const bool editAllowed = !input.mouseLocked && !editor.dragging() && !levels.busy() &&
                                  !projectDialog.pending() && !browser.dialog.pending() &&
                                  HierarchyProperty::pending.owner != &world;
         const bool objectSelected = world.alive(selectedEntity);
@@ -1337,13 +1338,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     "Undo",
                     "Ctrl+Z",
                     false,
-                    editAllowed && !playMode.active() &&
+                    editAllowed && !browser.deleting() && !playMode.active() &&
                         (animatorWindow.focused ? animatorWindow.canUndo() : history.canUndo()));
                 redoRequested = ImGui::MenuItem(
                     "Redo",
                     "Ctrl+Y / Ctrl+Shift+Z",
                     false,
-                    editAllowed && !playMode.active() &&
+                    editAllowed && !browser.deleting() && !playMode.active() &&
                         (animatorWindow.focused ? animatorWindow.canRedo() : history.canRedo()));
                 ImGui::Separator();
                 duplicateRequested =
@@ -1556,6 +1557,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::SetNextWindowSizeConstraints(ImVec2(360, 220),
                                                 ImGui::GetMainViewport()->WorkSize);
             if (ImGui::Begin("Rendering Settings", &renderingSettings.visible)) {
+                ImGui::BeginDisabled(browser.deleting());
                 ImGui::SeparatorText("Rendering");
                 if (ImGui::Checkbox("Enable VSync", &renderingSettings.vsync)) {
                     const bool after = renderingSettings.vsync;
@@ -1650,13 +1652,14 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (!renderingSettings.error.empty()) {
                     ImGui::TextWrapped("%s", renderingSettings.error.c_str());
                 }
+                ImGui::EndDisabled();
             }
             ImGui::End();
         }
         if (discordSettings.visible) {
             ImGui::SetNextWindowSize({460, 220}, ImGuiCond_FirstUseEver);
             if (ImGui::Begin("Discord RPC", &discordSettings.visible)) {
-                ImGui::BeginDisabled(playMode.active());
+                ImGui::BeginDisabled(playMode.active() || browser.deleting());
                 if (ImGui::Checkbox("Enable Discord Rich Presence", &discordSettings.enabled)) {
                     const bool after = discordSettings.enabled;
                     discordSettings.enabled = !after;
@@ -1682,7 +1685,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (tagSettings.visible) {
             ImGui::SetNextWindowSize({420, 400}, ImGuiCond_FirstUseEver);
             if (ImGui::Begin("Tags", &tagSettings.visible)) {
-                ImGui::BeginDisabled(playMode.active());
+                ImGui::BeginDisabled(playMode.active() || browser.deleting());
                 ImGui::TextUnformatted("Untagged (built-in)");
                 for (std::size_t i = 1; i < TagSettings::names.size(); ++i) {
                     ImGui::PushID(int(i));
@@ -1741,7 +1744,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::SetNextWindowSizeConstraints(
                 ImVec2(std::min(320.f, area.x), std::min(240.f, area.y)), area);
             if (ImGui::Begin("Layers", &layerSettings.visible)) {
-                ImGui::BeginDisabled(playMode.active());
+                ImGui::BeginDisabled(playMode.active() || browser.deleting());
                 static int pendingLayerDelete = -1;
                 ImGui::TextUnformatted("Default (built-in)");
                 for (int i = 1; i < 32; ++i) {
@@ -1883,7 +1886,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         drawProfiler(profiler, showProfiler, world, renderer, audio, history);
         // Let text widgets own editing shortcuts while typing. Global routing
         // otherwise makes shortcuts independent of which editor panel has focus.
-        if (editAllowed && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive()) {
+        if (editAllowed && !browser.deleting() && !ImGui::GetIO().WantTextInput &&
+            !ImGui::IsAnyItemActive()) {
             const auto flags = ImGuiInputFlags_RouteGlobal;
             undoRequested |= ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, flags);
             redoRequested |= ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, flags) ||
@@ -1942,11 +1946,12 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             ImGui::EndPopup();
         }
-        if ((undoRequested || redoRequested) && !playMode.active() && animatorWindow.focused) {
+        if ((undoRequested || redoRequested) && !browser.deleting() && !playMode.active() &&
+            animatorWindow.focused) {
             animatorWindow.undoGraph(redoRequested);
             undoRequested = redoRequested = false;
         }
-        if ((undoRequested || redoRequested) && !playMode.active()) {
+        if ((undoRequested || redoRequested) && !browser.deleting() && !playMode.active()) {
             editor.finish(world);
             clicking = false;
             history.commit(world, selectedEntity);
@@ -1963,7 +1968,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
         }
         const bool playbackKeys = !ImGui::GetIO().WantTextInput && !editor.dragging() &&
-                                  !projectDialog.pending() && !browser.dialog.pending() &&
+                                  !browser.deleting() && !projectDialog.pending() &&
+                                  !browser.dialog.pending() &&
                                   HierarchyProperty::pending.owner != &world;
         const bool playKey =
             playbackKeys && ImGui::Shortcut(ImGuiKey_F5, ImGuiInputFlags_RouteGlobal);
@@ -1973,7 +1979,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             playbackKeys && ImGui::Shortcut(ImGuiKey_F7, ImGuiInputFlags_RouteGlobal);
         const float playbackWidth = 90 + 2 * ImGui::GetStyle().ItemSpacing.x;
         ImGui::SetCursorPosX((layout.toolbar.width - playbackWidth) * 0.5f);
-        ImGui::BeginDisabled(prefabLevel || playMode.active() || levels.busy());
+        ImGui::BeginDisabled(prefabLevel || playMode.active() || levels.busy() ||
+                             browser.deleting());
         const bool beginPreparedPlay = playAfterGameFrame;
         playAfterGameFrame = false;
         if (playbackButton("##Play", "Play (F5)", PlaybackIcon::Play, playMode.active()) ||
@@ -2154,7 +2161,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                         : std::filesystem::path(currentProject).stem().string();
         if (drawLevelObjects(world,
                              selectedEntity,
-                             true,
+                             !browser.deleting(),
                              &layout.hierarchy,
                              &hierarchyFocused,
                              editAllowed ? &hierarchyCreate : nullptr,
@@ -2190,9 +2197,14 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         bool terrainEdgeInteracting = false;
         inspectorTerrainControls = [&] {
             terrainControlsDrawn = true;
-            terrainEditor.draw(
-                world, selectedEntity, browser.assets, history, editAllowed, !playMode.active());
+            terrainEditor.draw(world,
+                               selectedEntity,
+                               browser.assets,
+                               history,
+                               editAllowed && !browser.deleting(),
+                               !playMode.active() && !browser.deleting());
         };
+        ImGui::BeginDisabled(browser.deleting());
         drawInspector(world,
                       selectedEntity,
                       layout.inspector,
@@ -2203,7 +2215,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                       browser.selected,
                       playMode.active(),
                       &savePrefabRequest);
-        if (world.alive(savePrefabRequest) && !playMode.active()) {
+        ImGui::EndDisabled();
+        if (world.alive(savePrefabRequest) && !playMode.active() && !browser.deleting()) {
             try {
                 editor.finish(world);
                 history.commit(world, selectedEntity);
@@ -2232,8 +2245,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         browser.draw(window, world, selectedEntity, editAllowed && !playMode.active(), &history);
         for (const auto& action : std::exchange(gameExport.conflictActions, {})) {
             try {
-                if (action.root != browser.assets.root || !editAllowed || playMode.active() ||
-                    gameExport.busy()) {
+                if (action.root != browser.assets.root || !editAllowed || browser.busy() ||
+                    playMode.active() || gameExport.busy()) {
                     throw std::runtime_error(
                         "Export conflict action cancelled: project is busy or changed");
                 }
@@ -2255,7 +2268,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             modelPreviewWindow.visible = false;
         }
 
-        if (!assetViewerRequest.empty()) {
+        if (!browser.deleting() && !assetViewerRequest.empty()) {
             auto path = std::exchange(assetViewerRequest, {});
             if (modelAsset(path)) {
                 modelPreviewWindow.open(browser.assets, path, renderer);
@@ -2269,41 +2282,48 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                               browser.assets,
                               projectMeshes,
                               levels.current(),
-                              editAllowed && !playMode.active() && !prefabLevel);
+                              editAllowed && !playMode.active() && !prefabLevel &&
+                                 !browser.deleting());
         occlusionWindow.draw(world,
                              renderer,
                              browser.assets,
                              projectMeshes,
                              levels.current(),
-                             editAllowed && !playMode.active() && !prefabLevel);
+                             editAllowed && !playMode.active() && !prefabLevel &&
+                                 !browser.deleting());
         lightmappingWindow.draw(world,
                                 selectedEntity,
                                 browser.assets,
                                 projectMeshes,
                                 history,
-                                editAllowed && !playMode.active() && !prefabLevel,
+                                editAllowed && !playMode.active() && !prefabLevel &&
+                                    !browser.deleting(),
                                 levels.current());
-        if (animatorOpenRequested) {
+        if (animatorOpenRequested && !browser.deleting()) {
             animatorOpenRequested = false;
             animatorWindow.open(browser.assets, animatorRequestedPath, animatorRequestedOwner);
         }
-        if (!browser.editAnimatorRequest.empty()) {
+        if (!browser.deleting() && !browser.editAnimatorRequest.empty()) {
             animatorWindow.open(
                 browser.assets, std::exchange(browser.editAnimatorRequest, {}), selectedEntity);
         }
+        ImGui::BeginDisabled(browser.deleting());
         animatorWindow.draw(world, selectedEntity, browser.assets, playMode.active());
+        ImGui::EndDisabled();
 
-        if (!browser.editAnimationRequest.empty()) {
+        if (!browser.deleting() && !browser.editAnimationRequest.empty()) {
             animationWindow.open(browser.assets, std::exchange(browser.editAnimationRequest, {}));
         }
+        ImGui::BeginDisabled(browser.deleting());
         animationWindow.draw(world,
                              selectedEntity,
                              browser.assets,
                              renderer,
                              history,
-                             editAllowed && !playMode.active(),
+                             editAllowed && !playMode.active() && !browser.deleting(),
                              ImGui::GetIO().DeltaTime);
-        if (!browser.editCubemapRequest.empty()) {
+        ImGui::EndDisabled();
+        if (!browser.deleting() && !browser.editCubemapRequest.empty()) {
             const auto path = std::exchange(browser.editCubemapRequest, {});
             try {
                 cubemapDraft = loadCubemap(browser.assets, path);
@@ -2316,6 +2336,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             bool open = true;
             ImGui::SetNextWindowSize(ImVec2(540, 340), ImGuiCond_FirstUseEver);
             ImGui::Begin("Cubemap Editor", &open);
+            ImGui::BeginDisabled(browser.deleting());
             ImGui::TextWrapped("%s", editingCubemap.c_str());
             ImGui::TextWrapped(
                 "Assign six square textures of matching size. Front is -Z, back is +Z.");
@@ -2344,12 +2365,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 }
             }
             ImGui::EndDisabled();
+            ImGui::EndDisabled();
             ImGui::End();
             if (!open) {
                 editingCubemap.clear();
             }
         }
-        if (browser.prefabCreation != Entity{} && !playMode.active()) {
+        if (browser.prefabCreation != Entity{} && !playMode.active() && !browser.deleting()) {
             const auto source = browser.prefabCreation;
             browser.prefabCreation = {};
             try {
@@ -2380,7 +2402,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 browser.assets.error = e.what();
             }
         }
-        if (!browser.spawnModelRequest.empty()) {
+        if (!browser.deleting() && !browser.spawnModelRequest.empty()) {
             const auto path = std::exchange(browser.spawnModelRequest, {});
             std::vector<Entity> created;
             auto rollback = [&] {
@@ -2513,7 +2535,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 browser.assets.error = e.what();
             }
         }
-        if (!browser.spawnPrefabRequest.empty()) {
+        if (!browser.deleting() && !browser.spawnPrefabRequest.empty()) {
             const auto path = std::exchange(browser.spawnPrefabRequest, {});
             try {
                 editor.finish(world);
@@ -2540,8 +2562,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 panelOpen[4] = true;
             }
         }
-        if (!browser.editPrefabRequest.empty() && !playMode.active() && !prefabLevel &&
-            !levels.busy()) {
+        if (!browser.deleting() && !browser.editPrefabRequest.empty() && !playMode.active() &&
+            !prefabLevel && !levels.busy()) {
             const auto path = std::exchange(browser.editPrefabRequest, {});
             try {
                 auto loaded = Prefabs::load(browser.assets, path, projectMeshes);
@@ -2567,12 +2589,14 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         if (prefabLevel) {
             ImGui::SetNextWindowSize(ImVec2(440, 180), ImGuiCond_FirstUseEver);
             ImGui::Begin("Prefab Window");
+            ImGui::BeginDisabled(browser.deleting());
             ImGui::TextWrapped("Editing %s", editingPrefab.c_str());
             ImGui::TextWrapped(
                 "Hierarchy and Scene contain only this prefab. Save updates linked instances; Exit restores the level. Unsaved edits are discarded on Exit.");
-            if (ImGui::Button("Save Prefab") ||
-                (!ImGui::GetIO().WantTextInput &&
-                 ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal))) {
+            if ((ImGui::Button("Save Prefab") ||
+                 (!ImGui::GetIO().WantTextInput &&
+                  ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal))) &&
+                !browser.deleting()) {
                 try {
                     auto root = Prefabs::root(world);
                     Prefabs::save(browser.assets, editingPrefab, world, root, projectMeshes);
@@ -2599,12 +2623,13 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 levels.suspended = false;
                 physics.reset();
             }
+            ImGui::EndDisabled();
             ImGui::End();
         }
-        if (!inspectorScriptEditRequest.empty()) {
+        if (!browser.deleting() && !inspectorScriptEditRequest.empty()) {
             browser.editScriptRequest = std::exchange(inspectorScriptEditRequest, {});
         }
-        if (!browser.editScriptRequest.empty()) {
+        if (!browser.deleting() && !browser.editScriptRequest.empty()) {
             try {
                 const auto file = browser.assets.resolve(browser.editScriptRequest);
                 if (browser.settings.codeEditor == 0) {
@@ -2617,19 +2642,22 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             }
             browser.editScriptRequest.clear();
         }
-        scriptEditor.draw(browser.assets);
-        const auto scriptFileAction = scriptEditor.takeFileAction();
-        if (!scriptFileAction.first.empty() && editAllowed && !playMode.active()) {
-            browser.requestScriptFileAction(scriptFileAction.first, scriptFileAction.second);
+        scriptEditor.draw(browser.assets, !browser.deleting());
+        if (!browser.deleting()) {
+            const auto scriptFileAction = scriptEditor.takeFileAction();
+            if (!scriptFileAction.first.empty() && editAllowed && !playMode.active()) {
+                browser.requestScriptFileAction(scriptFileAction.first, scriptFileAction.second);
+            }
         }
         const auto settingsBefore = browser.settings;
-        ImGui::BeginDisabled(playMode.active());
+        ImGui::BeginDisabled(playMode.active() || browser.deleting());
         browser.settings.draw(browser.projectFolder);
         ImGui::EndDisabled();
         if (settingsBefore.signature() != browser.settings.signature() && !settingsGesture) {
             settingsGesture = settingsBefore;
         }
-        if (!playMode.active() && settingsGesture && !ImGui::IsAnyItemActive()) {
+        if (!playMode.active() && !browser.deleting() && settingsGesture &&
+            !ImGui::IsAnyItemActive()) {
             const auto before = *settingsGesture;
             settingsGesture.reset();
             const auto after = browser.settings;
@@ -2645,7 +2673,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         const auto buttonsBefore = input.buttons;
         const auto alternativesBefore = input.alternatives;
-        inputSettings.draw(browser.assets, input, editAllowed && !playMode.active());
+        inputSettings.draw(
+            browser.assets, input, editAllowed && !playMode.active() && !browser.deleting());
         if (editAllowed && !playMode.active() &&
             (buttonsBefore != input.buttons || alternativesBefore != input.alternatives)) {
             const auto buttonsAfter = input.buttons;
@@ -2865,9 +2894,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             Ray terrainRay;
             const auto mouse = ImGui::GetIO().MousePos;
             const auto* curveRiver = world.tryGet<River>(selectedEntity);
-            const bool brushHover =
-                !terrainEdgeInteracting && !(curveRiver && curveRiver->editCurve) && editAllowed &&
-                sceneHovered && !cameraLooking && !(SDL_GetModState() & SDL_KMOD_ALT);
+            const bool brushHover = !browser.deleting() && !terrainEdgeInteracting &&
+                                    !(curveRiver && curveRiver->editCurve) && editAllowed &&
+                                    sceneHovered && !cameraLooking &&
+                                    !(SDL_GetModState() & SDL_KMOD_ALT);
             const bool brushDown = brushHover && ImGui::IsMouseDown(0);
             bool rayValid =
                 brushHover && mouseRay(window, camera, mouse.x, mouse.y, terrainRay, layout.scene);
@@ -3532,7 +3562,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     animatorWindow.hasUnsavedChanges() ||
                     projectContentState(world, reservedSource, camera) != savedProjectState;
             }
-            if (browser.importing() || prefabLevel || levels.busy() || projectDialog.pending()) {
+            if (browser.busy() || prefabLevel || levels.busy() || projectDialog.pending()) {
                 projectError =
                     "Wait for imports, stop Play mode, finish prefab editing, and close pending dialogs before exiting.";
             } else if (!projectDirty) {
@@ -3650,12 +3680,9 @@ int engineMain(int argc, char** argv) {
     }
 
     bool smokeTest = false;
-    bool myGuiFrontend = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
             smokeTest = true;
-        } else if (std::strcmp(argv[i], "--mygui") == 0) {
-            myGuiFrontend = true;
         } else if (std::strcmp(argv[i], "-debug") == 0) {
             // Console setup happens before logging is initialized in main.
         } else {
@@ -3663,8 +3690,7 @@ int engineMain(int argc, char** argv) {
             return 1;
         }
     }
-    SDL_Log("Run mode: %s%s",
-            myGuiFrontend ? "MyGUI frontend" : "ImGui editor",
+    SDL_Log("Run mode: ImGui editor%s",
             smokeTest ? " smoke test (120 frames)" : " interactive");
     SDL_Log("Initializing SDL video");
 #ifdef __linux__
@@ -3702,11 +3728,7 @@ int engineMain(int argc, char** argv) {
     Renderer renderer;
     const bool rendererReady = renderer.init();
     bool runSucceeded = false;
-    if (rendererReady && myGuiFrontend) {
-        SDL_Log("MyGUI frontend started");
-        runSucceeded = runMyGuiFrontend(window, renderer, smokeTest);
-        renderer.shutdown();
-    } else if (rendererReady) {
+    if (rendererReady) {
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;

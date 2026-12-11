@@ -8,11 +8,8 @@ on:
       - .github/workflows/dependency-libraries.yml
       - CMakeLists.txt
       - cmake/ExportDependencySDK.cmake
-      - cmake/MyGUI.cmake
       - cmake/PrecompiledLibraries.cmake
-      - cmake/dependency-packages-mygui-v2.json
-      - src/ui/mygui_glad_compat/GL/gl.h
-      - src/ui/mygui_glad_compat/glad/glad.h
+      - cmake/dependency-packages-model-loaders-v1.json
       - tools/package_dependencies.py
       - tools/build_dependencies.sh
       - tools/run_dependency_build.sh
@@ -96,4 +93,8 @@ jobs:
           cd packages
           cat *.sha256 > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release create dependencies-mygui-v2 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK MyGUI v2" --notes "Release GCC/MinGW x86_64 dependency libraries with standalone zlib, MyGUI 3.5.5 OpenGL3 frontend, pugixml 1.16, UTF8-CPP 4.1.1, Jolt memory fork revision 2 and matching public headers. Packages were linked into editor/player on their build platforms." *.tar.gz SHA256SUMS.txt
+          if gh release view dependencies-model-loaders-v1 >/dev/null 2>&1; then
+            echo '::notice::Immutable dependency SDK dependencies-model-loaders-v1 already exists; artifacts were verified but the release was left untouched.'
+          else
+            gh release create dependencies-model-loaders-v1 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK model loaders v1" --notes "Release GCC/MinGW x86_64 engine dependency libraries with standalone zlib, Jolt memory fork revision 2 and matching public headers. Packages were linked into LegacyEngine and LegacyPlayer on their build platforms." *.tar.gz SHA256SUMS.txt
+          fi

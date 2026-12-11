@@ -43,7 +43,7 @@ struct EditorSettings {
                 ImGui::GetStyle() = found->style;
             } else {
                 themeErrors +=
-                    "Selected theme unavailable; using Dark Theme: " + customTheme + "\n";
+                    "Selected theme unavailable; using Midnight Blue: " + customTheme + "\n";
                 applyEditorPalette(0);
             }
         }

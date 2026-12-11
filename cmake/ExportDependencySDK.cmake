@@ -26,11 +26,7 @@ foreach(_child IN LISTS _children)
   endif()
 endforeach()
 get_property(_sdk_targets GLOBAL PROPERTY LEGACY_SDK_TARGETS)
-list(APPEND _sdk_targets
-  legacy_imgui_core
-  legacy_mygui_pugixml
-  legacy_mygui_engine
-  legacy_mygui_opengl3)
+list(APPEND _sdk_targets legacy_imgui_core)
 list(REMOVE_DUPLICATES _sdk_targets)
 export(TARGETS ${_sdk_targets} FILE "${CMAKE_BINARY_DIR}/sdk-targets.cmake")
 add_custom_target(legacy_dependency_binaries DEPENDS ${_sdk_targets} SDL3-static)
@@ -44,4 +40,4 @@ endforeach()
 file(WRITE "${CMAKE_BINARY_DIR}/sdk-aliases.cmake" "${_sdk_aliases}")
 string(REGEX MATCH "^[0-9]+" _major "${CMAKE_CXX_COMPILER_VERSION}")
 file(WRITE "${CMAKE_BINARY_DIR}/LegacyDependenciesVersion.cmake"
-  "set(LEGACY_SDK_FORMAT 1)\nset(LEGACY_SDK_JOLT_MEMORY_REVISION 2)\nset(LEGACY_SDK_MYGUI_REVISION 1)\nset(LEGACY_SDK_SYSTEM ${CMAKE_SYSTEM_NAME})\nset(LEGACY_SDK_PROCESSOR ${CMAKE_SYSTEM_PROCESSOR})\nset(LEGACY_SDK_POINTER_SIZE ${CMAKE_SIZEOF_VOID_P})\nset(LEGACY_SDK_COMPILER ${CMAKE_CXX_COMPILER_ID})\nset(LEGACY_SDK_COMPILER_MAJOR ${_major})\nset(LEGACY_SDK_WINDOWS7 ${LEGACY_WINDOWS7})\n")
+  "set(LEGACY_SDK_FORMAT 1)\nset(LEGACY_SDK_JOLT_MEMORY_REVISION 2)\nset(LEGACY_SDK_SYSTEM ${CMAKE_SYSTEM_NAME})\nset(LEGACY_SDK_PROCESSOR ${CMAKE_SYSTEM_PROCESSOR})\nset(LEGACY_SDK_POINTER_SIZE ${CMAKE_SIZEOF_VOID_P})\nset(LEGACY_SDK_COMPILER ${CMAKE_CXX_COMPILER_ID})\nset(LEGACY_SDK_COMPILER_MAJOR ${_major})\nset(LEGACY_SDK_WINDOWS7 ${LEGACY_WINDOWS7})\n")

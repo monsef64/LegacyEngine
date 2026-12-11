@@ -13,8 +13,12 @@
 class TrashFile {
   public:
     std::filesystem::path original, trashed, info;
+    bool movedToTrash = false;
     explicit TrashFile(std::filesystem::path path) : original(std::filesystem::absolute(path)) {}
     void remove() {
+        if (movedToTrash) {
+            throw std::runtime_error("Asset already has an active Trash receipt");
+        }
 #if defined(__linux__)
         const char* xdg = std::getenv("XDG_DATA_HOME");
         const char* home = std::getenv("HOME");
@@ -50,7 +54,12 @@ class TrashFile {
         }
         std::ofstream out(info, std::ios::binary);
         const auto now = std::time(nullptr);
-        const auto local = *std::localtime(&now);
+        std::tm local{};
+        if (!localTime(&now, &local)) {
+            std::error_code ec;
+            std::filesystem::remove(info, ec);
+            throw std::runtime_error("Cannot create system Trash timestamp");
+        }
         out << "[Trash Info]\nPath=" << encoded(original.string())
             << "\nDeletionDate=" << std::put_time(&local, "%Y-%m-%dT%H:%M:%S") << '\n';
         out.close();
@@ -61,9 +70,16 @@ class TrashFile {
         }
         try {
             move(original, trashed);
+            movedToTrash = true;
         } catch (...) {
-            std::error_code ec;
-            std::filesystem::remove(info, ec);
+            // A cross-device copy can leave a complete recovery copy even if
+            // source cleanup fails. Keep its metadata visible in the desktop bin.
+            std::error_code existsError;
+            movedToTrash = std::filesystem::exists(trashed, existsError) && !existsError;
+            if (!movedToTrash) {
+                std::error_code removeError;
+                std::filesystem::remove(info, removeError);
+            }
             throw;
         }
 #elif defined(_WIN32)
@@ -78,12 +94,16 @@ class TrashFile {
             root / (original.filename().string() + "-" +
                     std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         move(original, trashed);
+        movedToTrash = true;
 #else
         throw std::runtime_error(
             "System Trash is not supported on this platform; asset was not deleted");
 #endif
     }
     void restore() {
+        if (!movedToTrash) {
+            throw std::runtime_error("Cannot undo deletion: this asset has no Trash receipt");
+        }
         if (std::filesystem::exists(original)) {
             throw std::runtime_error("Cannot undo deletion: an asset already exists at " +
                                      original.string());
@@ -93,6 +113,7 @@ class TrashFile {
         }
         std::filesystem::create_directories(original.parent_path());
         move(trashed, original);
+        movedToTrash = false;
         if (!info.empty()) {
             std::error_code ec;
             std::filesystem::remove(info, ec);
@@ -100,6 +121,13 @@ class TrashFile {
     }
 
   private:
+    static bool localTime(const std::time_t* value, std::tm* result) {
+#if defined(_WIN32)
+        return localtime_s(result, value) == 0;
+#else
+        return localtime_r(value, result) != nullptr;
+#endif
+    }
     static std::string encoded(const std::string& path) {
         const char* hex = "0123456789ABCDEF";
         std::string result;

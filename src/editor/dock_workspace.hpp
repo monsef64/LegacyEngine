@@ -8,8 +8,11 @@ inline void drawWorkspace(const EditorRect& toolbar, bool& reset) {
     const ImVec2 size(viewport->Size.x, std::max(1.0f, viewport->Size.y - pos.y + viewport->Pos.y));
     ImGui::SetNextWindowPos(pos);
     ImGui::SetNextWindowSize(size);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    // Keep a small dark gutter around the dockspace: it reads as one rounded
+    // editor surface while the standard docked panels and tabs remain intact.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7, 7));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12);
     ImGui::Begin("Workspace",
                  nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
@@ -57,5 +60,5 @@ inline void drawWorkspace(const EditorRect& toolbar, bool& reset) {
     }
     ImGui::DockSpace(id, ImVec2(0, 0));
     ImGui::End();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
 }

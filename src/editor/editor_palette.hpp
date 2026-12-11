@@ -4,7 +4,7 @@
 
 inline constexpr int editorThemeCount = 7;
 inline constexpr char editorThemeNames[] =
-    "Dark Theme\0Light Theme\0Purple Comfy\0Rounded Visual Studio\0Classic Steam\0"
+    "Midnight Blue\0Light Theme\0Purple Comfy\0Rounded Visual Studio\0Classic Steam\0"
     "Comfortable Dark Cyan\0Dark Red\0";
 
 // Every switch starts from a fresh style: no metrics/colors leak from the previous
@@ -21,6 +21,87 @@ inline void applyEditorPalette(int theme) {
     auto* c = s.Colors;
     (void)c;
     switch (theme) {
+    case 0: { // Midnight blue — rounded dark panels with restrained blue accents.
+        s.Alpha = 1.0f;
+        s.DisabledAlpha = 0.58f;
+        s.WindowPadding = ImVec2(12.0f, 10.0f);
+        s.WindowRounding = 10.0f;
+        s.WindowBorderSize = 1.0f;
+        s.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+        s.ChildRounding = 8.0f;
+        s.ChildBorderSize = 1.0f;
+        s.PopupRounding = 8.0f;
+        s.PopupBorderSize = 1.0f;
+        s.FramePadding = ImVec2(8.0f, 5.0f);
+        s.FrameRounding = 7.0f;
+        s.ItemSpacing = ImVec2(9.0f, 7.0f);
+        s.ItemInnerSpacing = ImVec2(7.0f, 5.0f);
+        s.CellPadding = ImVec2(8.0f, 6.0f);
+        s.IndentSpacing = 18.0f;
+        s.ScrollbarSize = 13.0f;
+        s.ScrollbarRounding = 7.0f;
+        s.GrabMinSize = 14.0f;
+        s.GrabRounding = 7.0f;
+        s.TabRounding = 7.0f;
+        s.ButtonTextAlign = ImVec2(0.5f, 0.5f);
+
+        c[ImGuiCol_Text] = ImVec4(0.92f, 0.94f, 0.97f, 1.00f);
+        c[ImGuiCol_TextDisabled] = ImVec4(0.48f, 0.52f, 0.58f, 1.00f);
+        c[ImGuiCol_WindowBg] = ImVec4(0.065f, 0.073f, 0.085f, 1.00f);
+        c[ImGuiCol_ChildBg] = ImVec4(0.085f, 0.095f, 0.11f, 1.00f);
+        c[ImGuiCol_PopupBg] = ImVec4(0.09f, 0.102f, 0.12f, 0.98f);
+        c[ImGuiCol_Border] = ImVec4(0.17f, 0.19f, 0.22f, 0.88f);
+        c[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+        c[ImGuiCol_FrameBg] = ImVec4(0.12f, 0.135f, 0.155f, 1.00f);
+        c[ImGuiCol_FrameBgHovered] = ImVec4(0.16f, 0.185f, 0.215f, 1.00f);
+        c[ImGuiCol_FrameBgActive] = ImVec4(0.18f, 0.21f, 0.245f, 1.00f);
+        c[ImGuiCol_TitleBg] = ImVec4(0.075f, 0.085f, 0.10f, 1.00f);
+        c[ImGuiCol_TitleBgActive] = ImVec4(0.095f, 0.11f, 0.13f, 1.00f);
+        c[ImGuiCol_TitleBgCollapsed] = ImVec4(0.075f, 0.085f, 0.10f, 0.80f);
+        c[ImGuiCol_MenuBarBg] = ImVec4(0.085f, 0.095f, 0.11f, 1.00f);
+        c[ImGuiCol_ScrollbarBg] = ImVec4(0.055f, 0.062f, 0.072f, 0.70f);
+        c[ImGuiCol_ScrollbarGrab] = ImVec4(0.24f, 0.275f, 0.32f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.31f, 0.36f, 0.42f, 1.00f);
+        c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.37f, 0.43f, 0.50f, 1.00f);
+        c[ImGuiCol_CheckMark] = ImVec4(0.20f, 0.58f, 0.92f, 1.00f);
+        c[ImGuiCol_SliderGrab] = ImVec4(0.16f, 0.51f, 0.86f, 1.00f);
+        c[ImGuiCol_SliderGrabActive] = ImVec4(0.28f, 0.65f, 0.98f, 1.00f);
+        c[ImGuiCol_Button] = ImVec4(0.15f, 0.19f, 0.24f, 1.00f);
+        c[ImGuiCol_ButtonHovered] = ImVec4(0.17f, 0.43f, 0.67f, 1.00f);
+        c[ImGuiCol_ButtonActive] = ImVec4(0.12f, 0.35f, 0.57f, 1.00f);
+        c[ImGuiCol_Header] = ImVec4(0.12f, 0.42f, 0.68f, 0.42f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0.15f, 0.48f, 0.77f, 0.58f);
+        c[ImGuiCol_HeaderActive] = ImVec4(0.16f, 0.52f, 0.84f, 0.72f);
+        c[ImGuiCol_Separator] = ImVec4(0.18f, 0.21f, 0.25f, 0.90f);
+        c[ImGuiCol_SeparatorHovered] = ImVec4(0.20f, 0.58f, 0.92f, 0.70f);
+        c[ImGuiCol_SeparatorActive] = ImVec4(0.20f, 0.58f, 0.92f, 1.00f);
+        c[ImGuiCol_ResizeGrip] = ImVec4(0.20f, 0.58f, 0.92f, 0.20f);
+        c[ImGuiCol_ResizeGripHovered] = ImVec4(0.20f, 0.58f, 0.92f, 0.67f);
+        c[ImGuiCol_ResizeGripActive] = ImVec4(0.20f, 0.58f, 0.92f, 0.95f);
+        c[ImGuiCol_Tab] = ImVec4(0.10f, 0.12f, 0.145f, 1.00f);
+        c[ImGuiCol_TabHovered] = ImVec4(0.16f, 0.39f, 0.60f, 1.00f);
+        c[ImGuiCol_TabSelected] = ImVec4(0.13f, 0.19f, 0.25f, 1.00f);
+        c[ImGuiCol_TabDimmed] = ImVec4(0.075f, 0.085f, 0.10f, 1.00f);
+        c[ImGuiCol_TabDimmedSelected] = ImVec4(0.105f, 0.14f, 0.18f, 1.00f);
+        c[ImGuiCol_DockingPreview] = ImVec4(0.20f, 0.58f, 0.92f, 0.55f);
+        c[ImGuiCol_DockingEmptyBg] = ImVec4(0.055f, 0.062f, 0.072f, 1.00f);
+        c[ImGuiCol_PlotLines] = ImVec4(0.53f, 0.62f, 0.72f, 1.00f);
+        c[ImGuiCol_PlotLinesHovered] = ImVec4(0.28f, 0.68f, 0.98f, 1.00f);
+        c[ImGuiCol_PlotHistogram] = ImVec4(0.18f, 0.52f, 0.85f, 1.00f);
+        c[ImGuiCol_PlotHistogramHovered] = ImVec4(0.29f, 0.68f, 0.98f, 1.00f);
+        c[ImGuiCol_TableHeaderBg] = ImVec4(0.12f, 0.145f, 0.17f, 1.00f);
+        c[ImGuiCol_TableBorderStrong] = ImVec4(0.22f, 0.25f, 0.29f, 1.00f);
+        c[ImGuiCol_TableBorderLight] = ImVec4(0.17f, 0.19f, 0.22f, 1.00f);
+        c[ImGuiCol_TableRowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+        c[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.025f);
+        c[ImGuiCol_TextSelectedBg] = ImVec4(0.16f, 0.51f, 0.86f, 0.32f);
+        c[ImGuiCol_DragDropTarget] = ImVec4(0.31f, 0.73f, 1.0f, 0.95f);
+        c[ImGuiCol_NavCursor] = ImVec4(0.20f, 0.58f, 0.92f, 1.00f);
+        c[ImGuiCol_NavWindowingHighlight] = ImVec4(0.75f, 0.85f, 0.95f, 0.70f);
+        c[ImGuiCol_NavWindowingDimBg] = ImVec4(0.04f, 0.05f, 0.06f, 0.55f);
+        c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.02f, 0.025f, 0.03f, 0.65f);
+        break;
+    }
     case 2: { // Purple Comfy — RegularLunar, from ImThemes; user-supplied values.
         s.Alpha = 1.0f;
         s.DisabledAlpha = 0.1f;
@@ -461,26 +542,31 @@ inline void applyEditorPalette(int theme) {
     // Shared layout rhythm across built-in palettes. Preserve their colors,
     // while avoiding cramped inputs or oversized per-theme spacing. Custom
     // imported themes may still supply their own metrics after this preset.
-    s.WindowPadding = ImVec2(10, 10);
-    s.FramePadding = ImVec2(7, 4);
-    s.ItemSpacing = ImVec2(8, 6);
-    s.ItemInnerSpacing = ImVec2(6, 4);
-    s.CellPadding = ImVec2(7, 5);
+    s.WindowPadding = ImVec2(12, 10);
+    s.FramePadding = ImVec2(8, 5);
+    s.ItemSpacing = ImVec2(9, 7);
+    s.ItemInnerSpacing = ImVec2(7, 5);
+    s.CellPadding = ImVec2(8, 6);
     s.IndentSpacing = 18;
-    s.FrameRounding = 4;
-    s.GrabRounding = 4;
-    s.PopupRounding = 6;
-    s.ChildRounding = 4;
-    s.TabRounding = 4;
+    s.FrameRounding = 7;
+    s.GrabRounding = 7;
+    s.PopupRounding = 8;
+    s.ChildRounding = 8;
+    s.TabRounding = 7;
     s.ScrollbarSize = 13;
-    s.ScrollbarRounding = 6;
-    s.GrabMinSize = 12;
+    s.ScrollbarRounding = 7;
+    s.GrabMinSize = 14;
     s.WindowBorderSize = 1;
     s.ChildBorderSize = 1;
     s.PopupBorderSize = 1;
     s.FrameBorderSize = 0;
-    s.DisabledAlpha = .55f;
+    s.DisabledAlpha = .58f;
     // Newer ImGui overlines did not exist in the original ImThemes exports.
-    c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_TabSelected];
-    c[ImGuiCol_TabDimmedSelectedOverline] = c[ImGuiCol_TabDimmedSelected];
+    if (theme == 0) {
+        c[ImGuiCol_TabSelectedOverline] = ImVec4(0.20f, 0.58f, 0.92f, 1.0f);
+        c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0.16f, 0.44f, 0.70f, 1.0f);
+    } else {
+        c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_TabSelected];
+        c[ImGuiCol_TabDimmedSelectedOverline] = c[ImGuiCol_TabDimmedSelected];
+    }
 }

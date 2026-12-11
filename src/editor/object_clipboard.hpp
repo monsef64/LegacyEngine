@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
-// UI-independent subtree copying shared by the ImGui and Qt editors.
+// UI-independent subtree copying shared by editor frontends.
 inline std::string copiedObjectName(World& world, const std::string& original) {
     std::string base = original;
     std::uint64_t next = 2;
