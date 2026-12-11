@@ -219,6 +219,10 @@ class Renderer {
     }
     void updateSkyboxFades(World& world, float dt);
     void drawEditorGrid(const GridSettings& settings, const Mat4& viewProjection);
+    void drawEditorLines(const MeshData& lines,
+                         const Mat4& viewProjection,
+                         Vec3 color,
+                         float thickness = 1.0f);
 
     // Green collider overlay for a selected object, drawn over the scene.
     void drawCollider(const Transform& transform,

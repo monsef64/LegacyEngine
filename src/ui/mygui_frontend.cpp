@@ -43,6 +43,7 @@
 #include <MyGUI_MenuItem.h>
 #include <MyGUI_OpenGL3Platform.h>
 #include <MyGUI_PointerManager.h>
+#include <MyGUI_PopupMenu.h>
 #include <MyGUI_ScrollView.h>
 #include <MyGUI_TabControl.h>
 #include <MyGUI_TabItem.h>
@@ -77,7 +78,7 @@ namespace {
 
 constexpr const char* kFontName = "DejaVuSansFontGenerated_15";
 constexpr int kMenuHeight = 27;
-constexpr int kToolbarHeight = 64;
+constexpr int kToolbarHeight = 34;
 constexpr int kFooterHeight = 25;
 // MyGUI ComboBox::MaxListLength is a pixel height, not a number of items.
 constexpr int kComboPopupMaxHeight = 200;
@@ -317,7 +318,10 @@ class MyGuiEditorApp {
                     handleMouseWheel(event.wheel);
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_LOST:
-                    sceneClick_ = sceneOrbit_ = scenePan_ = false;
+                    sceneClick_ = sceneOrbit_ = scenePan_ = sceneOrientation_ = false;
+                    finishTransformDrag();
+                    hierarchyDragCandidate_ = hierarchyDragActive_ = false;
+                    hierarchyDragSource_ = {};
                     break;
                 default:
                     break;
@@ -350,6 +354,10 @@ class MyGuiEditorApp {
                 refreshInspector(true);
             } else if (inspectorNeedsRefresh_) {
                 refreshInspector(false);
+            }
+            if (layerCollisionRefreshPending_) {
+                layerCollisionRefreshPending_ = false;
+                refreshLayerCollisionMatrix();
             }
             renderer_.gpuInstancing = editorSettings_.gpuInstancing;
             renderer_.beginFrame();
@@ -452,6 +460,36 @@ class MyGuiEditorApp {
     bool smokeTest_ = false;
     bool editorMode_ = false;
 
+    enum class SceneTransformTool { Move, Rotate, Scale };
+    struct ScreenPoint {
+        float x = 0;
+        float y = 0;
+        bool valid = false;
+    };
+    struct OrientationEndpoint {
+        int axis = 0;
+        int sign = 1;
+        float depth = 0;
+        ScreenPoint screen;
+    };
+    struct OrientationGizmo {
+        UiRect rect;
+        float centerX = 0;
+        float centerY = 0;
+        float radius = 0;
+        std::array<OrientationEndpoint, 6> endpoints{};
+        bool valid = false;
+    };
+    struct TransformGizmo {
+        Vec3 pivot{};
+        float length = 0;
+        std::array<Vec3, 3> axes{};
+        bool valid = false;
+    };
+    struct PivotMeshBounds {
+        Vec3 low{}, high{};
+        bool valid = false;
+    };
     enum class InspectorField {
         Position,
         Rotation,
@@ -495,8 +533,11 @@ class MyGuiEditorApp {
         AudioMuted,
         Tag,
         Layer,
-        Parent,
         AddComponent
+    };
+    struct LayerCollisionBinding {
+        int row = 0;
+        int column = 0;
     };
     enum class InspectorSection : std::size_t {
         Transform,
@@ -590,12 +631,32 @@ class MyGuiEditorApp {
     std::vector<std::string> scriptRows_;
     bool dirty_ = false, hierarchyDirty_ = true, inspectorNeedsRefresh_ = true,
          hierarchyRefreshPending_ = false, inspectorSectionRefreshPending_ = false,
-         ignoreHierarchyChange_ = false, ignoreRecentChange_ = false, ignoreLevelChange_ = false,
-         ignoreInspectorChange_ = false, importPending_ = false, saveAsPending_ = false;
+         layerCollisionRefreshPending_ = false, ignoreHierarchyChange_ = false,
+         ignoreRecentChange_ = false, ignoreInspectorChange_ = false, importPending_ = false,
+         saveAsPending_ = false;
     bool sceneClick_ = false, sceneOrbit_ = false, scenePan_ = false;
+    bool sceneOrientation_ = false, transformDragging_ = false, transformDragChanged_ = false;
+    bool centerPivot_ = false;
+    bool hierarchyRootCollapsed_ = false, hierarchyDragActive_ = false;
+    SceneTransformTool transformTool_ = SceneTransformTool::Move;
+    std::map<std::string, PivotMeshBounds> pivotModelBounds_;
+    std::filesystem::path pivotBoundsRoot_;
+    unsigned pivotBoundsRevision_ = 0;
+    int transformDragAxis_ = -1;
+    float orientationPressX_ = 0, orientationPressY_ = 0;
+    float transformDragStartParameter_ = 0, transformDragLastDelta_ = 0;
+    float transformDragLength_ = 0;
+    Entity transformDragEntity_{};
+    Vec3 transformDragPivot_{}, transformDragAxisVector_{}, transformDragStartVector_{};
+    ScreenPoint transformDragScreenOrigin_{}, transformDragScreenEnd_{};
+    Transform transformDragStart_{};
+    bool levelDialogRename_ = false;
     bool showGameColliders_ = false, showLayerSettings_ = false;
-    std::array<bool, 7> panelVisible_{{true, true, true, true, true, true, true}};
-    float pressX_ = 0, pressY_ = 0;
+    std::array<bool, 7> panelVisible_{{true, true, true, false, true, true, true}};
+    float pressX_ = 0, pressY_ = 0, hierarchyDragX_ = 0, hierarchyDragY_ = 0;
+    Entity hierarchyDragSource_{}, hierarchyContextEntity_{};
+    bool hierarchyDragCandidate_ = false;
+    bool hierarchyContextIsRoot_ = false, hierarchyContextIsEmpty_ = false;
     float scrollZoomSpeed_ = 1.0f;
     int addComponentSelection_ = 0;
     int selectedTagIndex_ = 0, selectedLayerIndex_ = 0;
@@ -606,7 +667,6 @@ class MyGuiEditorApp {
     std::vector<bool> hierarchyHasChildren_;
     std::array<bool, static_cast<std::size_t>(InspectorSection::Count)> inspectorSectionExpanded_{
         {true, true, true, true, true, true, true, true, true}};
-    std::vector<Entity> inspectorParentRows_;
     std::vector<std::string> assetRows_;
     std::vector<bool> assetDirectoryRows_;
     std::vector<std::string> consoleLines_;
@@ -627,7 +687,9 @@ class MyGuiEditorApp {
 
     MyGUI::MenuBar* menuBar_ = nullptr;
     MyGUI::MenuControl* recentMenu_ = nullptr;
+    MyGUI::MenuControl* levelsMenu_ = nullptr;
     MyGUI::MenuControl* windowsMenu_ = nullptr;
+    MyGUI::PopupMenu* hierarchyContextMenu_ = nullptr;
     std::array<MyGUI::MenuItem*, 7> windowsMenuItems_{};
     MyGUI::MenuItem* gameCollidersMenuItem_ = nullptr;
     MyGUI::Widget* projectSettingsPanel_ = nullptr;
@@ -646,8 +708,10 @@ class MyGuiEditorApp {
     MyGUI::EditBox* layerNameEdit_ = nullptr;
     MyGUI::Button* addLayerButton_ = nullptr;
     MyGUI::Button* deleteLayerButton_ = nullptr;
-    MyGUI::ComboBox* layerCollisionTarget_ = nullptr;
-    MyGUI::Button* layerCollisionButton_ = nullptr;
+    MyGUI::TextBox* layerCollisionTitle_ = nullptr;
+    MyGUI::TextBox* layerCollisionHint_ = nullptr;
+    MyGUI::ScrollView* layerCollisionMatrixScroll_ = nullptr;
+    std::vector<MyGUI::Widget*> layerCollisionWidgets_;
     MyGUI::Widget* inputSettingsPanel_ = nullptr;
     MyGUI::TextBox* inputSettingsTitle_ = nullptr;
     MyGUI::ListBox* inputBindingsList_ = nullptr;
@@ -698,29 +762,28 @@ class MyGuiEditorApp {
     MyGUI::Widget* inspectorPanel_ = nullptr;
     MyGUI::Widget* scenePanel_ = nullptr;
     MyGUI::Widget* footer_ = nullptr;
-    MyGUI::TextBox* projectTitle_ = nullptr;
     MyGUI::TextBox* hierarchyTitle_ = nullptr;
     MyGUI::TextBox* inspectorTitle_ = nullptr;
     MyGUI::TextBox* sceneHint_ = nullptr;
+    std::array<MyGUI::TextBox*, 3> orientationLabels_{};
+    MyGUI::TextBox* orientationModeLabel_ = nullptr;
     MyGUI::TextBox* footerStatus_ = nullptr;
-    MyGUI::Button* editorOpenButton_ = nullptr;
-    MyGUI::Button* saveButton_ = nullptr;
-    MyGUI::Button* saveLevelButton_ = nullptr;
-    MyGUI::Button* newLevelButton_ = nullptr;
-    MyGUI::Button* addCubeButton_ = nullptr;
-    MyGUI::Button* deleteButton_ = nullptr;
-    MyGUI::Button* resetViewButton_ = nullptr;
-    MyGUI::Button* undoButton_ = nullptr;
-    MyGUI::Button* redoButton_ = nullptr;
-    MyGUI::Button* duplicateButton_ = nullptr;
-    MyGUI::Button* exitButton_ = nullptr;
     MyGUI::Button* playButton_ = nullptr;
+    MyGUI::ComboBox* transformToolCombo_ = nullptr;
+    MyGUI::ComboBox* transformPivotCombo_ = nullptr;
+    MyGUI::TextBox* transformPivotLabel_ = nullptr;
     MyGUI::Button* pauseButton_ = nullptr;
     MyGUI::Button* stopButton_ = nullptr;
-    MyGUI::ComboBox* levelCombo_ = nullptr;
+    MyGUI::Widget* levelDialogOverlay_ = nullptr;
+    MyGUI::Widget* levelDialogPanel_ = nullptr;
+    MyGUI::TextBox* levelDialogTitle_ = nullptr;
+    MyGUI::TextBox* levelDialogHint_ = nullptr;
     MyGUI::EditBox* levelNameEdit_ = nullptr;
+    MyGUI::Button* levelDialogSubmitButton_ = nullptr;
+    MyGUI::Button* levelDialogCancelButton_ = nullptr;
     MyGUI::ListBox* hierarchyList_ = nullptr;
     MyGUI::ScrollView* inspectorScroll_ = nullptr;
+    MyGUI::EditBox* inspectorNameEdit_ = nullptr;
     MyGUI::ComboBox* componentCombo_ = nullptr;
     MyGUI::TabControl* centerTabs_ = nullptr;
     MyGUI::TabItem* sceneTab_ = nullptr;
@@ -850,8 +913,43 @@ class MyGuiEditorApp {
         auto* item = menu->addItem(caption, MyGUI::MenuItemType::Popup);
         item->setFontName(kFontName);
         auto* child = item->createItemChildT<MyGUI::MenuControl>();
-        child->eventMenuCtrlAccept += MyGUI::newDelegate(this, &MyGuiEditorApp::onMenuAccept);
         return child;
+    }
+
+    void addHierarchyCreateItems(MyGUI::MenuControl* menu) {
+        const auto add = [this](MyGUI::MenuControl* target, const char* caption, int type) {
+            menuAction(target, caption, "hierarchy.create.object", std::to_string(type));
+        };
+        auto* audio = submenu(menu, "Audio");
+        add(audio, "Audio Source", 6);
+        auto* cameras = submenu(menu, "Cameras");
+        add(cameras, "Camera", 5);
+        add(cameras, "FPS Camera", 13);
+        add(cameras, "TPS Camera", 24);
+        add(menu, "Character Controller", 12);
+        add(menu, "Empty GameObject", 0);
+        auto* environment = submenu(menu, "Environment");
+        add(environment, "Clouds", 19);
+        add(environment, "Fog", 20);
+        add(environment, "River", 21);
+        add(environment, "Skybox", 11);
+        add(environment, "Terrain", 18);
+        add(environment, "Water", 23);
+        add(menu, "Laser", 16);
+        auto* lights = submenu(menu, "Lights");
+        add(lights, "Directional Light", 7);
+        add(lights, "Point Light", 8);
+        add(lights, "Spot Light", 9);
+        add(menu, "Light Shafts", 17);
+        add(menu, "Particles", 15);
+        add(menu, "Raycast", 14);
+        auto* shapes = submenu(menu, "Shape");
+        add(shapes, "Capsule", 1);
+        add(shapes, "Cone", 2);
+        add(shapes, "Cube", 3);
+        add(shapes, "Plane", 10);
+        add(shapes, "Sphere", 4);
+        add(menu, "Vehicle", 22);
     }
 
     void buildMenus() {
@@ -860,6 +958,7 @@ class MyGuiEditorApp {
         menuAction(file, "New Project...", "project.new");
         menuAction(file, "Open Project...    Ctrl+O", "project.open");
         recentMenu_ = submenu(file, "Open Recent");
+        levelsMenu_ = submenu(file, "Open Level");
         file->addItem("", MyGUI::MenuItemType::Separator);
         menuAction(file, "Save Project    Ctrl+S", "project.save");
         menuAction(file, "Save Project As...", "project.saveAs");
@@ -883,6 +982,9 @@ class MyGuiEditorApp {
         menuAction(edit, "Copy    Ctrl+C", "edit.copy");
         menuAction(edit, "Paste    Ctrl+V", "edit.paste");
         menuAction(edit, "Delete", "edit.delete");
+
+        auto* view = submenu(menuBar_, "View");
+        menuAction(view, "Frame All    F", "view.frameAll");
 
         auto* create = submenu(menuBar_, "Create");
         auto* shape = submenu(create, "Shape");
@@ -1012,29 +1114,61 @@ class MyGuiEditorApp {
         footer_ =
             panel(editorScreen_, 0, 0, 1, kFooterHeight, MyGUI::Colour(.025f, .034f, .052f, 1));
 
-        projectTitle_ =
-            label(editorScreen_, "Untitled", 12, 0, 190, 28, MyGUI::Colour(.85f, .91f, .99f, 1));
-        editorOpenButton_ = button(editorScreen_, "Open", 0, 0, 64, 27);
-        saveButton_ = button(editorScreen_, "Save", 0, 0, 64, 27);
-        saveLevelButton_ = button(editorScreen_, "Save Level", 0, 0, 86, 27);
-        undoButton_ = button(editorScreen_, "Undo", 0, 0, 58, 27);
-        redoButton_ = button(editorScreen_, "Redo", 0, 0, 58, 27);
-        duplicateButton_ = button(editorScreen_, "Duplicate", 0, 0, 82, 27);
-        exitButton_ = button(editorScreen_, "Quit", 0, 0, 60, 27);
-        playButton_ = button(editorScreen_, "Play", 0, 0, 48, 25);
-        pauseButton_ = button(editorScreen_, "Pause", 0, 0, 48, 25);
-        stopButton_ = button(editorScreen_, "Stop", 0, 0, 48, 25);
-        levelCombo_ = widget<MyGUI::ComboBox>(editorScreen_, "ComboBox", 0, 0, 150, 25);
-        levelCombo_->setComboModeDrop(true);
-        levelCombo_->setMaxListLength(kComboPopupMaxHeight);
-        levelNameEdit_ = widget<MyGUI::EditBox>(editorScreen_, "EditBox", 0, 0, 150, 25);
+        playButton_ = button(editorScreen_, ">", 0, 0, 30, 27);
+        pauseButton_ = button(editorScreen_, "||", 0, 0, 30, 27);
+        stopButton_ = button(editorScreen_, "[]", 0, 0, 30, 27);
+        for (auto* playback : {playButton_, pauseButton_, stopButton_}) {
+            playback->setTextAlign(MyGUI::Align::Center | MyGUI::Align::VCenter);
+        }
+        transformPivotLabel_ =
+            label(toolbar_, "Pivot", 8, 0, 36, 25, MyGUI::Colour(.75f, .82f, .91f, 1));
+        transformPivotCombo_ = widget<MyGUI::ComboBox>(toolbar_, "ComboBox", 46, 0, 82, 25);
+        transformPivotCombo_->setFontName(kFontName);
+        transformPivotCombo_->setComboModeDrop(true);
+        transformPivotCombo_->setMaxListLength(kComboPopupMaxHeight);
+        transformPivotCombo_->addItem("Origin");
+        transformPivotCombo_->addItem("Center");
+        transformPivotCombo_->setIndexSelected(0);
+        transformToolCombo_ = widget<MyGUI::ComboBox>(toolbar_, "ComboBox", 132, 0, 82, 25);
+        transformToolCombo_->setFontName(kFontName);
+        transformToolCombo_->setComboModeDrop(true);
+        transformToolCombo_->setMaxListLength(kComboPopupMaxHeight);
+        transformToolCombo_->addItem("Move");
+        transformToolCombo_->addItem("Rotate");
+        transformToolCombo_->addItem("Scale");
+        transformToolCombo_->setIndexSelected(0);
+
+        levelDialogOverlay_ = gui_.createWidget<MyGUI::Widget>("PanelSkin",
+                                                               MyGUI::IntCoord(0, 0, 1, 1),
+                                                               MyGUI::Align::Stretch,
+                                                               "Popup",
+                                                               "LevelDialogOverlay");
+        levelDialogOverlay_->setColour(darkThemePanelTint(MyGUI::Colour(.02f, .03f, .045f, .72f)));
+        levelDialogPanel_ =
+            panel(levelDialogOverlay_, 0, 0, 380, 170, MyGUI::Colour(.035f, .047f, .071f, 1));
+        levelDialogTitle_ = label(
+            levelDialogPanel_, "NEW LEVEL", 12, 8, 270, 26, MyGUI::Colour(.58f, .76f, .98f, 1));
+        label(levelDialogPanel_, "Level name", 12, 44, 100, 25, MyGUI::Colour(.75f, .82f, .91f, 1));
+        levelDialogHint_ = label(levelDialogPanel_,
+                                 "Creates a new empty level in this project.",
+                                 12,
+                                 78,
+                                 356,
+                                 48,
+                                 MyGUI::Colour(.65f, .73f, .84f, 1));
+        if (auto* hintText = levelDialogHint_->getSubWidgetText()) {
+            hintText->setWordWrap(true);
+        }
+        levelNameEdit_ = widget<MyGUI::EditBox>(levelDialogPanel_, "EditBox", 112, 44, 250, 25);
         levelNameEdit_->setCaption("New Level");
         levelNameEdit_->setFontName(kFontName);
         levelNameEdit_->setEditStatic(false);
-        newLevelButton_ = button(editorScreen_, "Create Level", 0, 0, 94, 25);
-        addCubeButton_ = button(editorScreen_, "Add Cube", 0, 0, 76, 25);
-        deleteButton_ = button(editorScreen_, "Delete", 0, 0, 64, 25);
-        resetViewButton_ = button(editorScreen_, "Frame All", 0, 0, 78, 25);
+        levelNameEdit_->setMaxTextLength(128);
+        levelNameEdit_->eventEditSelectAccept +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onLevelDialogNameAccept);
+        levelDialogSubmitButton_ = button(levelDialogPanel_, "Create", 194, 92, 78, 27);
+        levelDialogCancelButton_ = button(levelDialogPanel_, "Cancel", 278, 92, 78, 27);
+        levelDialogOverlay_->setVisible(false);
 
         hierarchyTitle_ =
             label(hierarchyPanel_, "HIERARCHY", 8, 5, 180, 24, MyGUI::Colour(.58f, .76f, .98f, 1));
@@ -1045,13 +1179,36 @@ class MyGuiEditorApp {
         inspectorScroll_ =
             widget<MyGUI::ScrollView>(inspectorPanel_, "ScrollView", 5, 32, 280, 420);
         inspectorScroll_->setCanvasSize(280, 1);
-        sceneHint_ = label(scenePanel_,
-                           "Scene   |   LMB select   RMB orbit   MMB pan   Wheel zoom",
-                           8,
-                           4,
-                           560,
-                           24,
-                           MyGUI::Colour(.82f, .88f, .96f, 1));
+        sceneHint_ = label(
+            scenePanel_,
+            "LMB select/drag tool   top-right axes: orbit/align   RMB orbit   MMB pan   Wheel zoom",
+            8,
+            4,
+            560,
+            24,
+            MyGUI::Colour(.82f, .88f, .96f, 1));
+        const MyGUI::Colour axisColours[]{MyGUI::Colour(.93f, .34f, .30f, 1),
+                                          MyGUI::Colour(.47f, .82f, .35f, 1),
+                                          MyGUI::Colour(.35f, .61f, .95f, 1)};
+        for (int axis = 0; axis < 3; ++axis) {
+            const char* caption = axis == 0 ? "X" : axis == 1 ? "Y" : "Z";
+            orientationLabels_[axis] = label(scenePanel_,
+                                             caption,
+                                             0,
+                                             0,
+                                             18,
+                                             18,
+                                             axisColours[axis],
+                                             MyGUI::Align::Center | MyGUI::Align::VCenter);
+        }
+        orientationModeLabel_ = label(scenePanel_,
+                                      "Persp",
+                                      0,
+                                      0,
+                                      50,
+                                      18,
+                                      MyGUI::Colour(.82f, .87f, .94f, 1),
+                                      MyGUI::Align::Center | MyGUI::Align::VCenter);
 
         assetPathLabel_ =
             label(assetsTab_, "Assets", 8, 3, 360, 23, MyGUI::Colour(.75f, .82f, .91f, 1));
@@ -1144,28 +1301,35 @@ class MyGuiEditorApp {
         layerNameEdit_ = widget<MyGUI::EditBox>(layerSettingsPanel_, "EditBox", 232, 8, 280, 25);
         layerNameEdit_->setFontName(kFontName);
         layerNameEdit_->setMaxTextLength(64);
-        addLayerButton_ = button(layerSettingsPanel_, "Add Layer", 232, 42, 86, 25);
-        deleteLayerButton_ = button(layerSettingsPanel_, "Delete", 324, 42, 82, 25);
+        addLayerButton_ = button(layerSettingsPanel_, "Add", 232, 42, 68, 25);
+        deleteLayerButton_ = button(layerSettingsPanel_, "Delete", 304, 42, 82, 25);
         label(layerSettingsPanel_,
               "Objects assigned to a deleted layer become Default.",
               232,
-              82,
-              330,
-              40,
+              74,
+              360,
+              34,
               MyGUI::Colour(.65f, .73f, .84f, 1));
-        label(layerSettingsPanel_,
-              "Collision with:",
-              232,
-              136,
-              120,
-              25,
-              MyGUI::Colour(.72f, .79f, .88f, 1));
-        layerCollisionTarget_ =
-            widget<MyGUI::ComboBox>(layerSettingsPanel_, "ComboBox", 232, 164, 280, 25);
-        layerCollisionTarget_->setFontName(kFontName);
-        layerCollisionTarget_->setComboModeDrop(true);
-        layerCollisionTarget_->setMaxListLength(kComboPopupMaxHeight);
-        layerCollisionButton_ = button(layerSettingsPanel_, "Collision: On", 232, 198, 130, 25);
+        layerCollisionTitle_ = label(layerSettingsPanel_,
+                                     "LAYER COLLISION MATRIX",
+                                     232,
+                                     118,
+                                     360,
+                                     24,
+                                     MyGUI::Colour(.58f, .76f, .98f, 1));
+        layerCollisionHint_ = label(layerSettingsPanel_,
+                                    "Checked pairs collide and generate trigger/contact events. "
+                                    "Query masks are separate.",
+                                    232,
+                                    142,
+                                    360,
+                                    38,
+                                    MyGUI::Colour(.65f, .73f, .84f, 1));
+        layerCollisionMatrixScroll_ =
+            widget<MyGUI::ScrollView>(layerSettingsPanel_, "ScrollView", 232, 182, 360, 220);
+        layerCollisionMatrixScroll_->setCanvasAlign(MyGUI::Align::Left | MyGUI::Align::Top);
+        layerCollisionMatrixScroll_->setVisibleHScroll(true);
+        layerCollisionMatrixScroll_->setVisibleVScroll(true);
         projectSettingsPanel_->setVisible(false);
         tagSettingsPanel_->setVisible(true);
         layerSettingsPanel_->setVisible(false);
@@ -1361,10 +1525,22 @@ class MyGuiEditorApp {
         gameExportPanel_->setVisible(false);
 
         buildMenus();
+        hierarchyContextMenu_ = gui_.createWidget<MyGUI::PopupMenu>("PopupMenu",
+                                                                    MyGUI::IntCoord(0, 0, 1, 1),
+                                                                    MyGUI::Align::Default,
+                                                                    "Popup",
+                                                                    "HierarchyContextMenu");
+        hierarchyContextMenu_->eventMenuCtrlAccept +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onMenuAccept);
+        hierarchyContextMenu_->setVisible(false);
         centerTabs_->eventTabChangeSelect +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onCenterTabChanged);
         bottomTabs_->eventTabChangeSelect +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onBottomTabChanged);
+        transformPivotCombo_->eventComboChangePosition +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onTransformPivotChange);
+        transformToolCombo_->eventComboChangePosition +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onTransformToolChange);
 
         newProjectButton_->eventMouseButtonClick +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onNewProject);
@@ -1372,33 +1548,18 @@ class MyGuiEditorApp {
             MyGUI::newDelegate(this, &MyGuiEditorApp::onOpenProject);
         openRecentButton_->eventMouseButtonClick +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onOpenRecent);
-        editorOpenButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onOpenProject);
-        saveButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onSaveProject);
-        saveLevelButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onSaveLevel);
-        newLevelButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onCreateLevel);
-        addCubeButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onAddCube);
-        deleteButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onDeleteSelected);
-        resetViewButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onFrameAll);
-        undoButton_->eventMouseButtonClick += MyGUI::newDelegate(this, &MyGuiEditorApp::onUndo);
-        redoButton_->eventMouseButtonClick += MyGUI::newDelegate(this, &MyGuiEditorApp::onRedo);
-        duplicateButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onDuplicate);
-        exitButton_->eventMouseButtonClick += MyGUI::newDelegate(this, &MyGuiEditorApp::onExit);
+        levelDialogSubmitButton_->eventMouseButtonClick +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onLevelDialogSubmit);
+        levelDialogCancelButton_->eventMouseButtonClick +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onLevelDialogCancel);
         recentList_->eventListChangePosition +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onRecentSelection);
         hierarchyList_->eventListChangePosition +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onHierarchySelection);
         hierarchyList_->eventNotifyItem +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onHierarchyItemNotify);
-        levelCombo_->eventComboChangePosition +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onLevelSelection);
+        hierarchyList_->eventListSelectAccept +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onHierarchyItemActivate);
         assetList_->eventListChangePosition +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onAssetSelection);
         assetList_->eventListMouseItemActivate +=
@@ -1437,8 +1598,6 @@ class MyGuiEditorApp {
             MyGUI::newDelegate(this, &MyGuiEditorApp::onTagSettingsSelection);
         layerSettingsList_->eventListChangePosition +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onLayerSettingsSelection);
-        layerCollisionTarget_->eventComboChangePosition +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onLayerCollisionTarget);
         addTagButton_->eventMouseButtonClick += MyGUI::newDelegate(this, &MyGuiEditorApp::onAddTag);
         renameTagButton_->eventMouseButtonClick +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onRenameTag);
@@ -1448,8 +1607,6 @@ class MyGuiEditorApp {
             MyGUI::newDelegate(this, &MyGuiEditorApp::onAddLayer);
         deleteLayerButton_->eventMouseButtonClick +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onDeleteLayer);
-        layerCollisionButton_->eventMouseButtonClick +=
-            MyGUI::newDelegate(this, &MyGuiEditorApp::onToggleLayerCollision);
         inputSettingsCloseButton_->eventMouseButtonClick +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::closeInputSettings);
         inputBindingsList_->eventListChangePosition +=
@@ -1535,41 +1692,21 @@ class MyGuiEditorApp {
         editorScreen_->setCoord(0, 0, width, height);
         menuBar_->setCoord(0, 0, width, kMenuHeight);
         toolbar_->setCoord(0, kMenuHeight, width, kToolbarHeight);
-        int x = 8;
-        const int rowTop = kMenuHeight + 4;
-        auto place = [&](MyGUI::Widget* item, int itemWidth) {
-            item->setCoord(x, rowTop, itemWidth, 25);
-            x += itemWidth + 4;
-        };
-        place(projectTitle_, 128);
-        place(editorOpenButton_, 54);
-        place(saveButton_, 54);
-        place(undoButton_, 48);
-        place(redoButton_, 48);
-        place(duplicateButton_, 70);
-        place(addCubeButton_, 64);
-        place(deleteButton_, 52);
-        place(resetViewButton_, 68);
-        exitButton_->setCoord(std::max(x, width - 64), rowTop, 56, 25);
-
-        const int row2 = kMenuHeight + 34;
-        levelCombo_->setCoord(8, row2, 138, 25);
-        levelNameEdit_->setCoord(152, row2, 142, 25);
-        const bool showLevelToolbar = width >= 632;
-        levelCombo_->setVisible(showLevelToolbar);
-        levelNameEdit_->setVisible(showLevelToolbar);
-        newLevelButton_->setVisible(showLevelToolbar);
-        saveLevelButton_->setVisible(showLevelToolbar);
-        if (showLevelToolbar) {
-            levelCombo_->setCoord(8, row2, 138, 25);
-            levelNameEdit_->setCoord(152, row2, 142, 25);
-            newLevelButton_->setCoord(300, row2, 88, 25);
-            saveLevelButton_->setCoord(394, row2, 82, 25);
-        }
-        const int playbackX = std::max(8, width - 156);
-        playButton_->setCoord(playbackX, row2, 48, 25);
-        pauseButton_->setCoord(playbackX + 52, row2, 48, 25);
-        stopButton_->setCoord(playbackX + 104, row2, 48, 25);
+        constexpr int playbackButtonWidth = 30;
+        constexpr int playbackGap = 4;
+        constexpr int playbackWidth = playbackButtonWidth * 3 + playbackGap * 2;
+        const int playbackX = std::max(8, (width - playbackWidth) / 2);
+        const int playbackY = kMenuHeight + (kToolbarHeight - 27) / 2;
+        playButton_->setCoord(playbackX, playbackY, playbackButtonWidth, 27);
+        pauseButton_->setCoord(
+            playbackX + playbackButtonWidth + playbackGap, playbackY, playbackButtonWidth, 27);
+        stopButton_->setCoord(playbackX + 2 * (playbackButtonWidth + playbackGap),
+                              playbackY,
+                              playbackButtonWidth,
+                              27);
+        transformPivotLabel_->setCoord(8, playbackY - kMenuHeight, 36, 27);
+        transformPivotCombo_->setCoord(46, playbackY - kMenuHeight, 82, 27);
+        transformToolCombo_->setCoord(132, playbackY - kMenuHeight, 82, 27);
 
         const int workspaceTop = kMenuHeight + kToolbarHeight;
         const int workspaceHeight = std::max(1, height - workspaceTop - kFooterHeight);
@@ -1661,6 +1798,20 @@ class MyGuiEditorApp {
         footer_->setCoord(0, height - kFooterHeight, width, kFooterHeight);
         footerStatus_->setCoord(
             8, height - kFooterHeight + 1, std::max(1, width - 16), kFooterHeight - 2);
+        levelDialogOverlay_->setCoord(0, 0, width, height);
+        const int levelDialogWidth = std::max(320, std::min(380, width - 24));
+        const int levelDialogHeight = std::min(170, std::max(132, height - 24));
+        levelDialogPanel_->setCoord((width - levelDialogWidth) / 2,
+                                    (height - levelDialogHeight) / 2,
+                                    levelDialogWidth,
+                                    levelDialogHeight);
+        levelDialogTitle_->setCoord(12, 8, std::max(140, levelDialogWidth - 100), 26);
+        const int levelDialogButtonY = std::max(86, levelDialogHeight - 36);
+        levelDialogHint_->setCoord(
+            12, 78, std::max(90, levelDialogWidth - 24), std::max(16, levelDialogButtonY - 84));
+        levelNameEdit_->setCoord(112, 44, std::max(120, levelDialogWidth - 130), 25);
+        levelDialogSubmitButton_->setCoord(levelDialogWidth - 184, levelDialogButtonY, 78, 27);
+        levelDialogCancelButton_->setCoord(levelDialogWidth - 100, levelDialogButtonY, 78, 27);
         const int settingsWidth = std::max(1, std::min(660, width - 24));
         const int settingsHeight = std::max(1, std::min(500, height - 24));
         projectSettingsPanel_->setCoord((width - settingsWidth) / 2,
@@ -1687,17 +1838,15 @@ class MyGuiEditorApp {
         layerSettingsPanel_->setCoord(8, 68, settingsContentWidth, settingsContentHeight);
         layerSettingsList_->setCoord(
             8, 8, settingsListWidth, std::max(1, settingsContentHeight - 16));
-        layerNameEdit_->setCoord(settingsListWidth + 24,
-                                 8,
-                                 std::max(1, settingsContentWidth - settingsListWidth - 32),
-                                 25);
-        addLayerButton_->setCoord(settingsListWidth + 24, 42, 86, 25);
-        deleteLayerButton_->setCoord(settingsListWidth + 116, 42, 82, 25);
-        layerCollisionTarget_->setCoord(settingsListWidth + 24,
-                                        164,
-                                        std::max(1, settingsContentWidth - settingsListWidth - 32),
-                                        25);
-        layerCollisionButton_->setCoord(settingsListWidth + 24, 198, 130, 25);
+        const int layerRight = settingsListWidth + 24;
+        const int layerRightWidth = std::max(1, settingsContentWidth - settingsListWidth - 32);
+        layerNameEdit_->setCoord(layerRight, 8, layerRightWidth, 25);
+        addLayerButton_->setCoord(layerRight, 42, 68, 25);
+        deleteLayerButton_->setCoord(layerRight + 76, 42, 82, 25);
+        layerCollisionTitle_->setCoord(layerRight, 118, layerRightWidth, 24);
+        layerCollisionHint_->setCoord(layerRight, 142, layerRightWidth, 38);
+        layerCollisionMatrixScroll_->setCoord(
+            layerRight, 182, layerRightWidth, std::max(1, settingsContentHeight - 190));
 
         const int inputWidth = std::max(1, std::min(720, width - 24));
         const int inputHeight = std::max(1, std::min(500, height - 24));
@@ -1845,6 +1994,22 @@ class MyGuiEditorApp {
             }
         }
 
+        const std::string levelName = levels_ && !levels_->current().empty() ? levels_->current()
+                                      : currentProject_.empty()
+                                          ? std::string("Untitled")
+                                          : std::filesystem::path(currentProject_).stem().string();
+        const bool levelHasObjects = !entities.empty();
+        std::string levelRow;
+        if (levelHasObjects) {
+            levelRow = hierarchyRootCollapsed_ ? "[+] " : "[-] ";
+        } else {
+            levelRow = "    ";
+        }
+        hierarchyList_->addItem(MyGUI::UString(levelRow + levelName));
+        hierarchyRows_.push_back({});
+        hierarchyDepths_.push_back(0);
+        hierarchyHasChildren_.push_back(levelHasObjects);
+
         std::vector<bool> visited(entities.size(), false);
         auto skipNode = [&](auto&& self, std::size_t nodeIndex) -> void {
             if (visited[nodeIndex]) {
@@ -1892,12 +2057,14 @@ class MyGuiEditorApp {
                 }
             }
         };
-        for (const std::size_t root : roots) {
-            appendNode(appendNode, root, 0);
-        }
-        for (std::size_t i = 0; i < entities.size(); ++i) {
-            if (!visited[i]) {
-                appendNode(appendNode, i, 0);
+        if (!hierarchyRootCollapsed_) {
+            for (const std::size_t root : roots) {
+                appendNode(appendNode, root, 1);
+            }
+            for (std::size_t i = 0; i < entities.size(); ++i) {
+                if (!visited[i]) {
+                    appendNode(appendNode, i, 1);
+                }
             }
         }
 
@@ -2021,6 +2188,9 @@ class MyGuiEditorApp {
         result->eventEditSelectAccept +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onInspectorEditAccept);
         ownInspectorWidget(result);
+        if (field == InspectorField::Name && axis == 0) {
+            inspectorNameEdit_ = result;
+        }
         y += 26;
         return result;
     }
@@ -2090,38 +2260,6 @@ class MyGuiEditorApp {
         y += 26;
     }
 
-    void addParentCombo(int& y) {
-        std::vector<std::pair<std::string, MyGUI::Any>> items;
-        items.emplace_back("(None)", MyGUI::Any(Entity{}));
-        inspectorParentRows_.clear();
-        inspectorParentRows_.push_back({});
-        auto entities = world_.entities();
-        std::sort(
-            entities.begin(), entities.end(), [](Entity a, Entity b) { return a.index < b.index; });
-        for (const auto entity : entities) {
-            if (entity == selected_ || !world_.has<Transform>(entity) ||
-                world_.has<TerrainTreeMember>(entity) || items.size() >= 512) {
-                continue;
-            }
-            const auto* name = world_.tryGet<ObjectName>(entity);
-            const std::string caption =
-                name && !name->value.empty()
-                    ? name->value + "  [" + std::to_string(entity.index) + "]"
-                    : "Object " + std::to_string(entity.index);
-            items.emplace_back(caption, MyGUI::Any(entity));
-            inspectorParentRows_.push_back(entity);
-        }
-        const Entity parent = getParent(world_, selected_);
-        std::size_t selected = 0;
-        for (std::size_t i = 1; i < inspectorParentRows_.size(); ++i) {
-            if (inspectorParentRows_[i] == parent) {
-                selected = i;
-                break;
-            }
-        }
-        addInspectorCombo("Parent", items, selected, InspectorField::Parent, y);
-    }
-
     void addComponentChoiceCombo(int& y) {
         const int contentWidth = std::max(1, inspectorScroll_->getWidth() - 24);
         const int labelWidth = std::min(92, std::max(58, contentWidth / 3));
@@ -2184,7 +2322,7 @@ class MyGuiEditorApp {
         }
         inspectorWidgets_.clear();
         componentCombo_ = nullptr;
-        inspectorParentRows_.clear();
+        inspectorNameEdit_ = nullptr;
         int y = 5;
         if (!world_.alive(selected_) || !world_.has<Transform>(selected_)) {
             addInspectorLabel("Select a GameObject in Hierarchy or Scene.", y, 38);
@@ -2201,7 +2339,6 @@ class MyGuiEditorApp {
         addInspectorToggle("Enabled", active, InspectorField::ObjectEnabled, y);
         addInspectorToggle(
             "Static", world_.get<Transform>(selected_).isStatic, InspectorField::StaticToggle, y);
-        addParentCombo(y);
 
         std::vector<std::pair<std::string, MyGUI::Any>> tags;
         std::size_t tagSelected = 0;
@@ -2377,6 +2514,29 @@ class MyGuiEditorApp {
         relayout();
     }
 
+    void onTransformPivotChange(MyGUI::ComboBox*, std::size_t index) {
+        if (transformDragging_) {
+            finishTransformDrag();
+        }
+        centerPivot_ = index == 1;
+        setStatus(centerPivot_ ? "Transform pivot set to Center."
+                               : "Transform pivot set to Origin.");
+    }
+
+    void onTransformToolChange(MyGUI::ComboBox*, std::size_t index) {
+        if (transformDragging_) {
+            finishTransformDrag();
+        }
+        transformTool_ = index == 1   ? SceneTransformTool::Rotate
+                         : index == 2 ? SceneTransformTool::Scale
+                                      : SceneTransformTool::Move;
+        setStatus(transformTool_ == SceneTransformTool::Move
+                      ? "Move tool selected. Drag a colored axis to translate the object."
+                  : transformTool_ == SceneTransformTool::Rotate
+                      ? "Rotate tool selected. Drag a colored ring to rotate the object."
+                      : "Scale tool selected. Drag a colored axis to resize the object.");
+    }
+
     void onBottomTabChanged(MyGUI::TabControl*, std::size_t index) {
         static constexpr std::array<std::size_t, 3> panelIndices{5, 4, 3};
         if (index >= panelIndices.size()) {
@@ -2434,6 +2594,8 @@ class MyGuiEditorApp {
             onOpenProject(nullptr);
         } else if (id == "project.openRecent" && data) {
             openRecentProject(*data);
+        } else if (id == "project.openLevel" && data) {
+            openLevel(*data);
         } else if (id == "project.save") {
             saveProject();
         } else if (id == "project.saveAs") {
@@ -2442,6 +2604,41 @@ class MyGuiEditorApp {
             onSaveLevel(nullptr);
         } else if (id == "project.newLevel") {
             onCreateLevel(nullptr);
+        } else if (id == "hierarchy.level.rename") {
+            openLevelDialog(true);
+        } else if (id == "hierarchy.rename") {
+            selectHierarchyContextEntity();
+            beginRenameSelected();
+        } else if (id == "hierarchy.duplicate") {
+            selectHierarchyContextEntity();
+            duplicateSelected();
+        } else if (id == "hierarchy.unparent") {
+            unparentHierarchyContextEntity();
+        } else if (id == "hierarchy.delete") {
+            selectHierarchyContextEntity();
+            deleteSelected();
+        } else if (id == "hierarchy.wheels") {
+            selectHierarchyContextEntity();
+            if (world_.alive(selected_) && world_.has<Vehicle>(selected_)) {
+                history_->commit(world_, selected_);
+                Vehicles::createWheelMeshes(world_, selected_, meshes_[3]);
+                updateHierarchy(world_);
+                history_->commit(world_, selected_);
+                hierarchyDirty_ = true;
+                refreshHierarchy();
+                inspectorNeedsRefresh_ = true;
+                setStatus("Created missing vehicle wheel meshes.");
+            }
+        } else if (id == "hierarchy.create.object" && data) {
+            try {
+                const int type = std::stoi(*data);
+                const Entity parent = hierarchyContextIsRoot_ || hierarchyContextIsEmpty_
+                                          ? Entity{}
+                                          : hierarchyContextEntity_;
+                createObject(type, parent);
+            } catch (const std::exception&) {
+                setStatus("Invalid hierarchy Create menu selection.");
+            }
         } else if (id == "project.exportGame") {
             openGameExport();
         } else if (id == "project.backup") {
@@ -2472,6 +2669,8 @@ class MyGuiEditorApp {
             } catch (const std::exception&) {
                 setStatus("Invalid Create menu selection.");
             }
+        } else if (id == "view.frameAll") {
+            onFrameAll(nullptr);
         } else if (id.rfind("window.", 0) == 0) {
             if (id == "window.reset") {
                 panelVisible_.fill(true);
@@ -3486,10 +3685,83 @@ class MyGuiEditorApp {
         }
     }
 
+    void refreshLayerCollisionMatrix() {
+        if (!layerCollisionMatrixScroll_) {
+            return;
+        }
+        for (auto* oldWidget : layerCollisionWidgets_) {
+            if (oldWidget) {
+                gui_.destroyWidget(oldWidget);
+            }
+        }
+        layerCollisionWidgets_.clear();
+
+        std::vector<int> named;
+        for (int i = 0; i < 32; ++i) {
+            if (!LayerSettings::names[std::size_t(i)].empty()) {
+                named.push_back(i);
+            }
+        }
+
+        constexpr int rowLabelWidth = 142;
+        constexpr int columnWidth = 82;
+        constexpr int headerHeight = 30;
+        constexpr int rowHeight = 27;
+        const int canvasWidth = rowLabelWidth + int(named.size()) * columnWidth + 8;
+        const int canvasHeight = headerHeight + int(named.size()) * rowHeight + 4;
+
+        for (std::size_t column = 0; column < named.size(); ++column) {
+            const int layer = named[column];
+            std::string caption = std::to_string(layer) + " ";
+            const auto& layerName = LayerSettings::names[std::size_t(layer)];
+            caption += layerName.substr(0, std::min<std::size_t>(8, layerName.size()));
+            auto* header = label(layerCollisionMatrixScroll_,
+                                 caption.c_str(),
+                                 rowLabelWidth + int(column) * columnWidth,
+                                 3,
+                                 columnWidth,
+                                 headerHeight - 4,
+                                 MyGUI::Colour(.72f, .80f, .90f, 1),
+                                 MyGUI::Align::Center | MyGUI::Align::VCenter);
+            layerCollisionWidgets_.push_back(header);
+        }
+
+        for (std::size_t row = 0; row < named.size(); ++row) {
+            const int rowLayer = named[row];
+            const int y = headerHeight + int(row) * rowHeight;
+            const std::string rowCaption =
+                std::to_string(rowLayer) + "  " + LayerSettings::names[std::size_t(rowLayer)];
+            auto* rowLabel = label(layerCollisionMatrixScroll_,
+                                   rowCaption.c_str(),
+                                   4,
+                                   y,
+                                   rowLabelWidth - 8,
+                                   rowHeight - 3,
+                                   MyGUI::Colour(.76f, .82f, .91f, 1));
+            layerCollisionWidgets_.push_back(rowLabel);
+
+            for (std::size_t column = 0; column < named.size(); ++column) {
+                const int columnLayer = named[column];
+                auto* cell = widget<MyGUI::Button>(layerCollisionMatrixScroll_,
+                                                   "CheckBox",
+                                                   rowLabelWidth + int(column) * columnWidth +
+                                                       (columnWidth - 23) / 2,
+                                                   y + 1,
+                                                   23,
+                                                   21);
+                cell->setStateSelected(LayerSettings::collide(rowLayer, columnLayer));
+                cell->setUserData(LayerCollisionBinding{rowLayer, columnLayer});
+                cell->eventMouseButtonClick +=
+                    MyGUI::newDelegate(this, &MyGuiEditorApp::onToggleLayerCollision);
+                layerCollisionWidgets_.push_back(cell);
+            }
+        }
+        layerCollisionMatrixScroll_->setCanvasSize(canvasWidth, canvasHeight);
+    }
+
     void refreshLayerSettings() {
         ignoreSettingsChange_ = true;
         layerSettingsList_->removeAllItems();
-        layerCollisionTarget_->removeAllItems();
         std::vector<int> named;
         for (int i = 0; i < 32; ++i) {
             if (LayerSettings::names[std::size_t(i)].empty()) {
@@ -3497,7 +3769,6 @@ class MyGuiEditorApp {
             }
             named.push_back(i);
             layerSettingsList_->addItem(LayerSettings::names[std::size_t(i)], MyGUI::Any(i));
-            layerCollisionTarget_->addItem(LayerSettings::names[std::size_t(i)], MyGUI::Any(i));
         }
         if (!named.empty()) {
             if (std::find(named.begin(), named.end(), selectedLayerIndex_) == named.end()) {
@@ -3507,17 +3778,9 @@ class MyGuiEditorApp {
             const std::size_t selectedIndex = static_cast<std::size_t>(selected - named.begin());
             layerSettingsList_->setIndexSelected(selectedIndex);
             layerNameEdit_->setCaption(LayerSettings::names[std::size_t(selectedLayerIndex_)]);
-            if (named.size() > 1) {
-                const int target = selectedLayerIndex_ == named.front() ? named[1] : named.front();
-                const auto targetIt = std::find(named.begin(), named.end(), target);
-                layerCollisionTarget_->setIndexSelected(
-                    static_cast<std::size_t>(targetIt - named.begin()));
-            } else {
-                layerCollisionTarget_->setIndexSelected(0);
-            }
         }
         deleteLayerButton_->setEnabled(selectedLayerIndex_ > 0);
-        updateLayerCollisionButton();
+        refreshLayerCollisionMatrix();
         ignoreSettingsChange_ = false;
     }
 
@@ -3533,25 +3796,6 @@ class MyGuiEditorApp {
         layerNameEdit_->setCaption(LayerSettings::names[std::size_t(selectedLayerIndex_)]);
         deleteLayerButton_->setEnabled(selectedLayerIndex_ > 0);
         refreshLayerSettings();
-    }
-
-    void updateLayerCollisionButton() {
-        if (!layerCollisionButton_ || !layerCollisionTarget_ ||
-            layerCollisionTarget_->getIndexSelected() == MyGUI::ITEM_NONE) {
-            return;
-        }
-        const auto* target = layerCollisionTarget_->getItemDataAt<int>(
-            layerCollisionTarget_->getIndexSelected(), false);
-        if (!target || selectedLayerIndex_ < 0 || selectedLayerIndex_ >= 32) {
-            return;
-        }
-        layerCollisionButton_->setCaption(LayerSettings::collide(selectedLayerIndex_, *target)
-                                              ? "Collision: On"
-                                              : "Collision: Off");
-    }
-
-    void onLayerCollisionTarget(MyGUI::ComboBox*, std::size_t) {
-        updateLayerCollisionButton();
     }
 
     void onAddLayer(MyGUI::Widget*) {
@@ -3609,19 +3853,20 @@ class MyGuiEditorApp {
                                                : layerSettings_.error);
     }
 
-    void onToggleLayerCollision(MyGUI::Widget*) {
-        if (layerCollisionTarget_->getIndexSelected() == MyGUI::ITEM_NONE) {
+    void onToggleLayerCollision(MyGUI::Widget* cell) {
+        if (!cell) {
             return;
         }
-        const auto* target = layerCollisionTarget_->getItemDataAt<int>(
-            layerCollisionTarget_->getIndexSelected(), false);
-        if (!target || selectedLayerIndex_ < 0 || selectedLayerIndex_ >= 32) {
+        const auto* binding = cell->getUserData<LayerCollisionBinding>(false);
+        if (!binding || binding->row < 0 || binding->row >= 32 || binding->column < 0 ||
+            binding->column >= 32 || LayerSettings::names[std::size_t(binding->row)].empty() ||
+            LayerSettings::names[std::size_t(binding->column)].empty()) {
             return;
         }
-        const bool enabled = !LayerSettings::collide(selectedLayerIndex_, *target);
-        LayerSettings::setCollision(selectedLayerIndex_, *target, enabled);
+        const bool enabled = !LayerSettings::collide(binding->row, binding->column);
+        LayerSettings::setCollision(binding->row, binding->column, enabled);
         layerSettings_.save(assets_);
-        updateLayerCollisionButton();
+        layerCollisionRefreshPending_ = true;
         setStatus(layerSettings_.error.empty() ? "Updated layer collision matrix."
                                                : layerSettings_.error);
     }
@@ -4303,19 +4548,40 @@ class MyGuiEditorApp {
         }
     }
 
-    void createObject(int type) {
+    void createObject(int type, Entity parent = {}) {
         if (!validEditorObjectType(type)) {
             setStatus("Unsupported Create menu selection.");
             return;
         }
+        if (parent != Entity{} && (!world_.alive(parent) || !world_.has<Transform>(parent))) {
+            setStatus("The selected parent is no longer available.");
+            return;
+        }
+        const Entity previousSelection = selected_;
         history_->commit(world_, selected_);
         Vec3 position = camera_.target;
         position.y += .5f;
-        selected_ = createEditorObject(
+        const Entity created = createEditorObject(
             world_, type, position, meshes_[2], meshes_[3], meshes_[4], meshes_[5], meshes_[1]);
-        if (!world_.alive(selected_)) {
+        if (!world_.alive(created)) {
+            selected_ = previousSelection;
             setStatus("Could not create the requested object.");
             return;
+        }
+        if (parent != Entity{} && !setParent(world_, created, parent)) {
+            destroyHierarchy(world_, created);
+            selected_ = previousSelection;
+            history_->commit(world_, selected_);
+            setStatus("Could not create the object under that parent.");
+            return;
+        }
+        selected_ = created;
+        hierarchyRootCollapsed_ = false;
+        if (parent != Entity{}) {
+            hierarchyCollapsedNodes_.erase(std::remove(hierarchyCollapsedNodes_.begin(),
+                                                       hierarchyCollapsedNodes_.end(),
+                                                       parent),
+                                           hierarchyCollapsedNodes_.end());
         }
         syncHierarchySelection(world_, selected_);
         updateHierarchy(world_);
@@ -4797,14 +5063,6 @@ class MyGuiEditorApp {
                 changed = true;
             }
             break;
-        case InspectorField::Parent:
-            if (const auto* value = combo->getItemDataAt<Entity>(index, false)) {
-                changed = setParent(world_, selected_, *value);
-                if (!changed) {
-                    setStatus("That parent would create an invalid hierarchy.");
-                }
-            }
-            break;
         case InspectorField::ColliderShape:
             if (auto* collider = world_.tryGet<Collider>(selected_)) {
                 if (const auto* value = combo->getItemDataAt<int>(index, false);
@@ -4953,10 +5211,6 @@ class MyGuiEditorApp {
             levels_ && !levels_->current().empty() ? levels_->current() : "Untitled";
         const auto title = projectWindowTitle(currentProject_, dirty_, level);
         SDL_SetWindowTitle(window_, (title + " - MyGUI").c_str());
-        const auto projectName = currentProject_.empty()
-                                     ? std::string("Untitled Project")
-                                     : std::filesystem::path(currentProject_).stem().string();
-        projectTitle_->setCaption(projectName + (dirty_ ? " *" : ""));
     }
 
     void setStatus(std::string message) {
@@ -5265,6 +5519,7 @@ class MyGuiEditorApp {
             savedProjectState_ = originalState;
             dirty_ = savedProjectState_ != projectContentState(world_, reservedSource_, camera_);
             selected_ = {};
+            hierarchyRootCollapsed_ = false;
             hierarchyCollapsedNodes_.clear();
             hierarchySelection.clear();
             hierarchyPrimary = {};
@@ -5445,7 +5700,7 @@ class MyGuiEditorApp {
             playButton_->setEnabled(editorMode_ && !active && levels_ && !currentProject_.empty());
         }
         if (pauseButton_) {
-            pauseButton_->setCaption(playRuntime_.playing() ? "Pause" : "Resume");
+            pauseButton_->setCaption(playRuntime_.playing() ? "||" : ">");
             pauseButton_->setEnabled(active);
         }
         if (stopButton_) {
@@ -5457,39 +5712,29 @@ class MyGuiEditorApp {
         if (menuBar_) {
             menuBar_->setEnabled(enabled);
         }
-        const std::array<MyGUI::Widget*, 28> runtimeControls{
-            static_cast<MyGUI::Widget*>(editorOpenButton_),
-            saveButton_,
-            saveLevelButton_,
-            undoButton_,
-            redoButton_,
-            duplicateButton_,
-            addCubeButton_,
-            deleteButton_,
-            resetViewButton_,
-            levelCombo_,
-            levelNameEdit_,
-            newLevelButton_,
-            projectSettingsPanel_,
-            inputSettingsPanel_,
-            editorSettingsPanel_,
-            scriptNewButton_,
-            scriptSaveButton_,
-            scriptCheckButton_,
-            scriptAttachButton_,
-            scriptFind_,
-            scriptFindButton_,
-            scriptList_,
-            scriptSource_,
-            assetList_,
-            assetRefreshButton_,
-            assetFolderButton_,
-            assetImportButton_,
-            consoleClearButton_};
+        const std::array<MyGUI::Widget*, 23> runtimeControls{
+            levelDialogOverlay_,   levelDialogPanel_,
+            hierarchyContextMenu_, projectSettingsPanel_,
+            inputSettingsPanel_,   editorSettingsPanel_,
+            gameExportPanel_,      scriptNewButton_,
+            scriptSaveButton_,     scriptCheckButton_,
+            scriptAttachButton_,   scriptFind_,
+            scriptFindButton_,     scriptList_,
+            scriptSource_,         assetList_,
+            assetRefreshButton_,   assetFolderButton_,
+            assetImportButton_,    consoleClearButton_,
+            transformPivotLabel_,  transformPivotCombo_,
+            transformToolCombo_};
         for (MyGUI::Widget* control : runtimeControls) {
             if (control) {
                 control->setEnabled(enabled);
             }
+        }
+        if (!enabled && levelDialogOverlay_) {
+            closeLevelDialog();
+        }
+        if (!enabled && hierarchyContextMenu_) {
+            hierarchyContextMenu_->setVisible(false);
         }
         hierarchyPanel_->setEnabled(enabled);
         inspectorPanel_->setEnabled(enabled);
@@ -5534,7 +5779,8 @@ class MyGuiEditorApp {
             return;
         }
         closeGameExport(nullptr);
-        sceneClick_ = sceneOrbit_ = scenePan_ = false;
+        finishTransformDrag();
+        sceneClick_ = sceneOrbit_ = scenePan_ = sceneOrientation_ = false;
         try {
             levels_->saveCurrent(world_, reservedSource_, camera_);
             refreshLevelList();
@@ -5585,7 +5831,7 @@ class MyGuiEditorApp {
         if (levels_) {
             LevelSystem::active = levels_.get();
         }
-        sceneClick_ = sceneOrbit_ = scenePan_ = false;
+        sceneClick_ = sceneOrbit_ = scenePan_ = sceneOrientation_ = false;
         reportedRuntimeError_.clear();
         updateHierarchy(world_);
         syncHierarchySelection(world_, selected_);
@@ -5707,6 +5953,12 @@ class MyGuiEditorApp {
         const bool control = (key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
         const bool shift = (key.mod & SDL_KMOD_SHIFT) != 0;
         auto* keyFocus = input.getKeyFocusWidget();
+        if (levelDialogOverlay_ && levelDialogOverlay_->getVisible()) {
+            if (key.scancode == SDL_SCANCODE_ESCAPE) {
+                onLevelDialogCancel(nullptr);
+            }
+            return;
+        }
         if (!input.isFocusKey()) {
             if (key.scancode == SDL_SCANCODE_F5) {
                 onPlay(nullptr);
@@ -5722,6 +5974,11 @@ class MyGuiEditorApp {
             }
         }
         if (playRuntime_.active() || exportJob_.valid() || exportPicker_.pending()) {
+            return;
+        }
+        if (key.scancode == SDL_SCANCODE_F2 && world_.alive(selected_) &&
+            (keyFocus == hierarchyList_ || keyFocus == inspectorNameEdit_ || !input.isFocusKey())) {
+            beginRenameSelected();
             return;
         }
         if (control && key.scancode == SDL_SCANCODE_S && shift) {
@@ -5833,25 +6090,109 @@ class MyGuiEditorApp {
         }
     }
 
-    void onCreateLevel(MyGUI::Widget*) {
+    void openLevelDialog(bool rename) {
         if (playRuntime_.active()) {
-            setStatus("Stop Play mode before creating or loading an editor level.");
+            setStatus("Stop Play mode before creating, renaming, or loading an editor level.");
             return;
         }
         if (!levels_ || !editorMode_) {
+            setStatus("Open a project before managing levels.");
             return;
         }
         if (levels_->busy()) {
             setStatus("Wait for the current level transition to finish.");
             return;
         }
+        if (rename && levels_->current().empty()) {
+            setStatus("Load a level before renaming it.");
+            return;
+        }
+        if (!resolveScriptBeforeSwitch()) {
+            return;
+        }
+        levelDialogRename_ = rename;
+        levelDialogTitle_->setCaption(rename ? "RENAME LEVEL" : "NEW LEVEL");
+        levelDialogHint_->setCaption(rename ? "Current level is saved first."
+                                            : "Creates an empty level.");
+        levelDialogSubmitButton_->setCaption(rename ? "Rename" : "Create");
+        levelNameEdit_->setCaption(rename ? levels_->current() : "New Level");
+        if (hierarchyContextMenu_) {
+            hierarchyContextMenu_->setVisible(false);
+        }
+        levelDialogPanel_->setVisible(true);
+        levelDialogOverlay_->setVisible(true);
+        auto& input = MyGUI::InputManager::getInstance();
+        input.setKeyFocusWidget(levelNameEdit_);
+        levelNameEdit_->setTextSelection(0, levelNameEdit_->getTextLength());
+    }
+
+    void onCreateLevel(MyGUI::Widget*) {
+        openLevelDialog(false);
+    }
+
+    void onLevelDialogNameAccept(MyGUI::EditBox*) {
+        onLevelDialogSubmit(nullptr);
+    }
+
+    void setLevelDialogError(const std::string& message) {
+        levelDialogHint_->setCaption(message);
+        setStatus(message);
+    }
+
+    void closeLevelDialog() {
+        levelDialogOverlay_->setVisible(false);
+        levelDialogRename_ = false;
+        MyGUI::InputManager::getInstance().resetKeyFocusWidget(levelNameEdit_);
+    }
+
+    void onLevelDialogCancel(MyGUI::Widget*) {
+        closeLevelDialog();
+    }
+
+    void onLevelDialogSubmit(MyGUI::Widget*) {
+        if (!levels_ || !editorMode_ || playRuntime_.active()) {
+            setLevelDialogError("Level changes are not available right now.");
+            return;
+        }
+        if (levels_->busy()) {
+            setLevelDialogError("Wait for the current level transition to finish.");
+            return;
+        }
+        const std::string name = levelNameEdit_->getCaption().asUTF8();
+        if (!LevelSystem::validName(name)) {
+            setLevelDialogError("Use a level name without path separators or reserved characters.");
+            return;
+        }
+        if (!resolveScriptBeforeSwitch()) {
+            levelDialogHint_->setCaption(status_);
+            return;
+        }
+        if (levelDialogRename_) {
+            try {
+                levels_->saveCurrent(world_, reservedSource_, camera_);
+                levels_->renameCurrent(name);
+                refreshLevelList();
+                refreshHierarchy();
+                dirty_ = projectDirty();
+                updateWindowTitle();
+                closeLevelDialog();
+                setStatus("Renamed current level to " + levels_->current() + ".");
+            } catch (const std::exception& error) {
+                setLevelDialogError(error.what());
+            }
+            return;
+        }
+
         if (projectDirty()) {
             const int decision = askUnsaved("Save the current project before creating a level?");
-            if (decision == 0 || (decision == 1 && !saveProject())) {
+            if (decision == 0) {
+                return;
+            }
+            if (decision == 1 && !saveProject()) {
+                levelDialogHint_->setCaption(status_);
                 return;
             }
         }
-        const std::string name = levelNameEdit_->getCaption().asUTF8();
         try {
             levels_->create(name);
             refreshLevelList();
@@ -5859,21 +6200,24 @@ class MyGuiEditorApp {
                 throw std::runtime_error(levels_->error.empty() ? "Could not load the new level."
                                                                 : levels_->error);
             }
+            closeLevelDialog();
             setStatus("Loading level " + name + "...");
         } catch (const std::exception& error) {
-            setStatus(error.what());
+            setLevelDialogError(error.what());
         }
     }
 
-    void onLevelSelection(MyGUI::ComboBox*, std::size_t index) {
+    void openLevel(const std::string& name) {
         if (playRuntime_.active()) {
-            refreshLevelList();
+            setStatus("Stop Play mode before loading another editor level.");
             return;
         }
-        if (ignoreLevelChange_ || !levels_ || index >= levels_->names().size()) {
+        if (!levels_ || !editorMode_ ||
+            std::find(levels_->names().begin(), levels_->names().end(), name) ==
+                levels_->names().end()) {
+            setStatus("That level is not available in the current project.");
             return;
         }
-        const std::string name = levels_->names()[index];
         if (name == levels_->current()) {
             return;
         }
@@ -5881,42 +6225,36 @@ class MyGuiEditorApp {
             setStatus("A level transition is already in progress.");
             return;
         }
+        if (!resolveScriptBeforeSwitch()) {
+            return;
+        }
         if (projectDirty()) {
             const int decision = askUnsaved("Save the current project before switching levels?");
             if (decision == 0 || (decision == 1 && !saveProject())) {
-                refreshLevelList();
                 return;
             }
         }
         if (!levels_->load(name)) {
             setStatus(levels_->error);
-            refreshLevelList();
             return;
         }
         setStatus("Loading level " + name + "...");
     }
 
     void refreshLevelList() {
-        if (!levelCombo_) {
+        if (!levelsMenu_) {
             return;
         }
-        ignoreLevelChange_ = true;
-        levelCombo_->removeAllItems();
-        if (levels_) {
-            for (const auto& name : levels_->names()) {
-                levelCombo_->addItem(MyGUI::UString(name));
-            }
-            const auto& current = levels_->current();
-            if (!current.empty()) {
-                const auto found =
-                    std::find(levels_->names().begin(), levels_->names().end(), current);
-                if (found != levels_->names().end()) {
-                    levelCombo_->setIndexSelected(
-                        static_cast<std::size_t>(found - levels_->names().begin()));
-                }
-            }
+        levelsMenu_->removeAllItems();
+        if (!levels_ || levels_->names().empty()) {
+            auto* empty = menuAction(levelsMenu_, "No levels available", "project.noLevels");
+            empty->setEnabled(false);
+            return;
         }
-        ignoreLevelChange_ = false;
+        for (const auto& name : levels_->names()) {
+            auto* item = menuAction(levelsMenu_, name.c_str(), "project.openLevel", name);
+            item->setItemChecked(name == levels_->current());
+        }
     }
 
     void pollLevelTransition() {
@@ -5928,6 +6266,7 @@ class MyGuiEditorApp {
             camera_ = transition->level->camera;
             reservedSource_ = std::move(transition->level->source);
             selected_ = {};
+            hierarchyRootCollapsed_ = false;
             hierarchyCollapsedNodes_.clear();
             hierarchySelection.clear();
             hierarchyPrimary = {};
@@ -5951,10 +6290,223 @@ class MyGuiEditorApp {
         }
     }
 
+    std::size_t hierarchyRowAt(float x, float y) {
+        if (!hierarchyList_) {
+            return MyGUI::ITEM_NONE;
+        }
+        for (std::size_t index = 0; index < hierarchyRows_.size(); ++index) {
+            auto* row = hierarchyList_->getWidgetByIndex(index);
+            if (row && x >= row->getAbsoluteLeft() && y >= row->getAbsoluteTop() &&
+                x < row->getAbsoluteLeft() + row->getWidth() &&
+                y < row->getAbsoluteTop() + row->getHeight()) {
+                return index;
+            }
+        }
+        return MyGUI::ITEM_NONE;
+    }
+
+    bool hierarchyDisclosureHit(std::size_t index, float x) {
+        if (index >= hierarchyDepths_.size() || index >= hierarchyHasChildren_.size() ||
+            !hierarchyHasChildren_[index]) {
+            return false;
+        }
+        auto* row = hierarchyList_->getWidgetByIndex(index);
+        if (!row) {
+            return false;
+        }
+        constexpr int indentWidth = 8;
+        constexpr int disclosureWidth = 16;
+        const int disclosureRight =
+            disclosureWidth + static_cast<int>(hierarchyDepths_[index]) * indentWidth;
+        return x - row->getAbsoluteLeft() < disclosureRight;
+    }
+
+    void addHierarchyContextCreateMenu(MyGUI::MenuControl* menu, bool child) {
+        auto* createMenu = submenu(menu, child ? "Create Child" : "Create");
+        addHierarchyCreateItems(createMenu);
+    }
+
+    void showHierarchyContextMenu(std::size_t index, float x, float y, bool empty = false) {
+        if (!hierarchyContextMenu_ || !editorMode_ || playRuntime_.active()) {
+            return;
+        }
+        hierarchyContextMenu_->setVisible(false);
+        hierarchyContextMenu_->removeAllItems();
+        hierarchyContextEntity_ = {};
+        hierarchyContextIsRoot_ = false;
+        hierarchyContextIsEmpty_ = empty;
+
+        if (!empty) {
+            if (index == MyGUI::ITEM_NONE || index >= hierarchyRows_.size()) {
+                return;
+            }
+            hierarchyContextIsRoot_ = index == 0;
+            hierarchyContextEntity_ = hierarchyRows_[index];
+            selected_ = hierarchyContextEntity_;
+            syncHierarchySelection(world_, selected_);
+            ignoreHierarchyChange_ = true;
+            hierarchyList_->setIndexSelected(index);
+            ignoreHierarchyChange_ = false;
+            refreshInspector(true);
+        }
+
+        if (hierarchyContextIsRoot_) {
+            auto* rename =
+                menuAction(hierarchyContextMenu_, "Rename Level...", "hierarchy.level.rename");
+            rename->setEnabled(levels_ && !levels_->current().empty() && !levels_->busy());
+            hierarchyContextMenu_->addItem("", MyGUI::MenuItemType::Separator);
+            addHierarchyContextCreateMenu(hierarchyContextMenu_, false);
+        } else if (hierarchyContextIsEmpty_) {
+            addHierarchyContextCreateMenu(hierarchyContextMenu_, false);
+        } else if (world_.alive(hierarchyContextEntity_)) {
+            const auto* name = world_.tryGet<ObjectName>(hierarchyContextEntity_);
+            auto* heading = hierarchyContextMenu_->addItem(
+                name && !name->value.empty() ? name->value : "GameObject");
+            heading->setFontName(kFontName);
+            heading->setEnabled(false);
+            hierarchyContextMenu_->addItem("", MyGUI::MenuItemType::Separator);
+            if (world_.has<Vehicle>(hierarchyContextEntity_)) {
+                menuAction(hierarchyContextMenu_, "Create wheel meshes", "hierarchy.wheels");
+            }
+            addHierarchyContextCreateMenu(hierarchyContextMenu_, true);
+            hierarchyContextMenu_->addItem("", MyGUI::MenuItemType::Separator);
+            menuAction(hierarchyContextMenu_, "Rename...", "hierarchy.rename");
+            menuAction(hierarchyContextMenu_, "Duplicate", "hierarchy.duplicate");
+            auto* unparent = menuAction(hierarchyContextMenu_, "Unparent", "hierarchy.unparent");
+            unparent->setEnabled(getParent(world_, hierarchyContextEntity_) != Entity{});
+            menuAction(hierarchyContextMenu_, "Delete", "hierarchy.delete");
+        }
+
+        int windowWidth = 1, windowHeight = 1;
+        SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
+        const int menuWidth = std::max(140, hierarchyContextMenu_->getWidth());
+        const int menuHeight = std::max(24, hierarchyContextMenu_->getHeight());
+        const int left = std::clamp(static_cast<int>(x), 0, std::max(0, windowWidth - menuWidth));
+        const int top = std::clamp(static_cast<int>(y), 0, std::max(0, windowHeight - menuHeight));
+        hierarchyContextMenu_->setPosition(left, top);
+        hierarchyContextMenu_->setVisible(true);
+    }
+
+    void selectHierarchyContextEntity() {
+        if (!world_.alive(hierarchyContextEntity_)) {
+            setStatus("The selected hierarchy object is no longer available.");
+            return;
+        }
+        selected_ = hierarchyContextEntity_;
+        syncHierarchySelection(world_, selected_);
+        refreshInspector(true);
+    }
+
+    void beginRenameSelected() {
+        if (!world_.alive(selected_)) {
+            return;
+        }
+        if (!panelVisible_[1]) {
+            panelVisible_[1] = true;
+            if (windowsMenuItems_[1]) {
+                windowsMenuItems_[1]->setItemChecked(true);
+            }
+            relayout();
+        }
+        if (!inspectorNameEdit_) {
+            refreshInspector(true);
+        }
+        if (inspectorNameEdit_) {
+            auto& input = MyGUI::InputManager::getInstance();
+            input.setKeyFocusWidget(inspectorNameEdit_);
+            inspectorNameEdit_->setTextSelection(0, inspectorNameEdit_->getTextLength());
+            setStatus("Rename the object in the Inspector Name field and press Enter.");
+        }
+    }
+
+    void unparentHierarchyContextEntity() {
+        selectHierarchyContextEntity();
+        if (!world_.alive(selected_)) {
+            return;
+        }
+        const auto roots = hierarchyBatch(world_, selected_);
+        const bool hasParent = std::any_of(roots.begin(), roots.end(), [this](Entity entity) {
+            return getParent(world_, entity) != Entity{};
+        });
+        if (!hasParent) {
+            setStatus("The selected object is already at the level root.");
+            return;
+        }
+        for (const Entity entity : roots) {
+            if (!canParent(world_, entity, {})) {
+                setStatus("Could not move the selected object to the level root.");
+                return;
+            }
+        }
+        history_->commit(world_, selected_);
+        for (const Entity entity : roots) {
+            setParent(world_, entity, {});
+        }
+        hierarchyRootCollapsed_ = false;
+        updateHierarchy(world_);
+        history_->commit(world_, selected_);
+        hierarchyDirty_ = true;
+        refreshHierarchy();
+        inspectorNeedsRefresh_ = true;
+        setStatus("Moved the selected object to the level root.");
+    }
+
+    void dropHierarchyObject(float x, float y) {
+        if (!world_.alive(hierarchyDragSource_)) {
+            return;
+        }
+        const float listLeft = static_cast<float>(hierarchyList_->getAbsoluteLeft());
+        const float listTop = static_cast<float>(hierarchyList_->getAbsoluteTop());
+        const float listRight = listLeft + hierarchyList_->getWidth();
+        const float listBottom = listTop + hierarchyList_->getHeight();
+        if (x < listLeft || y < listTop || x >= listRight || y >= listBottom) {
+            return;
+        }
+        const std::size_t row = hierarchyRowAt(x, y);
+        const Entity parent = row == MyGUI::ITEM_NONE || row == 0 ? Entity{} : hierarchyRows_[row];
+        const auto roots = hierarchyBatch(world_, hierarchyDragSource_);
+        if (roots.empty()) {
+            return;
+        }
+        for (const Entity child : roots) {
+            if (!canParent(world_, child, parent)) {
+                setStatus("That drop would create an invalid hierarchy.");
+                return;
+            }
+        }
+        if (std::all_of(roots.begin(), roots.end(), [this, parent](Entity child) {
+                return getParent(world_, child) == parent;
+            })) {
+            return;
+        }
+        history_->commit(world_, hierarchyDragSource_);
+        for (const Entity child : roots) {
+            setParent(world_, child, parent);
+        }
+        if (parent == Entity{}) {
+            hierarchyRootCollapsed_ = false;
+        } else {
+            hierarchyCollapsedNodes_.erase(std::remove(hierarchyCollapsedNodes_.begin(),
+                                                       hierarchyCollapsedNodes_.end(),
+                                                       parent),
+                                           hierarchyCollapsedNodes_.end());
+        }
+        updateHierarchy(world_);
+        selected_ = hierarchyDragSource_;
+        syncHierarchySelection(world_, selected_);
+        history_->commit(world_, selected_);
+        hierarchyDirty_ = true;
+        refreshHierarchy();
+        refreshInspector(true);
+        setStatus(parent == Entity{} ? "Moved object to the level root."
+                                     : "Reparented object in the hierarchy.");
+    }
+
     void onHierarchySelection(MyGUI::ListBox*, std::size_t index) {
         if (ignoreHierarchyChange_ || index >= hierarchyRows_.size()) {
             return;
         }
+        finishTransformDrag();
         selected_ = hierarchyRows_[index];
         syncHierarchySelection(world_, selected_);
         refreshInspector(true);
@@ -5962,40 +6514,744 @@ class MyGuiEditorApp {
 
     void onHierarchyItemNotify(MyGUI::ListBox*, const MyGUI::IBNotifyItemData& info) {
         if (ignoreHierarchyChange_ || info.notify != MyGUI::IBNotifyItemData::MousePressed ||
-            info.id != MyGUI::MouseButton::Left || info.index >= hierarchyRows_.size() ||
-            info.index >= hierarchyHasChildren_.size() || !hierarchyHasChildren_[info.index]) {
+            info.index >= hierarchyRows_.size()) {
             return;
         }
-        const auto* row = hierarchyList_->getWidgetByIndex(info.index);
-        if (!row) {
+        if (info.id == MyGUI::MouseButton::Right) {
+            showHierarchyContextMenu(info.index, info.x, info.y);
             return;
         }
-        // ListBox notifications use layer coordinates; test the text marker in row space.
-        constexpr int indentWidth = 8;
-        constexpr int disclosureWidth = 16;
-        const int disclosureRight =
-            disclosureWidth + static_cast<int>(hierarchyDepths_[info.index]) * indentWidth;
-        if (info.x - row->getAbsoluteLeft() >= disclosureRight) {
+        if (info.id != MyGUI::MouseButton::Left) {
             return;
         }
+        if (hierarchyDisclosureHit(info.index, static_cast<float>(info.x))) {
+            if (info.index == 0) {
+                hierarchyRootCollapsed_ = !hierarchyRootCollapsed_;
+            } else {
+                const Entity entity = hierarchyRows_[info.index];
+                const auto collapsed = std::find(
+                    hierarchyCollapsedNodes_.begin(), hierarchyCollapsedNodes_.end(), entity);
+                if (collapsed == hierarchyCollapsedNodes_.end()) {
+                    hierarchyCollapsedNodes_.push_back(entity);
+                } else {
+                    hierarchyCollapsedNodes_.erase(collapsed);
+                }
+            }
+            hierarchyDirty_ = true;
+            hierarchyRefreshPending_ = true;
+            return;
+        }
+        if (info.index > 0 && world_.alive(hierarchyRows_[info.index])) {
+            hierarchyDragCandidate_ = true;
+            hierarchyDragActive_ = false;
+            hierarchyDragSource_ = hierarchyRows_[info.index];
+            hierarchyDragX_ = static_cast<float>(info.x);
+            hierarchyDragY_ = static_cast<float>(info.y);
+        }
+    }
 
-        const Entity entity = hierarchyRows_[info.index];
-        const auto collapsed =
-            std::find(hierarchyCollapsedNodes_.begin(), hierarchyCollapsedNodes_.end(), entity);
-        if (collapsed == hierarchyCollapsedNodes_.end()) {
-            hierarchyCollapsedNodes_.push_back(entity);
-        } else {
-            hierarchyCollapsedNodes_.erase(collapsed);
+    void onHierarchyItemActivate(MyGUI::ListBox*, std::size_t index) {
+        if (index == 0 || index >= hierarchyRows_.size() || !world_.alive(hierarchyRows_[index])) {
+            return;
         }
-        hierarchyDirty_ = true;
-        hierarchyRefreshPending_ = true;
+        finishTransformDrag();
+        selected_ = hierarchyRows_[index];
+        syncHierarchySelection(world_, selected_);
+        refreshInspector(true);
+        beginRenameSelected();
+    }
+
+    static Vec3 axisVector(int axis) {
+        return axis == 0 ? Vec3{1, 0, 0} : axis == 1 ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
+    }
+
+    static void appendLine(MeshData& lines, Vec3 from, Vec3 to) {
+        lines.vertices.push_back({from, {}});
+        lines.vertices.push_back({to, {}});
+    }
+
+    static Vec3 axisColour(int axis) {
+        return axis == 0   ? Vec3{.93f, .34f, .30f}
+               : axis == 1 ? Vec3{.47f, .82f, .35f}
+                           : Vec3{.35f, .61f, .95f};
+    }
+
+    OrientationGizmo orientationGizmo() const {
+        OrientationGizmo result;
+        if (sceneRect_.width < 100 || sceneRect_.height < 100) {
+            return result;
+        }
+        const float size = std::min(126.0f, std::min(sceneRect_.width, sceneRect_.height));
+        result.rect = {sceneRect_.x + sceneRect_.width - size, sceneRect_.y, size, size};
+        result.centerX = result.rect.x + size * .5f;
+        result.centerY = result.rect.y + size * .45f;
+        result.radius = size * .286f;
+        const Vec3 right = camera_.right(), up = camera_.up();
+        const Vec3 eye = normalize(camera_.position() - camera_.target);
+        std::size_t i = 0;
+        for (int axis = 0; axis < 3; ++axis) {
+            for (int sign : {-1, 1}) {
+                const Vec3 direction = axisVector(axis) * static_cast<float>(sign);
+                result.endpoints[i++] = {axis,
+                                         sign,
+                                         dot(direction, eye),
+                                         {result.centerX + dot(direction, right) * result.radius,
+                                          result.centerY - dot(direction, up) * result.radius,
+                                          true}};
+            }
+        }
+        std::stable_sort(result.endpoints.begin(),
+                         result.endpoints.end(),
+                         [](const auto& a, const auto& b) { return a.depth < b.depth; });
+        result.valid = true;
+        return result;
+    }
+
+    bool orientationWidgetContains(float x, float y) const {
+        const auto gizmo = orientationGizmo();
+        return gizmo.valid && gizmo.rect.contains(x, y);
+    }
+
+    bool orientationCenterHit(float x, float y, const OrientationGizmo& gizmo) const {
+        return std::abs(x - gizmo.centerX) <= 9 && std::abs(y - gizmo.centerY) <= 9;
+    }
+
+    int orientationAxisHit(float x, float y, const OrientationGizmo& gizmo) const {
+        int hit = -1;
+        float closest = 12.0f * 12.0f;
+        for (std::size_t i = 0; i < gizmo.endpoints.size(); ++i) {
+            const auto& endpoint = gizmo.endpoints[i];
+            const float dx = x - endpoint.screen.x;
+            const float dy = y - endpoint.screen.y;
+            const float distance = dx * dx + dy * dy;
+            if (distance <= closest) {
+                closest = distance;
+                hit = static_cast<int>(i);
+            }
+        }
+        return hit;
+    }
+
+    void updateOrientationLabels(const OrientationGizmo& gizmo) {
+        if (!scenePanel_ || !orientationModeLabel_) {
+            return;
+        }
+        if (!gizmo.valid) {
+            for (auto* label : orientationLabels_) {
+                if (label) {
+                    label->setVisible(false);
+                }
+            }
+            orientationModeLabel_->setVisible(false);
+            return;
+        }
+        const int parentX = scenePanel_->getAbsoluteLeft();
+        const int parentY = scenePanel_->getAbsoluteTop();
+        for (int axis = 0; axis < 3; ++axis) {
+            auto* label = orientationLabels_[axis];
+            if (!label) {
+                continue;
+            }
+            const auto endpoint = std::find_if(
+                gizmo.endpoints.begin(), gizmo.endpoints.end(), [axis](const auto& item) {
+                    return item.axis == axis && item.sign > 0;
+                });
+            if (endpoint == gizmo.endpoints.end()) {
+                label->setVisible(false);
+                continue;
+            }
+            const int x = static_cast<int>(std::lround(endpoint->screen.x - parentX + 5));
+            const int y = static_cast<int>(std::lround(endpoint->screen.y - parentY - 9));
+            label->setCoord(std::clamp(x, 0, std::max(0, scenePanel_->getWidth() - 18)),
+                            std::clamp(y, 0, std::max(0, scenePanel_->getHeight() - 18)),
+                            18,
+                            18);
+            label->setVisible(true);
+        }
+        orientationModeLabel_->setCaption(camera_.orthographic ? "Ortho" : "Persp");
+        orientationModeLabel_->setCoord(
+            static_cast<int>(gizmo.rect.x - parentX + gizmo.rect.width * .5f - 25),
+            static_cast<int>(gizmo.rect.y - parentY + gizmo.rect.height - 25),
+            50,
+            18);
+        orientationModeLabel_->setVisible(true);
+    }
+
+    // Center mode follows the combined world-space bounds of the selected object
+    // and its descendants, matching the ImGuizmo editor's pivot semantics.
+    Vec3 selectionPivotWorld() {
+        if (!world_.alive(selected_) || !world_.has<Transform>(selected_)) {
+            return {};
+        }
+        const Vec3 origin = world_.get<Transform>(selected_).position;
+        if (!centerPivot_) {
+            return origin;
+        }
+        if (pivotBoundsRoot_ != assets_.root || pivotBoundsRevision_ != modelAssetRevision) {
+            pivotModelBounds_.clear();
+            pivotBoundsRoot_ = assets_.root;
+            pivotBoundsRevision_ = modelAssetRevision;
+        }
+        bool haveBounds = false;
+        Vec3 low{}, high{};
+        auto include = [&](Vec3 point) {
+            if (!haveBounds) {
+                low = high = point;
+                haveBounds = true;
+                return;
+            }
+            low = {std::min(low.x, point.x), std::min(low.y, point.y), std::min(low.z, point.z)};
+            high = {
+                std::max(high.x, point.x), std::max(high.y, point.y), std::max(high.z, point.z)};
+        };
+        for (const Entity entity : world_.entities()) {
+            Entity ancestor = entity;
+            unsigned depth = 0;
+            while (ancestor != selected_ && ancestor != Entity{} && depth++ < 128) {
+                ancestor = getParent(world_, ancestor);
+            }
+            if (ancestor != selected_ || !world_.has<Transform>(entity)) {
+                continue;
+            }
+            const auto& pose = world_.get<Transform>(entity);
+            if (const auto* terrain = world_.tryGet<Terrain>(entity);
+                terrain && terrain->data && !terrain->data->heights.empty()) {
+                const auto& data = *terrain->data;
+                const auto heights = std::minmax_element(data.heights.begin(), data.heights.end());
+                for (int corner = 0; corner < 8; ++corner) {
+                    const Vec3 local{corner & 1 ? data.size : 0.0f,
+                                     corner & 2 ? *heights.second : *heights.first,
+                                     corner & 4 ? data.size : 0.0f};
+                    include(pose.position + rotateVector(pose.rotation, local * pose.scale));
+                }
+            }
+            const auto* mesh = world_.tryGet<MeshRenderer>(entity);
+            if (!mesh) {
+                continue;
+            }
+            Vec3 meshLow{}, meshHigh{};
+            bool valid = false;
+            if (!mesh->model.empty() && !assets_.root.empty()) {
+                auto cached = pivotModelBounds_.find(mesh->model);
+                if (cached == pivotModelBounds_.end()) {
+                    PivotMeshBounds bounds;
+                    bool ready = false;
+                    try {
+                        ready = renderer_.modelBounds(
+                            assets_, mesh->model, bounds.low, bounds.high, 0, true);
+                        bounds.valid = ready;
+                    } catch (const std::exception&) {
+                        ready = true;
+                    }
+                    if (ready) {
+                        cached = pivotModelBounds_.emplace(mesh->model, bounds).first;
+                    }
+                }
+                if (cached != pivotModelBounds_.end()) {
+                    valid = cached->second.valid;
+                    meshLow = cached->second.low;
+                    meshHigh = cached->second.high;
+                }
+            } else if (mesh->model.empty()) {
+                valid = renderer_.meshBounds(mesh->mesh, meshLow, meshHigh);
+            }
+            if (!valid) {
+                continue;
+            }
+            for (int corner = 0; corner < 8; ++corner) {
+                const Vec3 local{corner & 1 ? meshHigh.x : meshLow.x,
+                                 corner & 2 ? meshHigh.y : meshLow.y,
+                                 corner & 4 ? meshHigh.z : meshLow.z};
+                include(pose.position + rotateVector(pose.rotation, local * pose.scale));
+            }
+        }
+        return haveBounds ? (low + high) * .5f : origin;
+    }
+
+    TransformGizmo transformGizmo() {
+        TransformGizmo result;
+        if (!world_.alive(selected_) || !world_.has<Transform>(selected_) ||
+            sceneRect_.height <= 0) {
+            return result;
+        }
+        const auto& transform = world_.get<Transform>(selected_);
+        if (transformDragging_ && transformDragEntity_ == selected_) {
+            result.pivot = transformDragPivot_;
+            if (transformTool_ == SceneTransformTool::Move) {
+                result.pivot = result.pivot + transformDragAxisVector_ * transformDragLastDelta_;
+            }
+        } else {
+            result.pivot = selectionPivotWorld();
+        }
+        const Vec3 eye = camera_.position();
+        const Vec3 forward = normalize(camera_.target - eye);
+        const float depth = dot(result.pivot - eye, forward);
+        if (!(depth > .1f)) {
+            return result;
+        }
+        const float viewportHeight = camera_.orthographic
+                                         ? 2.0f * camera_.halfHeight()
+                                         : 2.0f * depth * std::tan(camera_.fieldOfView * .5f);
+        result.length = std::clamp(viewportHeight * (42.0f / sceneRect_.height), .05f, 2000.0f);
+        for (int axis = 0; axis < 3; ++axis) {
+            Vec3 direction = axisVector(axis);
+            if (transformTool_ == SceneTransformTool::Scale) {
+                direction = rotateVector(transform.rotation, direction);
+            }
+            result.axes[axis] = normalize(direction);
+        }
+        result.valid = std::isfinite(result.length) && result.length > 0;
+        return result;
+    }
+
+    bool projectToScene(Vec3 point, float aspect, ScreenPoint& screen) const {
+        const Vec3 forward = normalize(camera_.target - camera_.position());
+        if (dot(point - camera_.position(), forward) <= .01f || sceneRect_.width <= 0 ||
+            sceneRect_.height <= 0) {
+            return false;
+        }
+        try {
+            const Vec3 ndc = projectCameraPoint(camera_.viewProjection(aspect), point);
+            if (!std::isfinite(ndc.x) || !std::isfinite(ndc.y) || !std::isfinite(ndc.z) ||
+                ndc.z < -1.1f || ndc.z > 1.1f) {
+                return false;
+            }
+            screen = {sceneRect_.x + (ndc.x + 1.0f) * .5f * sceneRect_.width,
+                      sceneRect_.y + (1.0f - ndc.y) * .5f * sceneRect_.height,
+                      true};
+            return true;
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
+
+    static float pointSegmentDistanceSquared(ScreenPoint point,
+                                             ScreenPoint start,
+                                             ScreenPoint end,
+                                             float& along) {
+        if (!point.valid || !start.valid || !end.valid) {
+            along = 0;
+            return std::numeric_limits<float>::max();
+        }
+        const float dx = end.x - start.x, dy = end.y - start.y;
+        const float lengthSquared = dx * dx + dy * dy;
+        along =
+            lengthSquared > 1e-6f
+                ? std::clamp(((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared,
+                             0.0f,
+                             1.0f)
+                : 0.0f;
+        const float ex = point.x - (start.x + along * dx);
+        const float ey = point.y - (start.y + along * dy);
+        return ex * ex + ey * ey;
+    }
+
+    std::pair<Vec3, Vec3> rotationRingBasis(Vec3 axis) const {
+        const Vec3 reference = std::abs(axis.y) < .9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+        const Vec3 first = normalize(cross(axis, reference));
+        return {first, normalize(cross(axis, first))};
+    }
+
+    Vec3 rotationRingPoint(Vec3 pivot, Vec3 axis, float radius, float angle) const {
+        const auto [first, second] = rotationRingBasis(axis);
+        return pivot + (first * std::cos(angle) + second * std::sin(angle)) * radius;
+    }
+
+    int pickTransformHandle(float x, float y) {
+        if (!sceneRect_.contains(x, y) || !world_.alive(selected_) || playRuntime_.active()) {
+            return -1;
+        }
+        const auto gizmo = transformGizmo();
+        if (!gizmo.valid) {
+            return -1;
+        }
+        const float aspect = sceneRect_.width / sceneRect_.height;
+        const ScreenPoint mouse{x, y, true};
+        if (transformTool_ == SceneTransformTool::Rotate) {
+            int best = -1;
+            float bestDistance = 10.0f * 10.0f;
+            constexpr int segments = 72;
+            for (int axis = 0; axis < 3; ++axis) {
+                for (int segment = 0; segment < segments; ++segment) {
+                    const float a = 2.0f * kPi * segment / segments;
+                    const float b = 2.0f * kPi * (segment + 1) / segments;
+                    ScreenPoint start, end;
+                    if (!projectToScene(
+                            rotationRingPoint(gizmo.pivot, gizmo.axes[axis], gizmo.length, a),
+                            aspect,
+                            start) ||
+                        !projectToScene(
+                            rotationRingPoint(gizmo.pivot, gizmo.axes[axis], gizmo.length, b),
+                            aspect,
+                            end)) {
+                        continue;
+                    }
+                    float along = 0;
+                    const float distance = pointSegmentDistanceSquared(mouse, start, end, along);
+                    if (distance <= bestDistance) {
+                        bestDistance = distance;
+                        best = axis;
+                    }
+                }
+            }
+            return best;
+        }
+        ScreenPoint origin;
+        if (!projectToScene(gizmo.pivot, aspect, origin)) {
+            return -1;
+        }
+        int best = -1;
+        float bestDistance = 9.0f * 9.0f;
+        for (int axis = 0; axis < 3; ++axis) {
+            ScreenPoint end;
+            if (!projectToScene(gizmo.pivot + gizmo.axes[axis] * gizmo.length, aspect, end)) {
+                continue;
+            }
+            float along = 0;
+            const float distance = pointSegmentDistanceSquared(mouse, origin, end, along);
+            if (along >= .16f && distance <= bestDistance) {
+                bestDistance = distance;
+                best = axis;
+            }
+        }
+        return best;
+    }
+
+    bool rayAxisParameter(float x, float y, float& parameter) const {
+        if (!transformDragScreenOrigin_.valid || !transformDragScreenEnd_.valid ||
+            sceneRect_.width <= 0 || sceneRect_.height <= 0) {
+            return false;
+        }
+        const Ray ray = camera_.rayThrough((x - sceneRect_.x) / sceneRect_.width,
+                                           (y - sceneRect_.y) / sceneRect_.height,
+                                           sceneRect_.width / sceneRect_.height);
+        const Vec3 direction = normalize(ray.direction);
+        const Vec3 between = ray.origin - transformDragPivot_;
+        const float alignment = dot(direction, transformDragAxisVector_);
+        const float denominator = 1.0f - alignment * alignment;
+        if (denominator > 1e-4f) {
+            parameter =
+                (dot(transformDragAxisVector_, between) - alignment * dot(direction, between)) /
+                denominator;
+            return std::isfinite(parameter);
+        }
+        float along = 0;
+        const float ignored = pointSegmentDistanceSquared(
+            {x, y, true}, transformDragScreenOrigin_, transformDragScreenEnd_, along);
+        (void)ignored;
+        parameter = along * transformDragLength_;
+        return std::isfinite(parameter);
+    }
+
+    bool rayPlaneVector(float x, float y, Vec3& vector) const {
+        if (sceneRect_.width <= 0 || sceneRect_.height <= 0) {
+            return false;
+        }
+        const Ray ray = camera_.rayThrough((x - sceneRect_.x) / sceneRect_.width,
+                                           (y - sceneRect_.y) / sceneRect_.height,
+                                           sceneRect_.width / sceneRect_.height);
+        const float denominator = dot(ray.direction, transformDragAxisVector_);
+        if (std::abs(denominator) < 1e-5f) {
+            return false;
+        }
+        const float distance =
+            dot(transformDragPivot_ - ray.origin, transformDragAxisVector_) / denominator;
+        if (distance < 0 && !camera_.orthographic) {
+            return false;
+        }
+        const Vec3 point = ray.origin + ray.direction * distance;
+        const Vec3 offset = point - transformDragPivot_;
+        if (dot(offset, offset) < 1e-8f) {
+            return false;
+        }
+        vector = normalize(offset);
+        return true;
+    }
+
+    bool beginTransformDrag(int axis, float x, float y) {
+        if (axis < 0 || axis >= 3 || !world_.alive(selected_) ||
+            !world_.has<Transform>(selected_)) {
+            return false;
+        }
+        const auto gizmo = transformGizmo();
+        if (!gizmo.valid) {
+            return false;
+        }
+        transformDragEntity_ = selected_;
+        transformDragAxis_ = axis;
+        transformDragPivot_ = gizmo.pivot;
+        transformDragAxisVector_ = gizmo.axes[axis];
+        transformDragLength_ = gizmo.length;
+        transformDragStart_ = world_.get<Transform>(selected_);
+        transformDragLastDelta_ = 0;
+        transformDragChanged_ = false;
+        if (transformTool_ == SceneTransformTool::Rotate) {
+            if (!rayPlaneVector(x, y, transformDragStartVector_)) {
+                transformDragEntity_ = {};
+                transformDragAxis_ = -1;
+                return false;
+            }
+        } else {
+            const float aspect = sceneRect_.width / sceneRect_.height;
+            if (!projectToScene(transformDragPivot_, aspect, transformDragScreenOrigin_) ||
+                !projectToScene(transformDragPivot_ +
+                                    transformDragAxisVector_ * transformDragLength_,
+                                aspect,
+                                transformDragScreenEnd_) ||
+                !rayAxisParameter(x, y, transformDragStartParameter_)) {
+                transformDragEntity_ = {};
+                transformDragAxis_ = -1;
+                return false;
+            }
+        }
+        if (history_) {
+            history_->commit(world_, selected_);
+        }
+        transformDragging_ = true;
+        sceneClick_ = false;
+        return true;
+    }
+
+    void updateTransformDrag(float x, float y) {
+        if (!transformDragging_ || !world_.alive(transformDragEntity_) ||
+            !world_.has<Transform>(transformDragEntity_)) {
+            finishTransformDrag();
+            return;
+        }
+        Transform candidate = transformDragStart_;
+        if (transformTool_ == SceneTransformTool::Rotate) {
+            Vec3 currentVector;
+            if (!rayPlaneVector(x, y, currentVector)) {
+                return;
+            }
+            const float sine =
+                dot(transformDragAxisVector_, cross(transformDragStartVector_, currentVector));
+            const float cosine =
+                std::clamp(dot(transformDragStartVector_, currentVector), -1.0f, 1.0f);
+            const float angle = std::atan2(sine, cosine);
+            const Quat delta = axisAngle(transformDragAxisVector_, angle);
+            candidate.position =
+                transformDragPivot_ +
+                rotateVector(delta, transformDragStart_.position - transformDragPivot_);
+            candidate.rotation = composeRotation(delta, transformDragStart_.rotation);
+        } else {
+            float parameter = 0;
+            if (!rayAxisParameter(x, y, parameter)) {
+                return;
+            }
+            const float delta = parameter - transformDragStartParameter_;
+            transformDragLastDelta_ = delta;
+            if (transformTool_ == SceneTransformTool::Move) {
+                candidate.position =
+                    transformDragStart_.position + transformDragAxisVector_ * delta;
+            } else {
+                const float factor =
+                    std::clamp(1.0f + delta / std::max(transformDragLength_, .01f), .05f, 100.0f);
+                auto signedScale = [factor](float value) {
+                    const float sign = value < 0 ? -1.0f : 1.0f;
+                    return sign * std::clamp(std::abs(value * factor), .05f, 100.0f);
+                };
+                if (transformDragAxis_ == 0) {
+                    candidate.scale.x = signedScale(transformDragStart_.scale.x);
+                } else if (transformDragAxis_ == 1) {
+                    candidate.scale.y = signedScale(transformDragStart_.scale.y);
+                } else {
+                    candidate.scale.z = signedScale(transformDragStart_.scale.z);
+                }
+                const Quat inverse{-transformDragStart_.rotation.x,
+                                   -transformDragStart_.rotation.y,
+                                   -transformDragStart_.rotation.z,
+                                   transformDragStart_.rotation.w};
+                Vec3 localPivot =
+                    rotateVector(inverse, transformDragPivot_ - transformDragStart_.position);
+                localPivot = {std::abs(transformDragStart_.scale.x) > 1e-6f
+                                  ? localPivot.x / transformDragStart_.scale.x
+                                  : 0.0f,
+                              std::abs(transformDragStart_.scale.y) > 1e-6f
+                                  ? localPivot.y / transformDragStart_.scale.y
+                                  : 0.0f,
+                              std::abs(transformDragStart_.scale.z) > 1e-6f
+                                  ? localPivot.z / transformDragStart_.scale.z
+                                  : 0.0f};
+                candidate.position = transformDragPivot_ -
+                                     rotateVector(candidate.rotation, localPivot * candidate.scale);
+            }
+        }
+        const auto& current = world_.get<Transform>(transformDragEntity_);
+        if (candidate.position != current.position || candidate.rotation != current.rotation ||
+            candidate.scale != current.scale) {
+            world_.get<Transform>(transformDragEntity_) = candidate;
+            updateHierarchy(world_);
+            transformDragChanged_ = true;
+        }
+    }
+
+    void finishTransformDrag() {
+        if (!transformDragging_) {
+            return;
+        }
+        const bool changed = transformDragChanged_;
+        transformDragging_ = false;
+        transformDragAxis_ = -1;
+        transformDragEntity_ = {};
+        transformDragChanged_ = false;
+        if (changed) {
+            if (history_) {
+                history_->commit(world_, selected_);
+            }
+            hierarchyDirty_ = true;
+            refreshInspector(true);
+            setStatus("Transform updated. Undo is available with Ctrl+Z.");
+        }
+    }
+
+    void drawTransformGizmo(const Mat4& viewProjection) {
+        if (playRuntime_.active()) {
+            return;
+        }
+        const auto gizmo = transformGizmo();
+        if (!gizmo.valid) {
+            return;
+        }
+        const Vec3 cameraFacing = normalize(camera_.position() - gizmo.pivot);
+        if (transformTool_ == SceneTransformTool::Rotate) {
+            constexpr int segments = 72;
+            for (int axis = 0; axis < 3; ++axis) {
+                MeshData ring;
+                ring.topology = MeshData::Topology::Lines;
+                for (int segment = 0; segment < segments; ++segment) {
+                    const float a = 2.0f * kPi * segment / segments;
+                    const float b = 2.0f * kPi * (segment + 1) / segments;
+                    appendLine(ring,
+                               rotationRingPoint(gizmo.pivot, gizmo.axes[axis], gizmo.length, a),
+                               rotationRingPoint(gizmo.pivot, gizmo.axes[axis], gizmo.length, b));
+                }
+                renderer_.drawEditorLines(ring, viewProjection, axisColour(axis), 2.0f);
+            }
+        } else {
+            for (int axis = 0; axis < 3; ++axis) {
+                const Vec3 direction = gizmo.axes[axis];
+                const Vec3 end = gizmo.pivot + direction * gizmo.length;
+                MeshData handle;
+                handle.topology = MeshData::Topology::Lines;
+                appendLine(handle, gizmo.pivot, end);
+                if (transformTool_ == SceneTransformTool::Move) {
+                    Vec3 side = cross(direction, cameraFacing);
+                    if (dot(side, side) < 1e-6f) {
+                        side = cross(direction, camera_.up());
+                    }
+                    side = normalize(side) * (gizmo.length * .065f);
+                    const Vec3 back = direction * (gizmo.length * .14f);
+                    appendLine(handle, end, end - back + side);
+                    appendLine(handle, end, end - back - side);
+                } else {
+                    const Vec3 right = camera_.right() * (gizmo.length * .065f);
+                    const Vec3 up = camera_.up() * (gizmo.length * .065f);
+                    appendLine(handle, end - right - up, end + right - up);
+                    appendLine(handle, end + right - up, end + right + up);
+                    appendLine(handle, end + right + up, end - right + up);
+                    appendLine(handle, end - right + up, end - right - up);
+                }
+                renderer_.drawEditorLines(handle, viewProjection, axisColour(axis), 2.5f);
+            }
+        }
+        MeshData center;
+        center.topology = MeshData::Topology::Lines;
+        const Vec3 right = camera_.right() * (gizmo.length * .055f);
+        const Vec3 up = camera_.up() * (gizmo.length * .055f);
+        appendLine(center, gizmo.pivot - right, gizmo.pivot + right);
+        appendLine(center, gizmo.pivot - up, gizmo.pivot + up);
+        renderer_.drawEditorLines(center, viewProjection, {.95f, .96f, 1.0f}, 2.5f);
+    }
+
+    Mat4 overlayProjection(int width, int height) const {
+        Mat4 projection{};
+        projection.m[0] = 2.0f / std::max(1, width);
+        projection.m[5] = 2.0f / std::max(1, height);
+        projection.m[10] = 1.0f;
+        projection.m[12] = -1.0f;
+        projection.m[13] = -1.0f;
+        projection.m[15] = 1.0f;
+        return projection;
+    }
+
+    void
+    drawOrientationGizmo(int left, int bottom, int width, int height, float scaleX, float scaleY) {
+        const OrientationGizmo gizmo = orientationGizmo();
+        updateOrientationLabels(playRuntime_.active() ? OrientationGizmo{} : gizmo);
+        if (!gizmo.valid || playRuntime_.active()) {
+            return;
+        }
+        glViewport(left, bottom, width, height);
+        glDisable(GL_SCISSOR_TEST);
+        const Mat4 projection = overlayProjection(width, height);
+        const auto toViewport = [&](ScreenPoint point) {
+            return Vec3{
+                (point.x - sceneRect_.x) * scaleX, height - (point.y - sceneRect_.y) * scaleY, 0};
+        };
+        const Vec3 center = toViewport({gizmo.centerX, gizmo.centerY, true});
+        const float circleRadius = 6.0f * (scaleX + scaleY) * .5f;
+        for (const auto& endpoint : gizmo.endpoints) {
+            const Vec3 end = toViewport(endpoint.screen);
+            MeshData lines;
+            lines.topology = MeshData::Topology::Lines;
+            appendLine(lines, center, end);
+            constexpr int segments = 14;
+            for (int segment = 0; segment < segments; ++segment) {
+                const float a = 2.0f * kPi * segment / segments;
+                const float b = 2.0f * kPi * (segment + 1) / segments;
+                appendLine(lines,
+                           end + Vec3{std::cos(a) * circleRadius, std::sin(a) * circleRadius, 0},
+                           end + Vec3{std::cos(b) * circleRadius, std::sin(b) * circleRadius, 0});
+            }
+            const Vec3 colour =
+                endpoint.sign > 0 ? axisColour(endpoint.axis) : Vec3{.63f, .66f, .71f};
+            renderer_.drawEditorLines(lines, projection, colour, endpoint.sign > 0 ? 2.8f : 2.0f);
+        }
+        MeshData cube;
+        cube.topology = MeshData::Topology::Lines;
+        constexpr float half = 5.5f;
+        const Vec3 tl{center.x - half, center.y - half, 0};
+        const Vec3 tr{center.x + half, center.y - half, 0};
+        const Vec3 br{center.x + half, center.y + half, 0};
+        const Vec3 bl{center.x - half, center.y + half, 0};
+        appendLine(cube, tl, tr);
+        appendLine(cube, tr, br);
+        appendLine(cube, br, bl);
+        appendLine(cube, bl, tl);
+        renderer_.drawEditorLines(cube, projection, {.86f, .89f, .94f}, 2.0f);
     }
 
     void handleMouseDown(const SDL_MouseButtonEvent& event) {
-        if (!editorMode_ || playRuntime_.active() || !sceneRect_.contains(event.x, event.y)) {
+        if (!editorMode_ || playRuntime_.active()) {
+            return;
+        }
+        if (event.button == SDL_BUTTON_RIGHT) {
+            const float x = static_cast<float>(event.x);
+            const float y = static_cast<float>(event.y);
+            const bool inHierarchy =
+                x >= hierarchyList_->getAbsoluteLeft() && y >= hierarchyList_->getAbsoluteTop() &&
+                x < hierarchyList_->getAbsoluteLeft() + hierarchyList_->getWidth() &&
+                y < hierarchyList_->getAbsoluteTop() + hierarchyList_->getHeight();
+            if (inHierarchy && hierarchyRowAt(x, y) == MyGUI::ITEM_NONE) {
+                showHierarchyContextMenu(MyGUI::ITEM_NONE, x, y, true);
+            }
+        }
+        if (event.button == SDL_BUTTON_LEFT && orientationWidgetContains(event.x, event.y)) {
+            sceneOrientation_ = true;
+            orientationPressX_ = event.x;
+            orientationPressY_ = event.y;
+            sceneClick_ = false;
+            return;
+        }
+        if (!sceneRect_.contains(event.x, event.y)) {
             return;
         }
         if (event.button == SDL_BUTTON_LEFT) {
+            const int transformAxis = pickTransformHandle(event.x, event.y);
+            if (transformAxis >= 0 && beginTransformDrag(transformAxis, event.x, event.y)) {
+                return;
+            }
             sceneClick_ = true;
             pressX_ = event.x;
             pressY_ = event.y;
@@ -6007,6 +7263,17 @@ class MyGuiEditorApp {
     }
 
     void handleMouseUp(const SDL_MouseButtonEvent& event) {
+        if (event.button == SDL_BUTTON_LEFT && hierarchyDragCandidate_) {
+            if (hierarchyDragActive_ && !playRuntime_.active()) {
+                dropHierarchyObject(event.x, event.y);
+            }
+            hierarchyDragCandidate_ = false;
+            hierarchyDragActive_ = false;
+            hierarchyDragSource_ = {};
+            if (!playRuntime_.active()) {
+                return;
+            }
+        }
         if (playRuntime_.active()) {
             if (event.button == SDL_BUTTON_LEFT) {
                 sceneClick_ = false;
@@ -6015,6 +7282,28 @@ class MyGuiEditorApp {
             } else if (event.button == SDL_BUTTON_MIDDLE) {
                 scenePan_ = false;
             }
+            return;
+        }
+        if (event.button == SDL_BUTTON_LEFT && sceneOrientation_) {
+            const bool click =
+                std::hypot(event.x - orientationPressX_, event.y - orientationPressY_) <= 5.0f;
+            sceneOrientation_ = false;
+            if (click) {
+                const auto gizmo = orientationGizmo();
+                if (orientationCenterHit(event.x, event.y, gizmo)) {
+                    camera_.orthographic = !camera_.orthographic;
+                } else {
+                    const int hit = orientationAxisHit(event.x, event.y, gizmo);
+                    if (hit >= 0) {
+                        const auto& endpoint = gizmo.endpoints[static_cast<std::size_t>(hit)];
+                        camera_.snapAxis(endpoint.axis, endpoint.sign);
+                    }
+                }
+            }
+            return;
+        }
+        if (event.button == SDL_BUTTON_LEFT && transformDragging_) {
+            finishTransformDrag();
             return;
         }
         if (event.button == SDL_BUTTON_LEFT && sceneClick_) {
@@ -6033,7 +7322,38 @@ class MyGuiEditorApp {
 
     void handleMouseMotion(const SDL_MouseMotionEvent& event) {
         if (!editorMode_ || playRuntime_.active()) {
+            hierarchyDragCandidate_ = hierarchyDragActive_ = false;
+            hierarchyDragSource_ = {};
             return;
+        }
+        if (sceneOrientation_) {
+            if ((event.state & SDL_BUTTON_LMASK) == 0) {
+                sceneOrientation_ = false;
+            } else if (std::hypot(event.x - orientationPressX_, event.y - orientationPressY_) >
+                       5.0f) {
+                camera_.yaw -= event.xrel * .01f;
+                camera_.pitch =
+                    std::clamp(camera_.pitch + event.yrel * .01f, radians(-89.0f), radians(89.0f));
+            }
+            return;
+        }
+        if (transformDragging_) {
+            if ((event.state & SDL_BUTTON_LMASK) == 0) {
+                finishTransformDrag();
+            } else {
+                updateTransformDrag(event.x, event.y);
+            }
+            return;
+        }
+        if (hierarchyDragCandidate_) {
+            if ((event.state & SDL_BUTTON_LMASK) == 0) {
+                hierarchyDragCandidate_ = hierarchyDragActive_ = false;
+                hierarchyDragSource_ = {};
+            } else if (!hierarchyDragActive_ &&
+                       std::hypot(event.x - hierarchyDragX_, event.y - hierarchyDragY_) > 5.0f) {
+                hierarchyDragActive_ = true;
+                setStatus("Drag over an object to make it a child, or the level root to unparent.");
+            }
         }
         if (sceneClick_ && std::hypot(event.x - pressX_, event.y - pressY_) > 5.0f) {
             sceneClick_ = false;
@@ -6075,6 +7395,9 @@ class MyGuiEditorApp {
 
     void drawScene(int windowWidth, int windowHeight, int pixelWidth, int pixelHeight) {
         if (sceneRect_.width <= 0 || sceneRect_.height <= 0) {
+            updateOrientationLabels(OrientationGizmo{});
+            sceneOrientation_ = false;
+            finishTransformDrag();
             return;
         }
         const float scaleX = static_cast<float>(pixelWidth) / std::max(1, windowWidth);
@@ -6120,6 +7443,8 @@ class MyGuiEditorApp {
                                        .8f);
             }
         }
+        drawTransformGizmo(viewProjection);
+        drawOrientationGizmo(left, bottom, width, height, scaleX, scaleY);
     }
 
     void drawGame(int windowWidth, int windowHeight, int pixelWidth, int pixelHeight) {
