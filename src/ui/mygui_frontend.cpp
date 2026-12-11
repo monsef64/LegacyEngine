@@ -69,6 +69,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -105,6 +106,16 @@ std::filesystem::path myGuiResourceDirectory() {
     }
     throw std::runtime_error(
         "MyGUI resources were not found. Keep the packaged data/mygui folder beside the editor.");
+}
+
+MyGUI::Colour darkThemePanelTint(const MyGUI::Colour& colour) {
+    // The previous BlueWhite panel skin was nearly white; preserve the intended
+    // dark panel palette when tinting the darker MyGUI demo skin.
+    constexpr float tintScale = 8.0f;
+    return MyGUI::Colour(std::min(1.0f, colour.red * tintScale),
+                         std::min(1.0f, colour.green * tintScale),
+                         std::min(1.0f, colour.blue * tintScale),
+                         colour.alpha);
 }
 
 class StbMyGuiImageLoader final : public MyGUI::OpenGL3ImageLoader {
@@ -251,7 +262,7 @@ class MyGuiEditorApp {
                 const bool bindingCaptured = captureInputBinding(event);
                 auto& runtimeInput = playRuntime_.input();
                 const bool gameTarget =
-                    panelVisible_[6] && bottomTabs_ && bottomTabs_->getIndexSelected() == 3;
+                    panelVisible_[6] && centerTabs_ && centerTabs_->getIndexSelected() == 1;
                 if (playRuntime_.active()) {
                     if (event.type == SDL_EVENT_MOUSE_MOTION) {
                         runtimeInput.mouseEnabled =
@@ -313,7 +324,7 @@ class MyGuiEditorApp {
             if (playRuntime_.active()) {
                 auto& runtimeInput = playRuntime_.input();
                 const bool gameTarget =
-                    panelVisible_[6] && bottomTabs_ && bottomTabs_->getIndexSelected() == 3;
+                    panelVisible_[6] && centerTabs_ && centerTabs_->getIndexSelected() == 1;
                 float mouseX = 0, mouseY = 0;
                 SDL_GetMouseState(&mouseX, &mouseY);
                 runtimeInput.mouseEnabled =
@@ -353,7 +364,7 @@ class MyGuiEditorApp {
                         v = (mouseY - gameRect_.y) / gameRect_.height;
                     }
                     const bool gameVisible =
-                        panelVisible_[6] && bottomTabs_ && bottomTabs_->getIndexSelected() == 3;
+                        panelVisible_[6] && centerTabs_ && centerTabs_->getIndexSelected() == 1;
                     playRuntime_.scripting().postMouse(
                         scriptMousePick(world_,
                                         playRuntime_.physics(),
@@ -685,11 +696,13 @@ class MyGuiEditorApp {
     MyGUI::ListBox* hierarchyList_ = nullptr;
     MyGUI::ScrollView* inspectorScroll_ = nullptr;
     MyGUI::ComboBox* componentCombo_ = nullptr;
+    MyGUI::TabControl* centerTabs_ = nullptr;
+    MyGUI::TabItem* sceneTab_ = nullptr;
+    MyGUI::TabItem* gameTab_ = nullptr;
     MyGUI::TabControl* bottomTabs_ = nullptr;
     MyGUI::TabItem* scriptTab_ = nullptr;
     MyGUI::TabItem* assetsTab_ = nullptr;
     MyGUI::TabItem* consoleTab_ = nullptr;
-    MyGUI::TabItem* gameTab_ = nullptr;
     MyGUI::TextBox* assetPathLabel_ = nullptr;
     MyGUI::TextBox* assetDetailsLabel_ = nullptr;
     MyGUI::ListBox* assetList_ = nullptr;
@@ -758,8 +771,30 @@ class MyGuiEditorApp {
               int width,
               int height,
               const char* name = nullptr) {
-        return parent->createWidget<T>(
-            skin, MyGUI::IntCoord(x, y, width, height), MyGUI::Align::Default, name ? name : "");
+        std::string_view themedSkin = skin;
+        if (themedSkin == "Button") {
+            themedSkin = "Button_Dark";
+        } else if (themedSkin == "TextBox") {
+            themedSkin = "TextBox_Dark";
+        } else if (themedSkin == "ListBox") {
+            themedSkin = "ListBox_Dark";
+        } else if (themedSkin == "EditBox") {
+            themedSkin = "EditBox_Dark";
+        } else if (themedSkin == "ComboBox") {
+            themedSkin = "ComboBox_Dark";
+        } else if (themedSkin == "ScrollView") {
+            themedSkin = "ScrollView_Dark";
+        } else if (themedSkin == "MenuBar") {
+            themedSkin = "MenuBar2_Dark";
+        } else if (themedSkin == "TabControl") {
+            themedSkin = "TabControl1_Dark";
+        } else if (themedSkin == "PanelSkin") {
+            themedSkin = "Panel2Skin_Dark";
+        }
+        return parent->createWidget<T>(themedSkin,
+                                       MyGUI::IntCoord(x, y, width, height),
+                                       MyGUI::Align::Default,
+                                       name ? name : "");
     }
 
     MyGUI::TextBox* label(MyGUI::Widget* parent,
@@ -785,7 +820,7 @@ class MyGuiEditorApp {
                          int height,
                          MyGUI::Colour colour = MyGUI::Colour(.055f, .07f, .10f, .98f)) {
         auto* result = widget<MyGUI::Widget>(parent, "PanelSkin", x, y, width, height);
-        result->setColour(colour);
+        result->setColour(darkThemePanelTint(colour));
         return result;
     }
 
@@ -879,7 +914,7 @@ class MyGuiEditorApp {
 
         windowsMenu_ = submenu(menuBar_, "Windows");
         static const char* windowNames[]{
-            "Hierarchy", "Inspector", "Scene", "Script Editor", "Console", "Assets", "Game"};
+            "Hierarchy", "Inspector", "Scene", "Script Editor", "Console", "Project", "Game"};
         for (std::size_t i = 0; i < std::size(windowNames); ++i) {
             windowsMenuItems_[i] =
                 menuAction(windowsMenu_, windowNames[i], ("window." + std::to_string(i)).c_str());
@@ -918,7 +953,7 @@ class MyGuiEditorApp {
         launcherScreen_ = gui_.createWidget<MyGUI::Widget>(
             "PanelEmpty", MyGUI::IntCoord(0, 0, 1, 1), MyGUI::Align::Stretch, "Main", "Launcher");
         launcherBackdrop_ = widget<MyGUI::Widget>(launcherScreen_, "PanelSkin", 0, 0, 1, 1);
-        launcherBackdrop_->setColour(MyGUI::Colour(.035f, .047f, .071f, 1));
+        launcherBackdrop_->setColour(darkThemePanelTint(MyGUI::Colour(.035f, .047f, .071f, 1)));
         launcherTitle_ = label(
             launcherScreen_, "LEGACY ENGINE", 48, 42, 550, 54, MyGUI::Colour(.43f, .72f, 1.0f, 1));
         launcherSubtitle_ = label(launcherScreen_,
@@ -957,14 +992,19 @@ class MyGuiEditorApp {
             panel(editorScreen_, 0, 0, 1, 1, MyGUI::Colour(.045f, .058f, .082f, .98f));
         inspectorPanel_ =
             panel(editorScreen_, 0, 0, 1, 1, MyGUI::Colour(.045f, .058f, .082f, .98f));
-        scenePanel_ = panel(editorScreen_, 0, 0, 1, 1, MyGUI::Colour(.035f, .045f, .065f, 1));
+        centerTabs_ =
+            widget<MyGUI::TabControl>(editorScreen_, "TabControlViewport_Dark", 0, 0, 1, 1);
+        sceneTab_ = centerTabs_->addItem("Scene");
+        gameTab_ = centerTabs_->addItem("Game");
+        centerTabs_->setButtonAutoWidth(true);
+        centerTabs_->setIndexSelected(0);
+        scenePanel_ = widget<MyGUI::Widget>(sceneTab_, "PanelEmpty", 0, 0, 1, 1);
         bottomTabs_ = widget<MyGUI::TabControl>(editorScreen_, "TabControl", 0, 0, 1, 1);
-        scriptTab_ = bottomTabs_->addItem("Script Editor");
+        assetsTab_ = bottomTabs_->addItem("Project");
         consoleTab_ = bottomTabs_->addItem("Console");
-        assetsTab_ = bottomTabs_->addItem("Assets");
-        gameTab_ = bottomTabs_->addItem("Game");
+        scriptTab_ = bottomTabs_->addItem("Script Editor");
         bottomTabs_->setButtonAutoWidth(true);
-        bottomTabs_->setIndexSelected(2);
+        bottomTabs_->setIndexSelected(0);
         footer_ =
             panel(editorScreen_, 0, 0, 1, kFooterHeight, MyGUI::Colour(.025f, .034f, .052f, 1));
 
@@ -1317,6 +1357,8 @@ class MyGuiEditorApp {
         gameExportPanel_->setVisible(false);
 
         buildMenus();
+        centerTabs_->eventTabChangeSelect +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onCenterTabChanged);
         bottomTabs_->eventTabChangeSelect +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onBottomTabChanged);
 
@@ -1525,8 +1567,7 @@ class MyGuiEditorApp {
 
         const int workspaceTop = kMenuHeight + kToolbarHeight;
         const int workspaceHeight = std::max(1, height - workspaceTop - kFooterHeight);
-        const bool bottomVisible =
-            panelVisible_[3] || panelVisible_[4] || panelVisible_[5] || panelVisible_[6];
+        const bool bottomVisible = panelVisible_[3] || panelVisible_[4] || panelVisible_[5];
         int leftWidth =
             panelVisible_[0] ? static_cast<int>(std::clamp(width * .19f, 150.0f, 275.0f)) : 0;
         int rightWidth =
@@ -1539,37 +1580,42 @@ class MyGuiEditorApp {
             rightWidth = std::max(0, static_cast<int>(room) - leftWidth);
         }
         const int centerWidth = std::max(1, width - leftWidth - rightWidth);
-        int bottomHeight = bottomVisible && panelVisible_[2]
-                               ? std::clamp(workspaceHeight * 32 / 100, 135, 300)
-                               : 0;
-        if (!panelVisible_[2]) {
-            bottomHeight = bottomVisible ? workspaceHeight : 0;
-        }
-        const int sceneHeight = panelVisible_[2] ? std::max(1, workspaceHeight - bottomHeight) : 0;
+        const int minUpperHeight = std::min(180, workspaceHeight / 2);
+        const int maxBottomHeight = std::max(0, workspaceHeight - minUpperHeight);
+        const int bottomHeight = bottomVisible ? std::clamp(workspaceHeight * 32 / 100,
+                                                            std::min(135, maxBottomHeight),
+                                                            std::min(300, maxBottomHeight))
+                                               : 0;
+        const int upperHeight = std::max(1, workspaceHeight - bottomHeight);
+        const int bottomWidth = std::max(1, width - rightWidth);
 
         hierarchyPanel_->setVisible(panelVisible_[0]);
         inspectorPanel_->setVisible(panelVisible_[1]);
+        centerTabs_->setVisible(panelVisible_[2] || panelVisible_[6]);
         scenePanel_->setVisible(panelVisible_[2]);
         bottomTabs_->setVisible(bottomVisible);
-        hierarchyPanel_->setCoord(0, workspaceTop, leftWidth, workspaceHeight);
+        hierarchyPanel_->setCoord(0, workspaceTop, leftWidth, upperHeight);
         inspectorPanel_->setCoord(width - rightWidth, workspaceTop, rightWidth, workspaceHeight);
         hierarchyTitle_->setCoord(8, 5, std::max(80, leftWidth - 16), 24);
-        hierarchyList_->setCoord(
-            6, 32, std::max(1, leftWidth - 12), std::max(1, workspaceHeight - 38));
+        hierarchyList_->setCoord(6, 32, std::max(1, leftWidth - 12), std::max(1, upperHeight - 38));
         inspectorTitle_->setCoord(8, 5, std::max(80, rightWidth - 16), 24);
         inspectorScroll_->setCoord(
             5, 32, std::max(1, rightWidth - 10), std::max(1, workspaceHeight - 38));
-        scenePanel_->setCoord(leftWidth, workspaceTop, centerWidth, sceneHeight);
-        sceneHint_->setCoord(8, 4, std::max(220, centerWidth - 16), 23);
-        sceneRect_ = panelVisible_[2] ? UiRect{static_cast<float>(leftWidth + 4),
-                                               static_cast<float>(workspaceTop + 29),
-                                               static_cast<float>(std::max(1, centerWidth - 8)),
-                                               static_cast<float>(std::max(1, sceneHeight - 33))}
-                                      : UiRect{};
+        centerTabs_->setCoord(leftWidth, workspaceTop, centerWidth, upperHeight);
+        const int scenePageWidth = std::max(1, sceneTab_->getWidth());
+        const int scenePageHeight = std::max(1, sceneTab_->getHeight());
+        scenePanel_->setCoord(0, 0, scenePageWidth, scenePageHeight);
+        sceneHint_->setCoord(8, 4, std::max(1, scenePageWidth - 16), 23);
+        sceneRect_ = panelVisible_[2] && centerTabs_->getIndexSelected() == 0
+                         ? UiRect{static_cast<float>(scenePanel_->getAbsoluteLeft() + 4),
+                                  static_cast<float>(scenePanel_->getAbsoluteTop() + 29),
+                                  static_cast<float>(std::max(1, scenePageWidth - 8)),
+                                  static_cast<float>(std::max(1, scenePageHeight - 33))}
+                         : UiRect{};
         bottomTabs_->setCoord(
-            leftWidth, workspaceTop + sceneHeight, centerWidth, std::max(1, bottomHeight));
+            0, workspaceTop + upperHeight, bottomWidth, std::max(1, bottomHeight));
 
-        const int pageWidth = std::max(1, centerWidth - 16);
+        const int pageWidth = std::max(1, bottomWidth - 16);
         const int pageHeight = std::max(1, bottomHeight - 28);
         int scriptRight = std::max(8, pageWidth - 8);
         auto placeScriptControl = [&](MyGUI::Widget* control, int controlWidth) {
@@ -1598,12 +1644,13 @@ class MyGuiEditorApp {
             8, std::max(32, pageHeight - 27), std::max(1, pageWidth - 16), 22);
         consoleClearButton_->setCoord(8, 4, 64, 23);
         consoleList_->setCoord(8, 32, std::max(1, pageWidth - 16), std::max(1, pageHeight - 38));
-        gameHint_->setCoord(8, 4, std::max(220, pageWidth - 16), 23);
-        gameRect_ = gameTab_ ? UiRect{static_cast<float>(gameTab_->getAbsoluteLeft()),
-                                      static_cast<float>(gameTab_->getAbsoluteTop()),
-                                      static_cast<float>(gameTab_->getWidth()),
-                                      static_cast<float>(gameTab_->getHeight())}
-                             : UiRect{};
+        gameHint_->setCoord(8, 4, std::max(1, gameTab_->getWidth() - 16), 23);
+        gameRect_ = panelVisible_[6] && centerTabs_->getIndexSelected() == 1
+                        ? UiRect{static_cast<float>(gameTab_->getAbsoluteLeft() + 4),
+                                 static_cast<float>(gameTab_->getAbsoluteTop() + 29),
+                                 static_cast<float>(std::max(1, gameTab_->getWidth() - 8)),
+                                 static_cast<float>(std::max(1, gameTab_->getHeight() - 33))}
+                        : UiRect{};
 
         footer_->setCoord(0, height - kFooterHeight, width, kFooterHeight);
         footerStatus_->setCoord(
@@ -2192,13 +2239,27 @@ class MyGuiEditorApp {
         layout(width, height);
     }
 
-    void onBottomTabChanged(MyGUI::TabControl*, std::size_t index) {
-        if (index >= 4) {
+    void onCenterTabChanged(MyGUI::TabControl*, std::size_t index) {
+        if (index >= 2) {
             return;
         }
-        panelVisible_[index + 3] = true;
-        if (windowsMenuItems_[index + 3]) {
-            windowsMenuItems_[index + 3]->setItemChecked(true);
+        const std::size_t panelIndex = index == 0 ? 2 : 6;
+        panelVisible_[panelIndex] = true;
+        if (windowsMenuItems_[panelIndex]) {
+            windowsMenuItems_[panelIndex]->setItemChecked(true);
+        }
+        relayout();
+    }
+
+    void onBottomTabChanged(MyGUI::TabControl*, std::size_t index) {
+        static constexpr std::array<std::size_t, 3> panelIndices{5, 4, 3};
+        if (index >= panelIndices.size()) {
+            return;
+        }
+        const std::size_t panelIndex = panelIndices[index];
+        panelVisible_[panelIndex] = true;
+        if (windowsMenuItems_[panelIndex]) {
+            windowsMenuItems_[panelIndex]->setItemChecked(true);
         }
         relayout();
     }
@@ -2209,10 +2270,23 @@ class MyGuiEditorApp {
         }
         if (index < 3) {
             panelVisible_[std::size_t(index)] = !panelVisible_[std::size_t(index)];
+            if (index == 2 && centerTabs_) {
+                if (panelVisible_[2]) {
+                    centerTabs_->setIndexSelected(0);
+                } else if (centerTabs_->getIndexSelected() == 0 && panelVisible_[6]) {
+                    centerTabs_->setIndexSelected(1);
+                }
+            }
+        } else if (index == 6) {
+            panelVisible_[6] = true;
+            if (centerTabs_) {
+                centerTabs_->setIndexSelected(1);
+            }
         } else {
             panelVisible_[std::size_t(index)] = true;
             if (bottomTabs_) {
-                bottomTabs_->setIndexSelected(std::size_t(index - 3));
+                const std::size_t tabIndex = index == 3 ? 2 : (index == 4 ? 1 : 0);
+                bottomTabs_->setIndexSelected(tabIndex);
             }
         }
         if (windowsMenuItems_[std::size_t(index)]) {
@@ -2276,7 +2350,10 @@ class MyGuiEditorApp {
             if (id == "window.reset") {
                 panelVisible_.fill(true);
                 if (bottomTabs_) {
-                    bottomTabs_->setIndexSelected(2);
+                    bottomTabs_->setIndexSelected(0);
+                }
+                if (centerTabs_) {
+                    centerTabs_->setIndexSelected(0);
                 }
                 for (std::size_t i = 0; i < windowsMenuItems_.size(); ++i) {
                     if (windowsMenuItems_[i]) {
@@ -3581,7 +3658,7 @@ class MyGuiEditorApp {
         }
         if (relative == scriptPath_) {
             panelVisible_[3] = true;
-            bottomTabs_->setIndexSelected(0);
+            bottomTabs_->setIndexSelected(2);
             relayout();
             return;
         }
@@ -3615,7 +3692,7 @@ class MyGuiEditorApp {
             scriptDiagnostics_->setCaption("Not checked");
             scriptStatus_.clear();
             panelVisible_[3] = true;
-            bottomTabs_->setIndexSelected(0);
+            bottomTabs_->setIndexSelected(2);
             relayout();
             refreshScriptList();
             setStatus("Opened script " + scriptPath_ + ".");
@@ -5331,7 +5408,7 @@ class MyGuiEditorApp {
             if (windowsMenuItems_[6]) {
                 windowsMenuItems_[6]->setItemChecked(true);
             }
-            bottomTabs_->setIndexSelected(3);
+            centerTabs_->setIndexSelected(1);
             relayout();
             setRuntimeEditingEnabled(false);
             updatePlaybackControls();
@@ -5515,7 +5592,7 @@ class MyGuiEditorApp {
             return;
         }
         if (control && key.scancode == SDL_SCANCODE_F && bottomTabs_ &&
-            bottomTabs_->getIndexSelected() == 0 &&
+            bottomTabs_->getIndexSelected() == 2 &&
             (keyFocus == scriptSource_ || keyFocus == scriptFind_)) {
             if (keyFocus == scriptFind_) {
                 onFindScriptText(nullptr);
@@ -5873,7 +5950,7 @@ class MyGuiEditorApp {
     }
 
     void drawGame(int windowWidth, int windowHeight, int pixelWidth, int pixelHeight) {
-        if (!panelVisible_[6] || !bottomTabs_ || bottomTabs_->getIndexSelected() != 3 ||
+        if (!panelVisible_[6] || !centerTabs_ || centerTabs_->getIndexSelected() != 1 ||
             gameRect_.width <= 0 || gameRect_.height <= 0) {
             return;
         }
