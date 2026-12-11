@@ -38,6 +38,7 @@ inline void drawWorkspace(const EditorRect& toolbar, bool& reset) {
         ImGui::DockBuilderDockWindow("Scene", center);
         ImGui::DockBuilderDockWindow("Script Editor", bottom);
         ImGui::DockBuilderDockWindow("Game", center);
+        ImGui::DockBuilderDockWindow("UI Designer", center);
         ImGui::DockBuilderDockWindow("Assets", bottom);
         ImGui::DockBuilderDockWindow("Console", bottom);
         const char* bottomTabs[]{"Assets", "Console", "Script Editor"};

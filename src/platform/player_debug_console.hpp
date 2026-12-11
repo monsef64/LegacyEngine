@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
@@ -22,7 +23,7 @@ class PlayerDebugConsole {
     ImGuiContext* context_ = nullptr;
     std::mutex mutex_;
     std::deque<Line> lines_;
-    bool visible_ = false, scroll_ = true;
+    bool enabled_ = false, hooked_ = false, visible_ = false, scroll_ = true;
     void setVisible(bool visible) {
         visible_ = visible;
         auto* previous = ImGui::GetCurrentContext();
@@ -58,10 +59,7 @@ class PlayerDebugConsole {
     }
 
   public:
-    PlayerDebugConsole(SDL_Window* window, bool enabled) {
-        if (!enabled) {
-            return;
-        }
+    PlayerDebugConsole(SDL_Window* window, bool enabled) : enabled_(enabled) {
         auto* previous = ImGui::GetCurrentContext();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
@@ -81,15 +79,20 @@ class PlayerDebugConsole {
             throw std::runtime_error("Cannot initialize exported debug console");
         }
         ImGui::SetCurrentContext(previous);
-        SDL_GetLogOutputFunction(&previousLog_, &previousUser_);
-        SDL_SetLogOutputFunction(log, this);
-        SDL_Log("Debug Mode enabled: press ` to toggle the log console");
+        if (enabled_) {
+            SDL_GetLogOutputFunction(&previousLog_, &previousUser_);
+            SDL_SetLogOutputFunction(log, this);
+            hooked_ = true;
+            SDL_Log("Debug Mode enabled: press ` to toggle the log console");
+        }
     }
     ~PlayerDebugConsole() {
         if (!context_) {
             return;
         }
-        SDL_SetLogOutputFunction(previousLog_, previousUser_);
+        if (hooked_) {
+            SDL_SetLogOutputFunction(previousLog_, previousUser_);
+        }
         auto* previous = ImGui::GetCurrentContext();
         ImGui::SetCurrentContext(context_);
         ImGui_ImplOpenGL3_Shutdown();
@@ -116,10 +119,10 @@ class PlayerDebugConsole {
         auto* previous = ImGui::GetCurrentContext();
         ImGui::SetCurrentContext(context_);
         ImGui_ImplSDL3_ProcessEvent(&event);
-        if (!visible_) {
-            ImGui::GetIO().ClearEventsQueue();
-        }
         ImGui::SetCurrentContext(previous);
+        if (!enabled_) {
+            return false;
+        }
         if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
             event.key.scancode == SDL_SCANCODE_GRAVE) {
             if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
@@ -145,8 +148,10 @@ class PlayerDebugConsole {
                event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP;
     }
     // Caller has bound the game's framebuffer. SDL supplies logical/pixel scaling.
-    void draw() {
-        if (!visible_) {
+    // The gameplay UI is drawn beneath the optional diagnostic console in the
+    // same ImGui frame and through the same OpenGL backend.
+    void draw(const std::function<void(ImDrawList*)>& gameplayOverlay = {}) {
+        if (!context_) {
             return;
         }
         auto* previous = ImGui::GetCurrentContext();
@@ -154,51 +159,56 @@ class PlayerDebugConsole {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
-        const auto size = ImGui::GetIO().DisplaySize;
-        ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(size.x, std::max(1.f, size.y * .6f)), ImGuiCond_Always);
-        if (ImGui::Begin("Debug Console (` / Escape to close)",
-                         &visible_,
-                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                             ImGuiWindowFlags_NoCollapse)) {
-            if (ImGui::Button("Clear")) {
-                std::lock_guard<std::mutex> lock(mutex_);
-                lines_.clear();
-            }
-            ImGui::SameLine();
-            ImGui::Checkbox("Auto-scroll", &scroll_);
-            ImGui::SameLine();
-            ImGui::TextDisabled("Read-only logs; no script execution");
-            std::vector<Line> lines;
-            {
-                std::lock_guard<std::mutex> lock(mutex_);
-                lines.assign(lines_.begin(), lines_.end());
-            }
-            ImGui::BeginChild("Logs", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
-            const bool atBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1;
-            for (const auto& line : lines) {
-                const bool warning = line.priority >= SDL_LOG_PRIORITY_WARN;
-                if (warning) {
-                    ImGui::PushStyleColor(ImGuiCol_Text,
-                                          line.priority >= SDL_LOG_PRIORITY_ERROR
-                                              ? ImVec4(1, .4f, .4f, 1)
-                                              : ImVec4(1, .8f, .3f, 1));
-                }
-                ImGui::TextUnformatted(line.text.c_str());
-                if (warning) {
-                    ImGui::PopStyleColor();
-                }
-            }
-            if (scroll_ && atBottom) {
-                ImGui::SetScrollHereY(1.f);
-            }
-            ImGui::EndChild();
+        if (gameplayOverlay) {
+            gameplayOverlay(ImGui::GetBackgroundDrawList());
         }
-        ImGui::End();
+        if (visible_) {
+            const auto size = ImGui::GetIO().DisplaySize;
+            ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(size.x, std::max(1.f, size.y * .6f)), ImGuiCond_Always);
+            if (ImGui::Begin("Debug Console (` / Escape to close)",
+                             &visible_,
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                                 ImGuiWindowFlags_NoCollapse)) {
+                if (ImGui::Button("Clear")) {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    lines_.clear();
+                }
+                ImGui::SameLine();
+                ImGui::Checkbox("Auto-scroll", &scroll_);
+                ImGui::SameLine();
+                ImGui::TextDisabled("Read-only logs; no script execution");
+                std::vector<Line> lines;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    lines.assign(lines_.begin(), lines_.end());
+                }
+                ImGui::BeginChild("Logs", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
+                const bool atBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1;
+                for (const auto& line : lines) {
+                    const bool warning = line.priority >= SDL_LOG_PRIORITY_WARN;
+                    if (warning) {
+                        ImGui::PushStyleColor(ImGuiCol_Text,
+                                              line.priority >= SDL_LOG_PRIORITY_ERROR
+                                                  ? ImVec4(1, .4f, .4f, 1)
+                                                  : ImVec4(1, .8f, .3f, 1));
+                    }
+                    ImGui::TextUnformatted(line.text.c_str());
+                    if (warning) {
+                        ImGui::PopStyleColor();
+                    }
+                }
+                if (scroll_ && atBottom) {
+                    ImGui::SetScrollHereY(1.f);
+                }
+                ImGui::EndChild();
+            }
+            ImGui::End();
+        }
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         ImGui::SetCurrentContext(previous);
-        if (!visible_) {
+        if (!visible_ && enabled_) {
             setVisible(false);
         }
     }

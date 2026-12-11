@@ -55,7 +55,7 @@ the source tree. Repository-source links point to the revision used for the buil
 - [Component scripting API](components-scripting.md): component references, properties and native commands.
 - [CharacterController FPS example](first-person.md): native physics movement and jump.
 - [Named input and native audio](audio-input.md).
-- [Gameplay UI availability](game-ui.md).
+- [Gameplay UI Designer](game-ui.md).
 - [Camera recoil](recoil.md) and [Animator controllers](animator.md): native authoring.
 
 The reference is maintained against `data/luau-api.json` and the native `src/scripting/luau_*` bindings. When a binding

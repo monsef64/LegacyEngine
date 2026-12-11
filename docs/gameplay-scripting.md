@@ -1,7 +1,8 @@
 # Gameplay scripting services
 
-Luau scripts run during editor Play and in the exported player. Gameplay UI,
-runtime source evaluation and pre-quit hooks remain excluded.
+Luau scripts run during editor Play and in the exported player. Screen-space
+Gameplay UI emits queued Luau events; runtime source evaluation and pre-quit hooks
+remain excluded. See the [UI Designer guide](game-ui.md).
 
 ## Objects and components
 

@@ -13,6 +13,7 @@
 #include "core/ecs.hpp"
 #include "core/math.hpp"
 #include "core/timer.hpp"
+#include "ui/gameplay_ui.hpp"
 #include "effects/camera_effects.hpp"
 #include "effects/decal.hpp"
 #include "effects/environment.hpp"
