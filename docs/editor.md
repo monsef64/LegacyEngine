@@ -9,10 +9,11 @@ default file picker, with ImGui available as an alternative/fallback.
 ## Frontend selection
 
 ImGui remains the default editor frontend. Choose **File → Use CEGUI Frontend**
-to switch its menu bar and toolbar to CEGUI; the CEGUI toolbar's **ImGui** button
-returns to the default frontend. The existing editor panels, picker, and loading
-overlay remain ImGui-backed in both modes, so both menu/toolbar frontends route
-to the same full set of editor tools and commands.
+to switch its menu bar and toolbar to CEGUI, or launch directly with
+`./LegacyEngine --cegui`. The CEGUI toolbar's **ImGui** button returns to the
+default frontend. The existing editor panels, picker, and loading overlay remain
+ImGui-backed in both modes, so both menu/toolbar frontends route to the same full
+set of editor tools and commands.
 
 The default CEGUI shell is `data/cegui/layouts/LegacyEngine.layout`. Set
 `LEGACYENGINE_CEGUI_LAYOUT` to an absolute CEGUI `.layout` file, or a filename
