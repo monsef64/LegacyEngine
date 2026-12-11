@@ -2437,6 +2437,13 @@ void Renderer::drawWire(const MeshData& wire,
     glBindVertexArray(0);
 }
 
+void Renderer::drawEditorLines(const MeshData& lines,
+                               const Mat4& viewProjection,
+                               Vec3 color,
+                               float thickness) {
+    drawWire(lines, Transform{}, viewProjection, color, 1.0f, std::clamp(thickness, 1.0f, 12.0f));
+}
+
 void Renderer::prepareLighting(World& world,
                                const Mat4& viewProjection,
                                Vec3 cameraPosition,
