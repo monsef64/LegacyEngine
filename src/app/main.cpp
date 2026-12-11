@@ -232,7 +232,7 @@ static void createWindow(int multisamples, SDL_Window*& window, SDL_GLContext& c
 // The scene and the main loop
 // ---------------------------------------------------------------------------
 
-static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
+static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest, bool startWithCegui) {
     World world;
     Physics physics;
     LayerSettings layerSettings;
@@ -382,7 +382,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     PreloadBackdrop playLoadingBackdrop;
     bool tpsMouseOwned = false;
     bool showFPS = false, showGameColliders = false, showProfiler = false;
-    CeguiFrontend ceguiFrontend; // ImGui remains the default; this activates on explicit user choice.
+    CeguiFrontend ceguiFrontend; // ImGui remains the default unless CEGUI is requested.
+    if (startWithCegui && !ceguiFrontend.setActive(true, window)) {
+        projectError = "Could not initialize CEGUI frontend: " + ceguiFrontend.error();
+    }
     FrameProfiler profiler;
     activeProfiler = &profiler;
     Uint64 lastTicks = SDL_GetTicksNS();
@@ -3820,9 +3823,12 @@ int engineMain(int argc, char** argv) {
     }
 
     bool smokeTest = false;
+    bool startWithCegui = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--smoke-test") == 0) {
             smokeTest = true;
+        } else if (std::strcmp(argv[i], "--cegui") == 0) {
+            startWithCegui = true;
         } else if (std::strcmp(argv[i], "-debug") == 0) {
             // Console setup happens before logging is initialized in main.
         } else {
@@ -3830,7 +3836,8 @@ int engineMain(int argc, char** argv) {
             return 1;
         }
     }
-    SDL_Log("Run mode: ImGui editor%s",
+    SDL_Log("Run mode: %s editor%s",
+            startWithCegui ? "CEGUI" : "ImGui",
             smokeTest ? " smoke test (120 frames)" : " interactive");
     SDL_Log("Initializing SDL video");
 #ifdef __linux__
@@ -3894,7 +3901,7 @@ int engineMain(int argc, char** argv) {
             return 1;
         }
         SDL_Log("Editor started");
-        runSucceeded = run(window, renderer, smokeTest);
+        runSucceeded = run(window, renderer, smokeTest, startWithCegui);
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
