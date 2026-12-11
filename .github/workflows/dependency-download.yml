@@ -10,6 +10,7 @@ on:
       - patches/jolt/**
       - patches/rmlui-6.2-gameplay-framebuffer.patch
       - scripts/patch_jolt.py
+      - scripts/patch_rmlui.py
       - cmake/ExportDependencySDK.cmake
       - cmake/PrecompiledLibraries.cmake
       - tools/package_dependencies.py
@@ -49,6 +50,7 @@ jobs:
             ${{ matrix.prefix }}-ninja
       - name: Check whether the immutable SDK has been published
         id: sdk
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

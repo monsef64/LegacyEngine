@@ -12,6 +12,7 @@ on:
       - cmake/RmlUi.cmake
       - cmake/dependency-packages-model-loaders-v2.json
       - patches/rmlui-6.2-gameplay-framebuffer.patch
+      - scripts/patch_rmlui.py
       - tools/package_dependencies.py
       - tools/build_dependencies.sh
       - tools/run_dependency_build.sh

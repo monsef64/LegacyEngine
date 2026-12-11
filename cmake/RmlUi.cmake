@@ -30,6 +30,7 @@ if(PRECOMPILED_LIBS)
 else()
   # Pin a static FreeType build so exported players do not depend on whichever
   # shared FreeType library happened to be installed on the build host.
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(FT_DISABLE_BZIP2 ON CACHE BOOL "" FORCE)
   set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
   set(FT_DISABLE_HARFBUZZ ON CACHE BOOL "" FORCE)
@@ -51,8 +52,12 @@ else()
     GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
     GIT_TAG 6.2
     GIT_SHALLOW TRUE
-    PATCH_COMMAND git apply --whitespace=nowarn "${CMAKE_CURRENT_LIST_DIR}/../patches/rmlui-6.2-gameplay-framebuffer.patch")
+    PATCH_COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_LIST_DIR}/../scripts/patch_rmlui.py" .)
   FetchContent_MakeAvailable(rmlui)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_LIST_DIR}/../patches/rmlui-6.2-gameplay-framebuffer.patch"
+    "${CMAKE_CURRENT_LIST_DIR}/../scripts/patch_rmlui.py")
 
   # Build the upstream platform adapters into the SDK so consumer builds do not
   # need RmlUi source. glad is engine-owned: it is linked by the final target.
