@@ -86,7 +86,14 @@ inline void parseFoliage(const Json& j, Data& d, bool trees) {
     }
 }
 inline Json document(const Data& d) {
+    if (!validCornerOffsets(d, d.corners)) {
+        throw std::runtime_error("Cannot save invalid terrain corner geometry");
+    }
     Json layers = Json::array();
+    Json corners = Json::array();
+    for (const auto& corner : d.corners) {
+        corners.push_back(Json::array({corner.x, corner.z}));
+    }
     for (const auto& l : d.layers) {
         layers.push_back({{"texture", l.texture},
                           {"color", {l.color.x, l.color.y, l.color.z}},
@@ -96,10 +103,10 @@ inline Json document(const Data& d) {
                           {"normalStrength", l.normalStrength}});
     }
     return {{"format", "LegacyEngineTerrain"},
-            {"version", 2},
+            {"version", 3},
             {"resolution", d.resolution},
             {"size", d.size},
-            {"edges", d.edges},
+            {"corners", std::move(corners)},
             {"textureSize", d.textureSize},
             {"heights", d.heights},
             {"weights", d.weights},
@@ -111,7 +118,8 @@ inline Json document(const Data& d) {
             {"trees", foliageInstances(d.trees)}};
 }
 inline std::shared_ptr<Data> parse(const Json& j) {
-    if (j.at("format") != "LegacyEngineTerrain" || (j.at("version") != 1 && j.at("version") != 2)) {
+    if (j.at("format") != "LegacyEngineTerrain" ||
+        (j.at("version") != 1 && j.at("version") != 2 && j.at("version") != 3)) {
         throw std::runtime_error("Unsupported terrain asset");
     }
     auto d = makeData();
@@ -125,18 +133,40 @@ inline std::shared_ptr<Data> parse(const Json& j) {
         !std::isfinite(d->size) || d->size < 1 || d->size > 10000) {
         throw std::runtime_error("Terrain requires 65/129/257 samples and size 1..10000m");
     }
-    if (j.contains("edges")) {
-        const auto& edges = j.at("edges");
-        if (!edges.is_array() || edges.size() != 4) {
-            throw std::runtime_error("Invalid terrain edges");
-        }
-        const float cell = d->size / (d->resolution - 1);
-        for (int i = 0; i < 4; ++i) {
-            const float v = edges.at(i).get<float>();
-            if (!std::isfinite(v) || v < -cell + .0005f || v > 10000.f - d->size) {
-                throw std::runtime_error("Invalid terrain edge extent");
+    const int version = j.at("version").get<int>();
+    if (version < 3) {
+        // Migrate v1/v2 uniform edge offsets into the new four-corner schema.
+        // Each legacy edge moved both of its endpoints by the same amount.
+        if (j.contains("edges")) {
+            const auto& edges = j.at("edges");
+            if (!edges.is_array() || edges.size() != 4) {
+                throw std::runtime_error("Invalid terrain edges");
             }
-            d->edges[i] = v;
+            const float cell = d->size / (d->resolution - 1);
+            float legacy[4]{};
+            for (int i = 0; i < 4; ++i) {
+                legacy[i] = edges.at(i).get<float>();
+                if (!std::isfinite(legacy[i]) || legacy[i] < -cell + .0005f ||
+                    legacy[i] > 10000.f - d->size) {
+                    throw std::runtime_error("Invalid terrain edge extent");
+                }
+            }
+            d->corners[0] = {-legacy[3], -legacy[0]};
+            d->corners[1] = {legacy[1], -legacy[0]};
+            d->corners[2] = {legacy[1], legacy[2]};
+            d->corners[3] = {-legacy[3], legacy[2]};
+        }
+    } else {
+        const auto& corners = j.at("corners");
+        if (!corners.is_array() || corners.size() != 4) {
+            throw std::runtime_error("Invalid terrain corners");
+        }
+        for (int i = 0; i < 4; ++i) {
+            if (!corners.at(i).is_array() || corners.at(i).size() != 2) {
+                throw std::runtime_error("Invalid terrain corner offset");
+            }
+            d->corners[i] = {corners.at(i).at(0).get<float>(),
+                             corners.at(i).at(1).get<float>()};
         }
     }
     d->textureSize = j.value("textureSize", d->size); // Preserve legacy terrain appearance.
@@ -154,6 +184,9 @@ inline std::shared_ptr<Data> parse(const Json& j) {
         if (!std::isfinite(h) || std::abs(h) > 10000) {
             throw std::runtime_error("Terrain heights exceed +/-10000m");
         }
+    }
+    if (!validCornerOffsets(*d, d->corners)) {
+        throw std::runtime_error("Terrain corner offsets fold or exceed the 10km footprint limit");
     }
     for (auto& w : d->weights) {
         float total = 0;

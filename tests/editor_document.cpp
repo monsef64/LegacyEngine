@@ -23,6 +23,10 @@ int main() {
     Entity selection;assert(history.undo(world,selection));
     assert(projectContentState(world,"print('saved')",camera)==saved);
     assert(projectContentState(world,"print('modified')",camera)!=saved);
+    Terrains::EditorSettings terrainSettings;
+    const auto savedTerrain = projectContentState(world, "print('saved')", camera, terrainSettings);
+    terrainSettings.brushShape = 14;
+    assert(projectContentState(world, "print('saved')", camera, terrainSettings) != savedTerrain);
     camera.yaw+=1;assert(projectContentState(world,"print('saved')",camera)!=saved);
     camera.yaw-=1;
     // The restored edit document has the same saved-state marker after Stop.

@@ -1,6 +1,6 @@
 # Terrain: manual verification
 
-No automated tests are included or run for this feature.
+CPU validation covers corner geometry, old edge-format migration, terrain picking/sampling, and sculpting on the extended perimeter. The remaining visual, physics, and platform checks below are manual.
 
 ## Workflow
 
@@ -9,7 +9,10 @@ No automated tests are included or run for this feature.
 3. Left-drag in Scene using Raise, Lower, Smooth, Flatten or Paint. Brush radius,
    strength and falloff control the stroke. Flatten uses the entered local height;
    Paint blends toward the selected layer (0–3). Alt navigation/right-drag still
-   control the editor camera. Disable the brush to use transform gizmos/select.
+   control the editor camera. Disable the brush to select/transform terrain or drag
+   a cyan perimeter corner; each corner moves independently and interpolates its
+   displacement along its two adjacent boundaries. The other corners stay fixed,
+   folded cells are prevented, and all created perimeter strips remain sculptable.
 4. Configure four material layers with `.mat` assets, or direct albedo/normal-map
    images. Each layer has tint, tiling and normal strength. When a material is
    selected, its albedo, normal map, color, strength and X/Y tiling are used;
@@ -25,6 +28,9 @@ No automated tests are included or run for this feature.
    go to `Assets/Terrains/Terrain-N.terrain`. They contain all heights, normalized
    four-channel paint weights, layer references and settings in uncompressed JSON.
    Older `TERZ0001` CBOR/Zstandard terrain assets remain readable. Scenes reference the asset, not embedded height arrays.
+7. Terrain-editor tool selections, brush/height/import/resize parameters and
+   foliage placement controls persist in the main project document and contribute
+   to its dirty state. They are not stored in `Settings/ProjectSettings.json`.
 
 Brush units and height are terrain-local; use unit Transform scale for metre-based
 editing. This is a single-valued heightfield: cliffs can be steep, but overhangs,

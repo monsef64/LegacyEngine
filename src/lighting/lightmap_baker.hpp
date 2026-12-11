@@ -559,18 +559,12 @@ inline std::shared_ptr<Result> bake(const std::vector<Object>& objects,
             for (int y = 0; y < size; ++y) {
                 check(*progress);
                 for (int x = 0; x < size; ++x) {
-                    const float x0 = Terrains::coordinate(d, 0, false),
-                                z0 = Terrains::coordinate(d, 0, true);
-                    float fx = Terrains::sampleIndex(
-                              d,
-                              x0 + (x + .5f) / size *
-                                       (Terrains::coordinate(d, d.resolution - 1, false) - x0),
-                              false),
-                          fz = Terrains::sampleIndex(
-                              d,
-                              z0 + (y + .5f) / size *
-                                       (Terrains::coordinate(d, d.resolution - 1, true) - z0),
-                              true);
+                    // The lightmap atlas follows terrain grid coordinates, not
+                    // its deformed world-space footprint. This keeps corner
+                    // extensions and their interpolated boundary strips mapped
+                    // to the same stable [0,1] UV rectangle.
+                    const float fx = (x + .5f) / size * (d.resolution - 1),
+                                fz = (y + .5f) / size * (d.resolution - 1);
                     int ix = std::min(int(fx), d.resolution - 2),
                         iz = std::min(int(fz), d.resolution - 2);
                     float u = fx - ix, v = fz - iz;

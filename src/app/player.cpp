@@ -251,6 +251,22 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
                 SDL_SetWindowFullscreen(window,
                                         !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
             }
+            GameplayUIInputTarget uiTarget;
+            uiTarget.window = window;
+            uiTarget.width = width;
+            uiTarget.height = height;
+            uiTarget.layoutWidth = float(std::max(1, logicalW));
+            uiTarget.layoutHeight = float(std::max(1, logicalH));
+            uiTarget.viewWidth = uiTarget.layoutWidth;
+            uiTarget.viewHeight = uiTarget.layoutHeight;
+            uiTarget.inputEnabled = input.enabled && input.mouseEnabled && !input.mouseLocked;
+            uiTarget.emitEvents = true;
+            if (gameplayUI.processEvent(world, assets, event, uiTarget)) {
+                if (event.type == SDL_EVENT_KEY_DOWN) {
+                    input.suppressKeyboardKey(event.key.scancode);
+                }
+                continue;
+            }
             input.event(event);
         }
         input.enabled = !debugConsole.visible();
@@ -395,19 +411,18 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         glBindFramebuffer(GL_FRAMEBUFFER, surface.framebuffer);
 
         GameServices::finishFrame(surface.framebuffer, width, height);
-        debugConsole.draw([&](ImDrawList* drawList) {
-            gameplayUI.draw(world,
-                            drawList,
-                            float(std::max(1, logicalW)),
-                            float(std::max(1, logicalH)),
-                            mouseX,
-                            mouseY,
-                            input.enabled && input.mouseEnabled && !input.mouseLocked,
-                            input.mouse[1],
-                            input.mousePressed[1],
-                            input.mouseReleased[1],
-                            true);
-        });
+        renderGameplayUIOverlay(world,
+                                gameplayUI,
+                                assets,
+                                width,
+                                height,
+                                float(std::max(1, logicalW)),
+                                float(std::max(1, logicalH)),
+                                mouseX,
+                                mouseY,
+                                input.enabled && input.mouseEnabled && !input.mouseLocked,
+                                true);
+        debugConsole.draw();
 
         glDisable(GL_SCISSOR_TEST);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, surface.framebuffer);

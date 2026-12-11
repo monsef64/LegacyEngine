@@ -9,7 +9,10 @@ on:
       - CMakeLists.txt
       - cmake/ExportDependencySDK.cmake
       - cmake/PrecompiledLibraries.cmake
-      - cmake/dependency-packages-model-loaders-v1.json
+      - cmake/RmlUi.cmake
+      - cmake/dependency-packages-model-loaders-v2.json
+      - patches/rmlui-6.2-gameplay-framebuffer.patch
+      - scripts/patch_rmlui.py
       - tools/package_dependencies.py
       - tools/build_dependencies.sh
       - tools/run_dependency_build.sh
@@ -93,8 +96,8 @@ jobs:
           cd packages
           cat *.sha256 > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          if gh release view dependencies-model-loaders-v1 >/dev/null 2>&1; then
-            echo '::notice::Immutable dependency SDK dependencies-model-loaders-v1 already exists; artifacts were verified but the release was left untouched.'
+          if gh release view dependencies-model-loaders-v2 >/dev/null 2>&1; then
+            echo '::notice::Immutable dependency SDK dependencies-model-loaders-v2 already exists; artifacts were verified but the release was left untouched.'
           else
-            gh release create dependencies-model-loaders-v1 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK model loaders v1" --notes "Release GCC/MinGW x86_64 engine dependency libraries with standalone zlib, Jolt memory fork revision 2 and matching public headers. Packages were linked into LegacyEngine and LegacyPlayer on their build platforms." *.tar.gz SHA256SUMS.txt
+            gh release create dependencies-model-loaders-v2 --prerelease --latest=false --target "$GITHUB_SHA" --title "Precompiled dependency SDK model loaders v2" --notes "Release GCC/MinGW x86_64 engine dependency libraries with standalone zlib, RmlUi 6.2, static FreeType, Jolt memory fork revision 2 and matching public headers. Packages were linked into LegacyEngine and LegacyPlayer on their build platforms." *.tar.gz SHA256SUMS.txt
           fi

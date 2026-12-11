@@ -313,6 +313,7 @@ endif()
 
 # --- Luau -------------------------------------------------------------
 include(cmake/Luau.cmake)
+include(cmake/RmlUi.cmake)
 
 # --- LegacyEngine -----------------------------------------------------------
 
@@ -359,14 +360,14 @@ string(REGEX REPLACE "(..)" "0x\\1," LEGACY_ICON_BYTES "${LEGACY_ICON_HEX}")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/editor_icons.hpp" "#pragma once\ninline const unsigned char editorIconData[] = {${LEGACY_ICON_BYTES}};\n")
 target_include_directories(LegacyEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(legacy_scripting PUBLIC legacy_low_memory)
-target_link_libraries(LegacyEngine PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt legacy_imgui imguizmo legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation glad)
+target_link_libraries(LegacyEngine PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt legacy_imgui legacy_rmlui imguizmo legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation glad)
 
 target_link_libraries(LegacyEngine PRIVATE legacy_game_export)
 
 # Native standalone player template, configured and renamed by File > Export.
 add_executable(LegacyPlayer src/app/player.cpp src/rendering/mesh.cpp src/physics/physics.cpp src/rendering/renderer.cpp src/terrain/cdlod.cpp)
 target_include_directories(LegacyPlayer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_link_libraries(LegacyPlayer PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation legacy_game_export)
+target_link_libraries(LegacyPlayer PRIVATE legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt glad legacy_imgui legacy_rmlui legacy_levels legacy_audio legacy_material_textures legacy_models meshoptimizer legacy_navigation legacy_game_export)
 add_custom_command(TARGET LegacyPlayer POST_BUILD
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:LegacyPlayer> -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/player_template.cmake")
 if(WIN32)

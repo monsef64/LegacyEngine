@@ -202,6 +202,8 @@ class GameplayUIDesigner {
         ImGui::DragFloat("Font size", &value.fontSize, .25f, 8.f, 256.f, "%.1f px");
         ImGui::ColorEdit4("Fill color", &value.color.r, ImGuiColorEditFlags_AlphaBar);
         ImGui::ColorEdit4("Text color", &value.textColor.r, ImGuiColorEditFlags_AlphaBar);
+        textInput("Background image path", value.imagePath, 512);
+        ImGui::TextDisabled("Path is relative to the project Assets folder.");
         ImGui::Checkbox("Visible", &value.visible);
         ImGui::Checkbox("Enabled", &value.enabled);
         ImGui::Checkbox("Blocks game input", &value.blocksInput);

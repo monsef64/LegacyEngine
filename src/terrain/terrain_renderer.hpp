@@ -348,10 +348,10 @@ class Renderer {
         GLuint v = 0, f = 0;
         try {
             v = shader(GL_VERTEX_SHADER, R"(#version 330 core
-layout(location=0)in vec3 aPosition;layout(location=1)in vec3 aNormal;layout(location=2)in vec4 aWeights;
-uniform mat4 uVP,uModel;uniform mat3 uNormal;uniform vec4 uTerrainRect;
+layout(location=0)in vec3 aPosition;layout(location=1)in vec3 aNormal;layout(location=2)in vec4 aWeights;layout(location=3)in vec2 aLightmapUV;
+uniform mat4 uVP,uModel;uniform mat3 uNormal;
 out vec3 vNormal,vWorldPosition;out vec2 vUV,vCheckerUV,vLightmapUV;out vec4 vWeights;
-void main(){vec4 p=uModel*vec4(aPosition,1);vWorldPosition=p.xyz;vNormal=normalize(uNormal*aNormal);vUV=aPosition.xz;vCheckerUV=vec2(0);vLightmapUV=(aPosition.xz-uTerrainRect.xy)/uTerrainRect.zw;vWeights=aWeights;gl_Position=uVP*p;}
+void main(){vec4 p=uModel*vec4(aPosition,1);vWorldPosition=p.xyz;vNormal=normalize(uNormal*aNormal);vUV=aPosition.xz;vCheckerUV=vec2(0);vLightmapUV=aLightmapUV;vWeights=aWeights;gl_Position=uVP*p;}
 )");
             // Reuse the mesh lighting implementation, including PCF/CSM, cookies,
             // baked-direct masking and dynamic occluders. Only material evaluation differs.
@@ -658,12 +658,6 @@ void main(){
             glUniformMatrix4fv(location("uModel"), 1, GL_FALSE, model.m);
             glUniformMatrix3fv(location("uNormal"), 1, GL_FALSE, normals.m);
             glFrontFace(t.scale.x * t.scale.y * t.scale.z < 0 ? GL_CW : GL_CCW);
-            const float x0 = coordinate(d, 0, false), z0 = coordinate(d, 0, true);
-            glUniform4f(location("uTerrainRect"),
-                        x0,
-                        z0,
-                        coordinate(d, d.resolution - 1, false) - x0,
-                        coordinate(d, d.resolution - 1, true) - z0);
             MeshRenderer baked;
             baked.lightmap = d.lightmap;
             baked.lightmapGrid = 1;
@@ -817,11 +811,12 @@ void main(){
                                      vertices.size() * sizeof(Vertex),
                                      vertices.data(),
                                      immediate ? GL_STREAM_DRAW : GL_STATIC_DRAW);
-                        const int sizes[]{3, 3, 4};
+                        const int sizes[]{3, 3, 4, 2};
                         const std::size_t offsets[]{offsetof(Vertex, position),
                                                     offsetof(Vertex, normal),
-                                                    offsetof(Vertex, weights)};
-                        for (int a = 0; a < 3; ++a) {
+                                                    offsetof(Vertex, weights),
+                                                    offsetof(Vertex, lightmapUV)};
+                        for (int a = 0; a < 4; ++a) {
                             glEnableVertexAttribArray(a);
                             glVertexAttribPointer(a,
                                                   sizes[a],

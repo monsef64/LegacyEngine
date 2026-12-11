@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 struct InputState {
-    std::array<bool, SDL_SCANCODE_COUNT> keys{}, pressed{}, released{};
+    std::array<bool, SDL_SCANCODE_COUNT> keys{}, pressed{}, released{}, suppressedKeys{};
     std::array<bool, 9> mouse{}, mousePressed{}, mouseReleased{};
     std::array<bool, SDL_GAMEPAD_BUTTON_COUNT> pad{}, padPressed{}, padReleased{};
     std::array<float, SDL_GAMEPAD_AXIS_COUNT> axes{};
@@ -184,6 +184,7 @@ struct InputState {
     void clear() {
         pendingKeyPressed.fill(false);
         pendingKeyReleased.fill(false);
+        suppressedKeys.fill(false);
         keys.fill(false);
         pressed.fill(false);
         released.fill(false);
@@ -198,6 +199,23 @@ struct InputState {
     }
     std::array<bool, SDL_SCANCODE_COUNT> pendingKeyPressed{}, pendingKeyReleased{},
         renderKeyPressed{}, renderKeyReleased{};
+    // Keep keys handled by a focused gameplay widget out of game bindings even
+    // though synchronizeKeyboard() also polls SDL's physical key state.
+    void suppressKeyboardKey(SDL_Scancode key) {
+        const int index = static_cast<int>(key);
+        if (index <= 0 || index >= SDL_SCANCODE_COUNT) {
+            return;
+        }
+        suppressedKeys[index] = true;
+        if (keys[index]) {
+            released[index] = true;
+            pendingKeyReleased[index] = true;
+        }
+        keys[index] = false;
+        pressed[index] = false;
+        pendingKeyPressed[index] = false;
+        renderKeyPressed[index] = false;
+    }
     void synchronizeKeyboard() {
         if (!enabled) {
             clear();
@@ -207,6 +225,15 @@ struct InputState {
         const bool* state = SDL_GetKeyboardState(&count);
         for (int i = 1; i < std::min(count, int(SDL_SCANCODE_COUNT)); ++i) {
             const bool held = state[i];
+            if (suppressedKeys[i]) {
+                if (!held) {
+                    suppressedKeys[i] = false;
+                }
+                keys[i] = false;
+                pressed[i] = false;
+                released[i] = false;
+                continue;
+            }
             pressed[i] |= held && !keys[i];
             released[i] |= !held && keys[i];
             keys[i] = held;

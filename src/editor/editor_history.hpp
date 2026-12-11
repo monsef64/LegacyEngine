@@ -137,9 +137,9 @@ inline std::string sceneSignature(World& world,
                 scalar(element.id);
                 scalar(static_cast<std::uint8_t>(element.type));
                 scalar(static_cast<std::uint8_t>(element.anchor));
-                for (const auto* text : {&element.name, &element.text, &element.clickEvent,
-                                         &element.changeEvent, &element.enterEvent,
-                                         &element.leaveEvent}) {
+                for (const auto* text : {&element.name, &element.text, &element.imagePath,
+                                         &element.clickEvent, &element.changeEvent,
+                                         &element.enterEvent, &element.leaveEvent}) {
                     scalar(text->size());
                     result += *text;
                 }

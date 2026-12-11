@@ -8,11 +8,34 @@ else()
 endif()
 target_link_libraries(legacy_validate_gameplay_ui PRIVATE
   legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt
-  legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models
+  legacy_imgui legacy_rmlui legacy_levels legacy_audio legacy_material_textures legacy_models
   meshoptimizer legacy_navigation glad legacy_game_export Threads::Threads)
 add_custom_target(legacy_gameplay_ui_validation
   COMMAND $<TARGET_FILE:legacy_validate_gameplay_ui>
   DEPENDS legacy_validate_gameplay_ui
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  USES_TERMINAL)
+
+# Optional GL integration check for RmlUi's patched framebuffer presentation.
+# This executable is built only when explicitly requested and is not part of the
+# CPU validation aggregate because it needs a working OpenGL context.
+add_executable(legacy_validate_gameplay_ui_gl EXCLUDE_FROM_ALL tests/gameplay_ui_render_gl.cpp)
+target_link_libraries(legacy_validate_gameplay_ui_gl PRIVATE legacy_rmlui)
+
+add_executable(legacy_validate_terrain_editor EXCLUDE_FROM_ALL tests/terrain_editor.cpp)
+target_include_directories(legacy_validate_terrain_editor PRIVATE src)
+if(MSVC)
+  target_compile_options(legacy_validate_terrain_editor PRIVATE /UNDEBUG)
+else()
+  target_compile_options(legacy_validate_terrain_editor PRIVATE -UNDEBUG)
+endif()
+target_link_libraries(legacy_validate_terrain_editor PRIVATE
+  legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt
+  legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models
+  meshoptimizer legacy_navigation glad legacy_game_export Threads::Threads)
+add_custom_target(legacy_terrain_editor_validation
+  COMMAND $<TARGET_FILE:legacy_validate_terrain_editor>
+  DEPENDS legacy_validate_terrain_editor
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   USES_TERMINAL)
 

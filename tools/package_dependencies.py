@@ -25,7 +25,10 @@ stage.mkdir()
 allowed = {'.h', '.hpp', '.hh', '.hxx', '.inl', '.inc', '.a', '.lib', '.dll', '.so', '.dylib', '.cmake'}
 # Limit SDK contents to dependencies in the current engine graph. Reused CMake
 # build trees can retain fetched projects after they are no longer configured.
-sdk_projects = {'imgui', 'imguizmo', 'jolt', 'meshoptimizer', 'recastnavigation', 'sdl3', 'zlib', 'zstd'}
+sdk_projects = {
+    'freetype', 'imgui', 'imguizmo', 'jolt', 'meshoptimizer', 'recastnavigation',
+    'rmlui', 'sdl3', 'zlib', 'zstd',
+}
 dependency_root = build / '_deps'
 for source in dependency_root.rglob('*'):
     relative = source.relative_to(dependency_root)
@@ -37,8 +40,12 @@ for source in dependency_root.rglob('*'):
     destination = stage / '_deps' / relative
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, destination)
-# The engine-owned ImGui core library is deliberately outside _deps.
-for pattern in ('*legacy_imgui_core*.a', '*legacy_imgui_core*.lib'):
+# Engine-owned ImGui and RmlUi backend archives are deliberately outside _deps.
+for pattern in (
+    '*legacy_imgui_core*.a', '*legacy_imgui_core*.lib',
+    '*legacy_rmlui_platform*.a', '*legacy_rmlui_platform*.lib',
+    'librmlui*.a', 'rmlui*.lib',
+):
     for source in build.rglob(pattern):
         destination = stage / source.relative_to(build)
         destination.parent.mkdir(parents=True, exist_ok=True)
