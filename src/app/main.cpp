@@ -58,6 +58,7 @@
 #include "editor/scene_orientation.hpp"
 #include "editor/script_editor.hpp"
 #include "editor/transform_editor.hpp"
+#include "editor/ui_designer.hpp"
 #include "gameplay/first_person.hpp"
 #include "gameplay/raycast.hpp"
 #include "gameplay/third_person.hpp"
@@ -83,6 +84,7 @@
 #include "scene/scene_camera.hpp"
 #include "scene/skybox_transition.hpp"
 #include "terrain/tree_prefabs.hpp"
+#include "ui/gameplay_ui_renderer.hpp"
 
 #include "terrain/terrain_editor.hpp"
 
@@ -338,6 +340,8 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     InputState input;
     bool gameplayMouseReleased = false;
     LuauRuntime scripting;
+    GameplayUIRuntime gameplayUI;
+    GameplayUIDesigner uiDesigner;
     ScriptEditor scriptEditor;
     configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] {
         return browser.assets.root.parent_path().filename().string();
@@ -479,6 +483,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
             input.releaseMouse();
             world.adopt(std::move(loadedWorld));
+            gameplayUI.reset();
             camera = loadedCamera;
             reservedSource = std::move(source);
             browser.setRoot(assets.root);
@@ -617,6 +622,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             input.releaseMouse();
 
             world.adopt(std::move(transition->level->world));
+            gameplayUI.reset();
             resetHierarchyExpansion();
             reservedSource = transition->level->source;
             camera = transition->level->camera;
@@ -1361,7 +1367,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Windows")) {
-                for (int i = 0; i < 7; ++i) {
+                for (int i = 0; i < 8; ++i) {
                     ImGui::MenuItem(panelNames[i], nullptr, &panelOpen[i]);
                 }
                 ImGui::MenuItem("Animation", nullptr, &animationWindow.visible);
@@ -2056,6 +2062,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 editHistory = std::move(history);
                 history = EditorHistory(world, selectedEntity);
                 if (playMode.play(world)) {
+                    gameplayUI.reset();
                     TextureQuality::lifecycle(true);
                     Particles::reset(world);
                     lightmappingWindow.cancelBake(); // do not compete with gameplay for CPU time
@@ -2121,6 +2128,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
             TextureQuality::lifecycle(false);
             playMode.stop(world);
+            gameplayUI.reset();
             renderingSettings.apply(false);
             ApplicationLifecycle::cancelQuit();
             input.releaseMouse();
@@ -2575,6 +2583,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 prefabHistory.emplace(std::move(history));
                 levels.suspended = true;
                 world.adopt(std::move(*loaded));
+                gameplayUI.reset();
                 selectedEntity = Prefabs::root(world);
                 history = EditorHistory(world, selectedEntity);
                 editingPrefab = path;
@@ -2612,6 +2621,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 editor.finish(world);
 
                 world.adopt(std::move(*prefabLevel));
+                gameplayUI.reset();
 
                 prefabLevel.reset();
                 selectedEntity = prefabLevelSelection;
@@ -2933,14 +2943,27 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 gameFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
                 const auto active = activeCamera(world);
                 if (active == Entity{}) {
-                    const char* message = "No active camera available";
                     const auto size = ImGui::GetContentRegionAvail();
-                    const auto textSize = ImGui::CalcTextSize(message);
-                    const auto origin = ImGui::GetCursorPos();
-                    ImGui::SetCursorPos(
-                        ImVec2(origin.x + std::max(0.0f, (size.x - textSize.x) * 0.5f),
-                               origin.y + std::max(0.0f, (size.y - textSize.y) * 0.5f)));
-                    ImGui::TextUnformatted(message);
+                    const float imageWidth = std::max(size.x, 1.0f);
+                    const float imageHeight = std::max(size.y, 1.0f);
+                    int dw = 0, dh = 0;
+                    SDL_GetWindowSizeInPixels(window, &dw, &dh);
+                    gameSurface.resize(static_cast<int>(imageWidth * dw / std::max(windowWidth, 1)),
+                                       static_cast<int>(imageHeight * dh / std::max(windowHeight, 1)));
+                    gameImageOrigin = ImGui::GetCursorScreenPos();
+                    gameImageSize = ImVec2(imageWidth, imageHeight);
+                    ImGui::Image(static_cast<ImTextureID>(gameSurface.texture),
+                                 gameImageSize,
+                                 ImVec2(0, 1),
+                                 ImVec2(1, 0));
+                    gameVisible = true;
+                    const auto text = ImGui::CalcTextSize("No active camera available");
+                    const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                    ImGui::GetWindowDrawList()->AddText(
+                        ImVec2(a.x + std::max(0.f, (b.x - a.x - text.x) * .5f),
+                               a.y + std::max(0.f, (b.y - a.y - text.y) * .5f)),
+                        IM_COL32(235, 240, 250, 255),
+                        "No active camera available");
                 } else {
                     auto size = ImGui::GetContentRegionAvail();
                     size.x = std::max(size.x, 1.0f);
@@ -2995,6 +3018,22 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::End();
             ImGui::PopStyleVar();
         }
+        int uiGameWidth = gameSurface.width, uiGameHeight = gameSurface.height;
+        if (gameWindow) {
+            SDL_GetWindowSizeInPixels(gameWindow, &uiGameWidth, &uiGameHeight);
+        }
+        int screenPixelWidth = 1, screenPixelHeight = 1;
+        if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window))) {
+            screenPixelWidth = mode->w;
+            screenPixelHeight = mode->h;
+        }
+        uiDesigner.draw(world,
+                        history,
+                        editAllowed && !playMode.active() && !browser.deleting(),
+                        uiGameWidth,
+                        uiGameHeight,
+                        screenPixelWidth,
+                        screenPixelHeight);
         if (!sceneVisible) {
             editor.finish(world);
             layout.scene = {};
@@ -3172,11 +3211,23 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 u = (position.x - gameImageOrigin.x) / gameImageSize.x;
                 v = (position.y - gameImageOrigin.y) / gameImageSize.y;
             }
+            const bool uiOwnsPointer = gameVisible &&
+                                       gameplayUI.capturesPointer(world,
+                                                                 u * gameSurface.width,
+                                                                 v * gameSurface.height,
+                                                                 float(gameSurface.width),
+                                                                 float(gameSurface.height),
+                                                                 input.enabled && input.mouseEnabled &&
+                                                                     !input.mouseLocked);
             scripting.postMouse(
-                scriptMousePick(
-                    world, physics, u, v, gameVisible && input.enabled && input.mouseEnabled),
-                input.mousePressed[1],
-                input.mouseReleased[1]);
+                uiOwnsPointer ? Entity{}
+                              : scriptMousePick(world,
+                                                physics,
+                                                u,
+                                                v,
+                                                gameVisible && input.enabled && input.mouseEnabled),
+                uiOwnsPointer ? false : input.mousePressed[1],
+                uiOwnsPointer ? false : input.mouseReleased[1]);
         }
 
         profiler.checkpoint(ProfilePart::Physics);
@@ -3408,6 +3459,32 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 GameServices::finishFrame(
                     gameSurface.framebuffer, gameSurface.width, gameSurface.height);
                 glBindFramebuffer(GL_FRAMEBUFFER, gameSurface.framebuffer);
+                float uiMouseX = -1, uiMouseY = -1;
+                if (gameWindow && externalFocus) {
+                    int logicalWidth = 1, logicalHeight = 1;
+                    float mouseX = 0, mouseY = 0;
+                    SDL_GetWindowSize(gameWindow, &logicalWidth, &logicalHeight);
+                    SDL_GetMouseState(&mouseX, &mouseY);
+                    uiMouseX = mouseX * gameSurface.width / std::max(1, logicalWidth);
+                    uiMouseY = mouseY * gameSurface.height / std::max(1, logicalHeight);
+                } else if (gameImageSize.x > 0 && gameImageSize.y > 0) {
+                    const auto mouse = ImGui::GetMousePos();
+                    uiMouseX = (mouse.x - gameImageOrigin.x) * gameSurface.width / gameImageSize.x;
+                    uiMouseY = (mouse.y - gameImageOrigin.y) * gameSurface.height / gameImageSize.y;
+                }
+                const bool uiInputEnabled = playMode.playing() && input.enabled &&
+                                            input.mouseEnabled && !input.mouseLocked;
+                renderGameplayUIOverlay(world,
+                                        gameplayUI,
+                                        gameSurface.width,
+                                        gameSurface.height,
+                                        uiMouseX,
+                                        uiMouseY,
+                                        uiInputEnabled,
+                                        input.mouse[1],
+                                        input.mousePressed[1],
+                                        input.mouseReleased[1],
+                                        playMode.playing());
             }
             if (gameWindow && gameVisible) {
                 auto context = SDL_GL_GetCurrentContext();

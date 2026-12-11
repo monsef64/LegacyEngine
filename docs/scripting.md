@@ -89,8 +89,9 @@ The [VS Code companion](vscode.md) adds engine definitions to Luau Language Serv
 it does not rewrite scripts. The engine's `LegacyScriptCheck` compiles unchanged
 source without executing it and does not provide semantic API analysis.
 
-Gameplay UI, runtime source evaluation and pre-quit interception remain excluded.
-The [full reference](scripting-reference.md) documents the current completion
+Gameplay UI has a scene-persistent 2D Designer and queued Luau events; runtime
+source evaluation and pre-quit interception remain excluded. See the
+[UI Designer guide](game-ui.md). The [full reference](scripting-reference.md) documents the current completion
 catalog and its pending binding-parity audit. Manual execution and syntax checks
 are not substitutes for full desktop/OpenGL and MinGW-w64 runtime verification.
 

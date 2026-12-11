@@ -30,6 +30,164 @@ inline void require(bool ok) {
         throw std::runtime_error("Invalid or unsupported project file");
     }
 }
+inline float gameplayUINumber(const Json& value, double limit) {
+    require(value.is_number());
+    const double number = value.get<double>();
+    require(std::isfinite(number) && std::abs(number) <= limit);
+    return static_cast<float>(number);
+}
+inline GameplayUIColor gameplayUIColor(const Json& value) {
+    require(value.is_array() && value.size() == 4);
+    GameplayUIColor result{gameplayUINumber(value[0], 1),
+                           gameplayUINumber(value[1], 1),
+                           gameplayUINumber(value[2], 1),
+                           gameplayUINumber(value[3], 1)};
+    require(result.r >= 0 && result.g >= 0 && result.b >= 0 && result.a >= 0);
+    return result;
+}
+inline bool gameplayUIString(const std::string& value, std::size_t maximum, bool allowEmpty) {
+    return value.size() <= maximum && (allowEmpty || !value.empty()) &&
+           value.find('\0') == std::string::npos;
+}
+inline Json gameplayUISettings(const GameplayUI& canvas) {
+    require(canvas.width >= 1 && canvas.width <= 8192 && canvas.height >= 1 &&
+            canvas.height <= 8192 && canvas.elements.size() <= gameplayUIMaxElements);
+    Json elements = Json::array();
+    std::set<std::uint32_t> ids;
+    for (const auto& element : canvas.elements) {
+        require(ids.insert(element.id).second &&
+                static_cast<unsigned>(element.type) <= static_cast<unsigned>(GameplayUIType::Slider) &&
+                static_cast<unsigned>(element.anchor) <=
+                    static_cast<unsigned>(GameplayUIAnchor::RightBottom) &&
+                gameplayUIString(element.name, 128, false) &&
+                gameplayUIString(element.text, 4096, true) &&
+                std::isfinite(element.x) && std::abs(element.x) <= 8192 &&
+                std::isfinite(element.y) && std::abs(element.y) <= 8192 &&
+                std::isfinite(element.width) && element.width >= 1 && element.width <= 8192 &&
+                std::isfinite(element.height) && element.height >= 1 && element.height <= 8192 &&
+                std::isfinite(element.fontSize) && element.fontSize >= 8 &&
+                element.fontSize <= 256 && std::isfinite(element.value) &&
+                std::abs(element.value) <= 1000000 && std::isfinite(element.minimum) &&
+                std::isfinite(element.maximum) && element.minimum <= element.maximum &&
+                std::abs(element.minimum) <= 1000000 && std::abs(element.maximum) <= 1000000 &&
+                gameplayUIString(element.clickEvent, 128, true) &&
+                gameplayUIString(element.changeEvent, 128, true) &&
+                gameplayUIString(element.enterEvent, 128, true) &&
+                gameplayUIString(element.leaveEvent, 128, true));
+        auto color = [](const GameplayUIColor& value) {
+            return Json::array({value.r, value.g, value.b, value.a});
+        };
+        for (float component : {element.color.r,
+                                element.color.g,
+                                element.color.b,
+                                element.color.a,
+                                element.textColor.r,
+                                element.textColor.g,
+                                element.textColor.b,
+                                element.textColor.a}) {
+            require(std::isfinite(component) && component >= 0 && component <= 1);
+        }
+        if (element.type == GameplayUIType::Slider) {
+            require(element.value >= element.minimum && element.value <= element.maximum);
+        }
+        elements.push_back(Json{{"id", element.id},
+                                {"type", static_cast<int>(element.type)},
+                                {"anchor", static_cast<int>(element.anchor)},
+                                {"name", element.name},
+                                {"text", element.text},
+                                {"position", Json::array({element.x, element.y})},
+                                {"size", Json::array({element.width, element.height})},
+                                {"fontSize", element.fontSize},
+                                {"color", color(element.color)},
+                                {"textColor", color(element.textColor)},
+                                {"visible", element.visible},
+                                {"enabled", element.enabled},
+                                {"blocksInput", element.blocksInput},
+                                {"checked", element.checked},
+                                {"value", element.value},
+                                {"minimum", element.minimum},
+                                {"maximum", element.maximum},
+                                {"events",
+                                 Json{{"click", element.clickEvent},
+                                      {"change", element.changeEvent},
+                                      {"enter", element.enterEvent},
+                                      {"leave", element.leaveEvent}}}});
+    }
+    return Json{{"width", canvas.width},
+                {"height", canvas.height},
+                {"editor2D", canvas.editor2D},
+                {"elements", std::move(elements)}};
+}
+inline GameplayUI parseGameplayUI(const Json& value) {
+    require(value.is_object());
+    GameplayUI result;
+    require(value.contains("width") && value["width"].is_number_integer() &&
+            value.contains("height") && value["height"].is_number_integer());
+    const auto width = value["width"].get<std::int64_t>();
+    const auto height = value["height"].get<std::int64_t>();
+    require(width >= 1 && width <= 8192 && height >= 1 && height <= 8192);
+    result.width = static_cast<int>(width);
+    result.height = static_cast<int>(height);
+    result.editor2D = value.value("editor2D", true);
+    require(value.contains("elements") && value["elements"].is_array() &&
+            value["elements"].size() <= gameplayUIMaxElements);
+    std::set<std::uint32_t> ids;
+    for (const auto& stored : value["elements"]) {
+        require(stored.is_object() && stored.contains("id") &&
+                stored["id"].is_number_integer());
+        const auto id = stored["id"].get<std::int64_t>();
+        require(id >= 0 && static_cast<std::uint64_t>(id) <= UINT32_MAX);
+        GameplayUIElement element;
+        element.id = static_cast<std::uint32_t>(id);
+        require(ids.insert(element.id).second);
+        require(stored.contains("type") && stored.at("type").is_number_integer() &&
+                stored.contains("anchor") && stored.at("anchor").is_number_integer());
+        const auto type = stored.at("type").get<int>();
+        const auto anchor = stored.at("anchor").get<int>();
+        require(type >= 0 && type <= static_cast<int>(GameplayUIType::Slider) && anchor >= 0 &&
+                anchor <= static_cast<int>(GameplayUIAnchor::RightBottom));
+        element.type = static_cast<GameplayUIType>(type);
+        element.anchor = static_cast<GameplayUIAnchor>(anchor);
+        element.name = stored.at("name").get<std::string>();
+        element.text = stored.at("text").get<std::string>();
+        require(gameplayUIString(element.name, 128, false) &&
+                gameplayUIString(element.text, 4096, true));
+        const auto& position = stored.at("position");
+        const auto& size = stored.at("size");
+        require(position.is_array() && position.size() == 2 && size.is_array() && size.size() == 2);
+        element.x = gameplayUINumber(position[0], 8192);
+        element.y = gameplayUINumber(position[1], 8192);
+        element.width = gameplayUINumber(size[0], 8192);
+        element.height = gameplayUINumber(size[1], 8192);
+        element.fontSize = gameplayUINumber(stored.at("fontSize"), 256);
+        element.color = gameplayUIColor(stored.at("color"));
+        element.textColor = gameplayUIColor(stored.at("textColor"));
+        element.visible = stored.at("visible").get<bool>();
+        element.enabled = stored.at("enabled").get<bool>();
+        element.blocksInput = stored.at("blocksInput").get<bool>();
+        element.checked = stored.at("checked").get<bool>();
+        element.value = gameplayUINumber(stored.at("value"), 1000000);
+        element.minimum = gameplayUINumber(stored.at("minimum"), 1000000);
+        element.maximum = gameplayUINumber(stored.at("maximum"), 1000000);
+        require(element.width >= 1 && element.height >= 1 && element.fontSize >= 8 &&
+                element.minimum <= element.maximum);
+        if (element.type == GameplayUIType::Slider) {
+            require(element.value >= element.minimum && element.value <= element.maximum);
+        }
+        const auto& events = stored.at("events");
+        require(events.is_object());
+        element.clickEvent = events.at("click").get<std::string>();
+        element.changeEvent = events.at("change").get<std::string>();
+        element.enterEvent = events.at("enter").get<std::string>();
+        element.leaveEvent = events.at("leave").get<std::string>();
+        require(gameplayUIString(element.clickEvent, 128, true) &&
+                gameplayUIString(element.changeEvent, 128, true) &&
+                gameplayUIString(element.enterEvent, 128, true) &&
+                gameplayUIString(element.leaveEvent, 128, true));
+        result.elements.push_back(std::move(element));
+    }
+    return result;
+}
 inline float number(std::istream& in) {
     float v = 0;
     in >> v;
@@ -1031,6 +1189,9 @@ inline std::string encode(World& world,
                 }
             }
         }
+        if (const auto* ui = world.tryGet<GameplayUI>(entities[i])) {
+            document["objects"][i]["components"]["GameplayUI"] = gameplayUISettings(*ui);
+        }
     }
     // Preserve explicit prefab membership in editors that understand this version.
     if (document["objects"].size() && std::any_of(entities.begin(), entities.end(), [&](Entity e) {
@@ -1184,6 +1345,9 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
                     }
                 }
                 result.world.add(entities[i], std::move(scripts));
+            }
+            if (components.contains("GameplayUI")) {
+                result.world.add(entities[i], parseGameplayUI(components.at("GameplayUI")));
             }
         }
     } else {

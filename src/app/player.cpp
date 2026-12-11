@@ -31,6 +31,7 @@
 #include "rendering/shader_data.hpp"
 #include "scene/scene_camera.hpp"
 #include "terrain/tree_prefabs.hpp"
+#include "ui/gameplay_ui_renderer.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -111,6 +112,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     Navigation::System navigation;
     AudioSystem audio;
     InputState input;
+    GameplayUIRuntime gameplayUI;
     LuauRuntime scripting;
     scripting.setEditorMode(false);
     configureScriptServices(scripting, world, assets, physics, levels, meshes, [&] {
@@ -265,6 +267,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             input.releaseMouse();
 
             world.adopt(std::move(transition->level->world));
+            gameplayUI.reset();
             source = transition->level->source;
             physics.reset();
             animations.clear();
@@ -324,10 +327,22 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         SDL_GetMouseState(&mouseX, &mouseY);
         const float u = input.mouseLocked ? .5f : mouseX / std::max(1, logicalW);
         const float v = input.mouseLocked ? .5f : mouseY / std::max(1, logicalH);
+        const bool uiOwnsPointer = gameplayUI.capturesPointer(
+            world,
+            mouseX,
+            mouseY,
+            float(std::max(1, logicalW)),
+            float(std::max(1, logicalH)),
+            input.enabled && input.mouseEnabled && !input.mouseLocked);
         scripting.postMouse(
-            scriptMousePick(world, physics, u, v, input.enabled && input.mouseEnabled),
-            input.mousePressed[1],
-            input.mouseReleased[1]);
+            uiOwnsPointer ? Entity{}
+                          : scriptMousePick(world,
+                                            physics,
+                                            u,
+                                            v,
+                                            input.enabled && input.mouseEnabled),
+            uiOwnsPointer ? false : input.mousePressed[1],
+            uiOwnsPointer ? false : input.mouseReleased[1]);
         const auto active = activeCamera(world);
         if (const auto* tps = world.tryGet<TPSCamera>(active);
             tps && tps->enabled && tps->lockMouse && input.enabled && !input.mouseLocked) {
@@ -380,7 +395,19 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         glBindFramebuffer(GL_FRAMEBUFFER, surface.framebuffer);
 
         GameServices::finishFrame(surface.framebuffer, width, height);
-        debugConsole.draw();
+        debugConsole.draw([&](ImDrawList* drawList) {
+            gameplayUI.draw(world,
+                            drawList,
+                            float(std::max(1, logicalW)),
+                            float(std::max(1, logicalH)),
+                            mouseX,
+                            mouseY,
+                            input.enabled && input.mouseEnabled && !input.mouseLocked,
+                            input.mouse[1],
+                            input.mousePressed[1],
+                            input.mouseReleased[1],
+                            true);
+        });
 
         glDisable(GL_SCISSOR_TEST);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, surface.framebuffer);

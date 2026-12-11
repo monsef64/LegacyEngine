@@ -1,0 +1,63 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// Persistent, screen-space UI authored in the editor and drawn by the game.
+// Dear ImGui remains an implementation detail of the editor/runtime renderer;
+// these value types are safe to serialize and snapshot with the ECS world.
+enum class GameplayUIType : std::uint8_t { Panel, Text, Button, Checkbox, Slider };
+enum class GameplayUIAnchor : std::uint8_t {
+    LeftTop,
+    LeftMiddle,
+    LeftBottom,
+    MiddleTop,
+    Center,
+    MiddleBottom,
+    RightTop,
+    RightMiddle,
+    RightBottom
+};
+
+struct GameplayUIColor {
+    float r = 0.18f, g = 0.36f, b = 0.68f, a = 1.0f;
+};
+
+struct GameplayUIElement {
+    std::uint32_t id = 0;
+    GameplayUIType type = GameplayUIType::Button;
+    GameplayUIAnchor anchor = GameplayUIAnchor::LeftTop;
+    std::string name = "Button";
+    std::string text = "Button";
+    float x = 48.0f, y = 48.0f;
+    float width = 180.0f, height = 48.0f;
+    float fontSize = 20.0f;
+    GameplayUIColor color{0.18f, 0.36f, 0.68f, 1.0f};
+    GameplayUIColor textColor{1.0f, 1.0f, 1.0f, 1.0f};
+    bool visible = true;
+    bool enabled = true;
+    bool blocksInput = true;
+    bool checked = false;
+    float value = 0.5f;
+    float minimum = 0.0f;
+    float maximum = 1.0f;
+    // Event names are delivered through Luau's existing on/off/emit event bus.
+    // Empty names disable that event for this element.
+    std::string clickEvent = "ui.clicked";
+    std::string changeEvent = "ui.changed";
+    std::string enterEvent = "ui.entered";
+    std::string leaveEvent = "ui.left";
+};
+
+inline constexpr std::size_t gameplayUIMaxElements = 512;
+
+struct GameplayUI {
+    int width = 1280;
+    int height = 720;
+    // Editor preview is screen-space and intentionally hidden in 3D mode.
+    // This preference never affects runtime rendering.
+    bool editor2D = true;
+    std::vector<GameplayUIElement> elements;
+};

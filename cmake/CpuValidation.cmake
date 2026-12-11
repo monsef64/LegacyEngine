@@ -1,4 +1,21 @@
-# Opt-in manually invoked checks; no CTest registration or runtime dependencies.
+# Opt-in manually invoked checks; no CTest registration or default build cost.
+add_executable(legacy_validate_gameplay_ui EXCLUDE_FROM_ALL tests/gameplay_ui.cpp)
+target_include_directories(legacy_validate_gameplay_ui PRIVATE src)
+if(MSVC)
+  target_compile_options(legacy_validate_gameplay_ui PRIVATE /UNDEBUG)
+else()
+  target_compile_options(legacy_validate_gameplay_ui PRIVATE -UNDEBUG)
+endif()
+target_link_libraries(legacy_validate_gameplay_ui PRIVATE
+  legacy_gl_resources legacy_low_memory legacy_scripting SDL3::SDL3 Jolt
+  legacy_imgui legacy_levels legacy_audio legacy_material_textures legacy_models
+  meshoptimizer legacy_navigation glad legacy_game_export Threads::Threads)
+add_custom_target(legacy_gameplay_ui_validation
+  COMMAND $<TARGET_FILE:legacy_validate_gameplay_ui>
+  DEPENDS legacy_validate_gameplay_ui
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  USES_TERMINAL)
+
 foreach(check chunked-upload buffer-upload texture-upload path-validation allocator-pressure)
   string(REPLACE "-" "_" target "legacy_validate_${check}")
   add_executable(${target} EXCLUDE_FROM_ALL docs/manual/${check}.cpp)
@@ -20,6 +37,7 @@ target_link_libraries(legacy_validate_vfs PRIVATE legacy_game_export SDL3::SDL3
 add_executable(legacy_validate_export EXCLUDE_FROM_ALL docs/manual/export-runtime.cpp)
 target_link_libraries(legacy_validate_export PRIVATE legacy_game_export SDL3::SDL3 glad)
 add_custom_target(legacy_cpu_validation
+  COMMAND $<TARGET_FILE:legacy_validate_gameplay_ui>
   COMMAND $<TARGET_FILE:legacy_validate_chunked_upload>
   COMMAND $<TARGET_FILE:legacy_validate_buffer_upload>
   COMMAND $<TARGET_FILE:legacy_validate_texture_upload>
@@ -30,7 +48,7 @@ add_custom_target(legacy_cpu_validation
   COMMAND $<TARGET_FILE:legacy_validate_vfs>
   COMMAND $<TARGET_FILE:legacy_validate_export> $<TARGET_FILE:LegacyPlayer> "${CMAKE_SOURCE_DIR}/data"
   COMMAND "${CMAKE_SOURCE_DIR}/.cache/export-runtime-manual/Output/ExportProbe${CMAKE_EXECUTABLE_SUFFIX}" --validate-package
-  DEPENDS legacy_validate_chunked_upload legacy_validate_buffer_upload
+  DEPENDS legacy_validate_gameplay_ui legacy_validate_chunked_upload legacy_validate_buffer_upload
     legacy_validate_texture_upload legacy_validate_path_validation
     legacy_validate_allocator_pressure legacy_validate_physics legacy_validate_physics_oom legacy_validate_vfs
     legacy_validate_export LegacyPlayer
