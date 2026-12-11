@@ -79,6 +79,8 @@ constexpr const char* kFontName = "DejaVuSansFontGenerated_15";
 constexpr int kMenuHeight = 27;
 constexpr int kToolbarHeight = 64;
 constexpr int kFooterHeight = 25;
+// MyGUI ComboBox::MaxListLength is a pixel height, not a number of items.
+constexpr int kComboPopupMaxHeight = 200;
 constexpr std::size_t kMaxUiImageBytes = 64u * 1024u * 1024u;
 
 struct UiRect {
@@ -340,7 +342,13 @@ class MyGuiEditorApp {
             pollGameExportJob();
             pollGameExportSettings();
             pollScriptCheck();
-            if (inspectorNeedsRefresh_) {
+            if (hierarchyRefreshPending_) {
+                rebuildHierarchy();
+            }
+            if (inspectorSectionRefreshPending_) {
+                inspectorSectionRefreshPending_ = false;
+                refreshInspector(true);
+            } else if (inspectorNeedsRefresh_) {
                 refreshInspector(false);
             }
             renderer_.gpuInstancing = editorSettings_.gpuInstancing;
@@ -490,6 +498,18 @@ class MyGuiEditorApp {
         Parent,
         AddComponent
     };
+    enum class InspectorSection : std::size_t {
+        Transform,
+        MeshRenderer,
+        Collider,
+        RigidBody,
+        Camera,
+        Light,
+        AudioSource,
+        LuauScript,
+        Terrain,
+        Count
+    };
     struct InspectorBinding {
         Entity entity{};
         InspectorField field = InspectorField::Position;
@@ -569,6 +589,7 @@ class MyGuiEditorApp {
     std::future<std::string> exportJob_;
     std::vector<std::string> scriptRows_;
     bool dirty_ = false, hierarchyDirty_ = true, inspectorNeedsRefresh_ = true,
+         hierarchyRefreshPending_ = false, inspectorSectionRefreshPending_ = false,
          ignoreHierarchyChange_ = false, ignoreRecentChange_ = false, ignoreLevelChange_ = false,
          ignoreInspectorChange_ = false, importPending_ = false, saveAsPending_ = false;
     bool sceneClick_ = false, sceneOrbit_ = false, scenePan_ = false;
@@ -580,6 +601,11 @@ class MyGuiEditorApp {
     int selectedTagIndex_ = 0, selectedLayerIndex_ = 0;
     bool ignoreSettingsChange_ = false, ignoreInputSettingsChange_ = false;
     std::vector<Entity> hierarchyRows_;
+    std::vector<Entity> hierarchyCollapsedNodes_;
+    std::vector<unsigned> hierarchyDepths_;
+    std::vector<bool> hierarchyHasChildren_;
+    std::array<bool, static_cast<std::size_t>(InspectorSection::Count)> inspectorSectionExpanded_{
+        {true, true, true, true, true, true, true, true, true}};
     std::vector<Entity> inspectorParentRows_;
     std::vector<std::string> assetRows_;
     std::vector<bool> assetDirectoryRows_;
@@ -771,30 +797,8 @@ class MyGuiEditorApp {
               int width,
               int height,
               const char* name = nullptr) {
-        std::string_view themedSkin = skin;
-        if (themedSkin == "Button") {
-            themedSkin = "Button_Dark";
-        } else if (themedSkin == "TextBox") {
-            themedSkin = "TextBox_Dark";
-        } else if (themedSkin == "ListBox") {
-            themedSkin = "ListBox_Dark";
-        } else if (themedSkin == "EditBox") {
-            themedSkin = "EditBox_Dark";
-        } else if (themedSkin == "ComboBox") {
-            themedSkin = "ComboBox_Dark";
-        } else if (themedSkin == "ScrollView") {
-            themedSkin = "ScrollView_Dark";
-        } else if (themedSkin == "MenuBar") {
-            themedSkin = "MenuBar2_Dark";
-        } else if (themedSkin == "TabControl") {
-            themedSkin = "TabControl1_Dark";
-        } else if (themedSkin == "PanelSkin") {
-            themedSkin = "Panel2Skin_Dark";
-        }
-        return parent->createWidget<T>(themedSkin,
-                                       MyGUI::IntCoord(x, y, width, height),
-                                       MyGUI::Align::Default,
-                                       name ? name : "");
+        return parent->createWidget<T>(
+            skin, MyGUI::IntCoord(x, y, width, height), MyGUI::Align::Default, name ? name : "");
     }
 
     MyGUI::TextBox* label(MyGUI::Widget* parent,
@@ -993,7 +997,7 @@ class MyGuiEditorApp {
         inspectorPanel_ =
             panel(editorScreen_, 0, 0, 1, 1, MyGUI::Colour(.045f, .058f, .082f, .98f));
         centerTabs_ =
-            widget<MyGUI::TabControl>(editorScreen_, "TabControlViewport_Dark", 0, 0, 1, 1);
+            widget<MyGUI::TabControl>(editorScreen_, "TabControlViewport_BlackBlue", 0, 0, 1, 1);
         sceneTab_ = centerTabs_->addItem("Scene");
         gameTab_ = centerTabs_->addItem("Game");
         centerTabs_->setButtonAutoWidth(true);
@@ -1022,7 +1026,7 @@ class MyGuiEditorApp {
         stopButton_ = button(editorScreen_, "Stop", 0, 0, 48, 25);
         levelCombo_ = widget<MyGUI::ComboBox>(editorScreen_, "ComboBox", 0, 0, 150, 25);
         levelCombo_->setComboModeDrop(true);
-        levelCombo_->setMaxListLength(12);
+        levelCombo_->setMaxListLength(kComboPopupMaxHeight);
         levelNameEdit_ = widget<MyGUI::EditBox>(editorScreen_, "EditBox", 0, 0, 150, 25);
         levelNameEdit_->setCaption("New Level");
         levelNameEdit_->setFontName(kFontName);
@@ -1160,7 +1164,7 @@ class MyGuiEditorApp {
             widget<MyGUI::ComboBox>(layerSettingsPanel_, "ComboBox", 232, 164, 280, 25);
         layerCollisionTarget_->setFontName(kFontName);
         layerCollisionTarget_->setComboModeDrop(true);
-        layerCollisionTarget_->setMaxListLength(12);
+        layerCollisionTarget_->setMaxListLength(kComboPopupMaxHeight);
         layerCollisionButton_ = button(layerSettingsPanel_, "Collision: On", 232, 198, 130, 25);
         projectSettingsPanel_->setVisible(false);
         tagSettingsPanel_->setVisible(true);
@@ -1329,7 +1333,7 @@ class MyGuiEditorApp {
             widget<MyGUI::ComboBox>(gameExportPanel_, "ComboBox", 150, 222, 460, 25);
         exportSceneCombo_->setFontName(kFontName);
         exportSceneCombo_->setComboModeDrop(true);
-        exportSceneCombo_->setMaxListLength(12);
+        exportSceneCombo_->setMaxListLength(kComboPopupMaxHeight);
         exportLabel("Icon file", 258);
         exportIconEdit_ = exportEdit(258, 4096);
         exportIconBrowseButton_ = button(gameExportPanel_, "Browse...", 620, 258, 100, 25);
@@ -1391,6 +1395,8 @@ class MyGuiEditorApp {
             MyGUI::newDelegate(this, &MyGuiEditorApp::onRecentSelection);
         hierarchyList_->eventListChangePosition +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onHierarchySelection);
+        hierarchyList_->eventNotifyItem +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onHierarchyItemNotify);
         levelCombo_->eventComboChangePosition +=
             MyGUI::newDelegate(this, &MyGuiEditorApp::onLevelSelection);
         assetList_->eventListChangePosition +=
@@ -1787,31 +1793,117 @@ class MyGuiEditorApp {
         ignoreHierarchyChange_ = true;
         hierarchyList_->removeAllItems();
         hierarchyRows_.clear();
+        hierarchyDepths_.clear();
+        hierarchyHasChildren_.clear();
+
         auto entities = world_.entities();
         std::sort(
             entities.begin(), entities.end(), [](Entity a, Entity b) { return a.index < b.index; });
-        for (const Entity entity : entities) {
-            if (!world_.has<Transform>(entity) || world_.has<TerrainTreeMember>(entity)) {
-                continue;
+        entities.erase(std::remove_if(entities.begin(),
+                                      entities.end(),
+                                      [this](Entity entity) {
+                                          return !world_.has<Transform>(entity) ||
+                                                 world_.has<TerrainTreeMember>(entity);
+                                      }),
+                       entities.end());
+        hierarchyCollapsedNodes_.erase(std::remove_if(hierarchyCollapsedNodes_.begin(),
+                                                      hierarchyCollapsedNodes_.end(),
+                                                      [this](Entity entity) {
+                                                          return !world_.alive(entity) ||
+                                                                 !world_.has<Transform>(entity);
+                                                      }),
+                                       hierarchyCollapsedNodes_.end());
+        if (world_.alive(selected_) && world_.has<Transform>(selected_)) {
+            unsigned depth = 0;
+            for (Entity parent = getParent(world_, selected_); parent != Entity{} && depth < 128;
+                 parent = getParent(world_, parent), ++depth) {
+                hierarchyCollapsedNodes_.erase(std::remove(hierarchyCollapsedNodes_.begin(),
+                                                           hierarchyCollapsedNodes_.end(),
+                                                           parent),
+                                               hierarchyCollapsedNodes_.end());
             }
+        }
+
+        const std::size_t noEntity = std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> entityPositions(world_.entitySlotCount(), noEntity);
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            if (entities[i].index < entityPositions.size()) {
+                entityPositions[entities[i].index] = i;
+            }
+        }
+        std::vector<std::vector<std::size_t>> children(entities.size());
+        std::vector<std::size_t> roots;
+        roots.reserve(entities.size());
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            const Entity parent = getParent(world_, entities[i]);
+            const std::size_t parentIndex =
+                parent.index < entityPositions.size() ? entityPositions[parent.index] : noEntity;
+            if (parent != Entity{} && parentIndex != noEntity && entities[parentIndex] == parent) {
+                children[parentIndex].push_back(i);
+            } else {
+                roots.push_back(i);
+            }
+        }
+
+        std::vector<bool> visited(entities.size(), false);
+        auto skipNode = [&](auto&& self, std::size_t nodeIndex) -> void {
+            if (visited[nodeIndex]) {
+                return;
+            }
+            visited[nodeIndex] = true;
+            for (const std::size_t child : children[nodeIndex]) {
+                self(self, child);
+            }
+        };
+        auto appendNode = [&](auto&& self, std::size_t nodeIndex, unsigned depth) -> void {
+            if (visited[nodeIndex]) {
+                return;
+            }
+            visited[nodeIndex] = true;
+            const Entity entity = entities[nodeIndex];
+            const bool hasChildren = !children[nodeIndex].empty();
+            const bool collapsed =
+                hasChildren && std::find(hierarchyCollapsedNodes_.begin(),
+                                         hierarchyCollapsedNodes_.end(),
+                                         entity) != hierarchyCollapsedNodes_.end();
             const auto* name = world_.tryGet<ObjectName>(entity);
             std::string row;
-            unsigned depth = 0;
-            for (Entity parent = getParent(world_, entity); parent != Entity{} && depth < 12;
-                 parent = getParent(world_, parent)) {
-                ++depth;
+            row.assign(std::min(depth, 12u) * 2, ' ');
+            if (hasChildren) {
+                // The disclosure prefix is the click target in onHierarchyItemNotify.
+                row += collapsed ? "[+] " : "[-] ";
+            } else {
+                row += "    ";
             }
-            row.assign(depth * 2, ' ');
             row += name && !name->value.empty() ? name->value
                                                 : "Object " + std::to_string(entity.index);
             hierarchyList_->addItem(MyGUI::UString(row));
             hierarchyRows_.push_back(entity);
+            hierarchyDepths_.push_back(std::min(depth, 12u));
+            hierarchyHasChildren_.push_back(hasChildren);
             if (entity == selected_) {
                 hierarchyList_->setIndexSelected(hierarchyRows_.size() - 1);
             }
+            for (const std::size_t child : children[nodeIndex]) {
+                if (collapsed) {
+                    skipNode(skipNode, child);
+                } else {
+                    self(self, child, depth + 1);
+                }
+            }
+        };
+        for (const std::size_t root : roots) {
+            appendNode(appendNode, root, 0);
         }
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            if (!visited[i]) {
+                appendNode(appendNode, i, 0);
+            }
+        }
+
         ignoreHierarchyChange_ = false;
         hierarchyDirty_ = false;
+        hierarchyRefreshPending_ = false;
     }
 
     void rebuildHierarchy() {
@@ -1858,6 +1950,25 @@ class MyGuiEditorApp {
 
     void ownInspectorWidget(MyGUI::Widget* widget) {
         inspectorWidgets_.push_back(widget);
+    }
+
+    bool addInspectorSection(InspectorSection section, const char* title, int& y) {
+        const auto index = static_cast<std::size_t>(section);
+        const bool expanded = inspectorSectionExpanded_[index];
+        const std::string caption = std::string(expanded ? "[-] " : "[+] ") + title;
+        auto* header = button(inspectorScroll_,
+                              caption.c_str(),
+                              8,
+                              y,
+                              std::max(1, inspectorScroll_->getWidth() - 24),
+                              23);
+        header->setTextAlign(MyGUI::Align::Left | MyGUI::Align::VCenter);
+        header->setUserData(static_cast<int>(index));
+        header->eventMouseButtonClick +=
+            MyGUI::newDelegate(this, &MyGuiEditorApp::onInspectorSectionToggle);
+        ownInspectorWidget(header);
+        y += 26;
+        return expanded;
     }
 
     MyGUI::TextBox* addInspectorLabel(const std::string& text, int& y, int height = 22) {
@@ -1932,7 +2043,7 @@ class MyGuiEditorApp {
                                                23);
         result->setFontName(kFontName);
         result->setComboModeDrop(true);
-        result->setMaxListLength(12);
+        result->setMaxListLength(kComboPopupMaxHeight);
         for (const auto& [itemName, data] : items) {
             result->addItem(MyGUI::UString(itemName), data);
         }
@@ -2030,7 +2141,7 @@ class MyGuiEditorApp {
                                                   23);
         componentCombo_->setFontName(kFontName);
         componentCombo_->setComboModeDrop(true);
-        componentCombo_->setMaxListLength(12);
+        componentCombo_->setMaxListLength(kComboPopupMaxHeight);
         const auto& names = componentChoiceNames();
         for (std::size_t i = 0; i < names.size(); ++i) {
             componentCombo_->addItem(names[i], MyGUI::Any(static_cast<int>(i)));
@@ -2117,67 +2228,78 @@ class MyGuiEditorApp {
         }
         addInspectorCombo("Layer", layers, layerSelected, InspectorField::Layer, y);
 
-        addInspectorLabel("TRANSFORM", y);
-        const Transform local = localTransform(world_, selected_);
-        addInspectorVector("Position", local.position, InspectorField::Position, y);
-        addInspectorVector(
-            "Rotation", rotationToEuler(local.rotation), InspectorField::Rotation, y);
-        addInspectorVector("Scale", local.scale, InspectorField::Scale, y);
+        if (addInspectorSection(InspectorSection::Transform, "TRANSFORM", y)) {
+            const Transform local = localTransform(world_, selected_);
+            addInspectorVector("Position", local.position, InspectorField::Position, y);
+            addInspectorVector(
+                "Rotation", rotationToEuler(local.rotation), InspectorField::Rotation, y);
+            addInspectorVector("Scale", local.scale, InspectorField::Scale, y);
+        }
 
         addInspectorLabel("ADD COMPONENT", y);
         addComponentChoiceCombo(y);
 
         if (const auto* mesh = world_.tryGet<MeshRenderer>(selected_)) {
-            addInspectorLabel("MESH RENDERER", y);
-            addInspectorVector("Color", mesh->color, InspectorField::MeshColor, y);
-            addInspectorFloat("Specular", mesh->specular, InspectorField::MeshSpecular, y);
-            addInspectorToggle("Cast shadows", mesh->castShadow, InspectorField::MeshCastShadow, y);
-            addInspectorToggle(
-                "Checkerboard", mesh->checkerboard, InspectorField::MeshCheckerboard, y);
-            if (!mesh->model.empty()) {
-                addInspectorLabel("Model: " + mesh->model, y, 32);
-            }
-            if (!mesh->material.empty()) {
-                addInspectorLabel("Material: " + mesh->material, y, 32);
+            if (addInspectorSection(InspectorSection::MeshRenderer, "MESH RENDERER", y)) {
+                addInspectorVector("Color", mesh->color, InspectorField::MeshColor, y);
+                addInspectorFloat("Specular", mesh->specular, InspectorField::MeshSpecular, y);
+                addInspectorToggle(
+                    "Cast shadows", mesh->castShadow, InspectorField::MeshCastShadow, y);
+                addInspectorToggle(
+                    "Checkerboard", mesh->checkerboard, InspectorField::MeshCheckerboard, y);
+                if (!mesh->model.empty()) {
+                    addInspectorLabel("Model: " + mesh->model, y, 32);
+                }
+                if (!mesh->material.empty()) {
+                    addInspectorLabel("Material: " + mesh->material, y, 32);
+                }
             }
         }
         if (const auto* collider = world_.tryGet<Collider>(selected_)) {
-            addInspectorLabel("COLLIDER", y);
-            const std::array<std::string, 5> shapes{"Box", "Sphere", "Capsule", "Cone", "Mesh"};
-            std::vector<std::pair<std::string, MyGUI::Any>> items;
-            for (int i = 0; i < int(shapes.size()); ++i) {
-                items.emplace_back(shapes[i], MyGUI::Any(i));
+            if (addInspectorSection(InspectorSection::Collider, "COLLIDER", y)) {
+                const std::array<std::string, 5> shapes{"Box", "Sphere", "Capsule", "Cone", "Mesh"};
+                std::vector<std::pair<std::string, MyGUI::Any>> items;
+                for (int i = 0; i < int(shapes.size()); ++i) {
+                    items.emplace_back(shapes[i], MyGUI::Any(i));
+                }
+                addInspectorCombo("Shape",
+                                  items,
+                                  static_cast<std::size_t>(collider->shape),
+                                  InspectorField::ColliderShape,
+                                  y);
+                addInspectorVector("Size", collider->size, InspectorField::ColliderSize, y);
+                addInspectorVector("Center", collider->center, InspectorField::ColliderCenter, y);
+                addInspectorFloat(
+                    "Friction", collider->friction, InspectorField::ColliderFriction, y);
+                addInspectorFloat(
+                    "Bounce", collider->bounciness, InspectorField::ColliderBounce, y);
+                addInspectorFloat("Radius", collider->radius, InspectorField::ColliderRadius, y);
+                addInspectorFloat("Height", collider->height, InspectorField::ColliderHeight, y);
+                addInspectorToggle(
+                    "Trigger", collider->isTrigger, InspectorField::ColliderTrigger, y);
             }
-            addInspectorCombo("Shape",
-                              items,
-                              static_cast<std::size_t>(collider->shape),
-                              InspectorField::ColliderShape,
-                              y);
-            addInspectorVector("Size", collider->size, InspectorField::ColliderSize, y);
-            addInspectorVector("Center", collider->center, InspectorField::ColliderCenter, y);
-            addInspectorFloat("Friction", collider->friction, InspectorField::ColliderFriction, y);
-            addInspectorFloat("Bounce", collider->bounciness, InspectorField::ColliderBounce, y);
-            addInspectorFloat("Radius", collider->radius, InspectorField::ColliderRadius, y);
-            addInspectorFloat("Height", collider->height, InspectorField::ColliderHeight, y);
-            addInspectorToggle("Trigger", collider->isTrigger, InspectorField::ColliderTrigger, y);
         }
         if (const auto* body = world_.tryGet<RigidBody>(selected_)) {
-            addInspectorLabel("RIGID BODY", y);
-            addInspectorFloat("Mass", body->mass, InspectorField::RigidbodyMass, y);
-            addInspectorFloat("Drag", body->drag, InspectorField::RigidbodyDrag, y);
-            addInspectorToggle(
-                "Use gravity", body->useGravity, InspectorField::RigidbodyGravity, y);
-            addInspectorToggle(
-                "Kinematic", body->isKinematic, InspectorField::RigidbodyKinematic, y);
+            if (addInspectorSection(InspectorSection::RigidBody, "RIGID BODY", y)) {
+                addInspectorFloat("Mass", body->mass, InspectorField::RigidbodyMass, y);
+                addInspectorFloat("Drag", body->drag, InspectorField::RigidbodyDrag, y);
+                addInspectorToggle(
+                    "Use gravity", body->useGravity, InspectorField::RigidbodyGravity, y);
+                addInspectorToggle(
+                    "Kinematic", body->isKinematic, InspectorField::RigidbodyKinematic, y);
+            }
         }
         if (const auto* camera = world_.tryGet<Camera>(selected_)) {
-            addInspectorLabel("CAMERA", y);
-            addInspectorToggle("Active camera", camera->active, InspectorField::CameraActive, y);
-            addInspectorToggle(
-                "Orthographic", camera->orthographic, InspectorField::CameraOrthographic, y);
-            addInspectorFloat("Field of view", camera->fieldOfView, InspectorField::CameraFov, y);
-            addInspectorFloat("Near clip", camera->nearClip, InspectorField::CameraNear, y);
-            addInspectorFloat("Far clip", camera->farClip, InspectorField::CameraFar, y);
+            if (addInspectorSection(InspectorSection::Camera, "CAMERA", y)) {
+                addInspectorToggle(
+                    "Active camera", camera->active, InspectorField::CameraActive, y);
+                addInspectorToggle(
+                    "Orthographic", camera->orthographic, InspectorField::CameraOrthographic, y);
+                addInspectorFloat(
+                    "Field of view", camera->fieldOfView, InspectorField::CameraFov, y);
+                addInspectorFloat("Near clip", camera->nearClip, InspectorField::CameraNear, y);
+                addInspectorFloat("Far clip", camera->farClip, InspectorField::CameraFar, y);
+            }
         }
         const LightSettings* light = world_.tryGet<DirectionalLight>(selected_);
         if (!light) {
@@ -2187,41 +2309,45 @@ class MyGuiEditorApp {
             light = world_.tryGet<SpotLight>(selected_);
         }
         if (light) {
-            addInspectorLabel("LIGHT", y);
-            addInspectorToggle("Enabled", light->enabled, InspectorField::LightEnabled, y);
-            addInspectorToggle("Shadows", light->shadows, InspectorField::LightShadows, y);
-            addInspectorVector("Color", light->color, InspectorField::LightColor, y);
-            addInspectorFloat("Intensity", light->intensity, InspectorField::LightIntensity, y);
-            addInspectorFloat("Range", light->range, InspectorField::LightRange, y);
-            if (world_.has<SpotLight>(selected_)) {
-                addInspectorFloat(
-                    "Inner angle", light->innerAngle, InspectorField::LightInnerAngle, y);
-                addInspectorFloat(
-                    "Outer angle", light->outerAngle, InspectorField::LightOuterAngle, y);
+            if (addInspectorSection(InspectorSection::Light, "LIGHT", y)) {
+                addInspectorToggle("Enabled", light->enabled, InspectorField::LightEnabled, y);
+                addInspectorToggle("Shadows", light->shadows, InspectorField::LightShadows, y);
+                addInspectorVector("Color", light->color, InspectorField::LightColor, y);
+                addInspectorFloat("Intensity", light->intensity, InspectorField::LightIntensity, y);
+                addInspectorFloat("Range", light->range, InspectorField::LightRange, y);
+                if (world_.has<SpotLight>(selected_)) {
+                    addInspectorFloat(
+                        "Inner angle", light->innerAngle, InspectorField::LightInnerAngle, y);
+                    addInspectorFloat(
+                        "Outer angle", light->outerAngle, InspectorField::LightOuterAngle, y);
+                }
             }
         }
         if (const auto* source = world_.tryGet<AudioSource>(selected_)) {
-            addInspectorLabel("AUDIO SOURCE", y);
-            addInspectorEdit("Clip", source->clip, InspectorField::Name, 1, y);
-            addInspectorFloat("Volume", source->volume, InspectorField::AudioVolume, y);
-            addInspectorFloat("Pitch", source->pitch, InspectorField::AudioPitch, y);
-            addInspectorFloat("Distance", source->distance, InspectorField::AudioDistance, y);
-            addInspectorFloat("Spatial blend", source->blend, InspectorField::AudioBlend, y);
-            addInspectorToggle("Looping", source->looping, InspectorField::AudioLooping, y);
-            addInspectorToggle("Muted", source->muted, InspectorField::AudioMuted, y);
+            if (addInspectorSection(InspectorSection::AudioSource, "AUDIO SOURCE", y)) {
+                addInspectorEdit("Clip", source->clip, InspectorField::Name, 1, y);
+                addInspectorFloat("Volume", source->volume, InspectorField::AudioVolume, y);
+                addInspectorFloat("Pitch", source->pitch, InspectorField::AudioPitch, y);
+                addInspectorFloat("Distance", source->distance, InspectorField::AudioDistance, y);
+                addInspectorFloat("Spatial blend", source->blend, InspectorField::AudioBlend, y);
+                addInspectorToggle("Looping", source->looping, InspectorField::AudioLooping, y);
+                addInspectorToggle("Muted", source->muted, InspectorField::AudioMuted, y);
+            }
         }
         if (world_.has<LuauScript>(selected_)) {
-            addInspectorLabel("LUAU SCRIPT", y);
-            const auto& script = world_.get<LuauScript>(selected_);
-            addInspectorLabel(script.path.empty() ? "No script attached" : script.path, y, 30);
-            if (!script.additional.empty()) {
-                addInspectorLabel("Additional scripts: " + std::to_string(script.additional.size()),
-                                  y);
+            if (addInspectorSection(InspectorSection::LuauScript, "LUAU SCRIPT", y)) {
+                const auto& script = world_.get<LuauScript>(selected_);
+                addInspectorLabel(script.path.empty() ? "No script attached" : script.path, y, 30);
+                if (!script.additional.empty()) {
+                    addInspectorLabel(
+                        "Additional scripts: " + std::to_string(script.additional.size()), y);
+                }
             }
         }
         if (world_.has<Terrain>(selected_)) {
-            addInspectorLabel("TERRAIN", y);
-            addInspectorLabel("Use the terrain editor for sculpting and painting.", y, 30);
+            if (addInspectorSection(InspectorSection::Terrain, "TERRAIN", y)) {
+                addInspectorLabel("Use the terrain editor for sculpting and painting.", y, 30);
+            }
         }
         inspectorScroll_->setCanvasSize(std::max(1, inspectorScroll_->getWidth() - 4), y + 8);
         ignoreInspectorChange_ = false;
@@ -4634,6 +4760,20 @@ class MyGuiEditorApp {
         }
     }
 
+    void onInspectorSectionToggle(MyGUI::Widget* header) {
+        if (ignoreInspectorChange_ || !header) {
+            return;
+        }
+        const auto* section = header->getUserData<int>(false);
+        if (!section || *section < 0 || *section >= static_cast<int>(InspectorSection::Count)) {
+            return;
+        }
+        auto& expanded = inspectorSectionExpanded_[static_cast<std::size_t>(*section)];
+        expanded = !expanded;
+        inspectorNeedsRefresh_ = true;
+        inspectorSectionRefreshPending_ = true;
+    }
+
     void onInspectorComboChange(MyGUI::ComboBox* combo, std::size_t index) {
         if (ignoreInspectorChange_ || !combo || index >= combo->getItemCount()) {
             return;
@@ -5125,6 +5265,7 @@ class MyGuiEditorApp {
             savedProjectState_ = originalState;
             dirty_ = savedProjectState_ != projectContentState(world_, reservedSource_, camera_);
             selected_ = {};
+            hierarchyCollapsedNodes_.clear();
             hierarchySelection.clear();
             hierarchyPrimary = {};
             history_ = std::make_unique<EditorHistory>(world_, selected_);
@@ -5787,6 +5928,7 @@ class MyGuiEditorApp {
             camera_ = transition->level->camera;
             reservedSource_ = std::move(transition->level->source);
             selected_ = {};
+            hierarchyCollapsedNodes_.clear();
             hierarchySelection.clear();
             hierarchyPrimary = {};
             updateHierarchy(world_);
@@ -5816,6 +5958,37 @@ class MyGuiEditorApp {
         selected_ = hierarchyRows_[index];
         syncHierarchySelection(world_, selected_);
         refreshInspector(true);
+    }
+
+    void onHierarchyItemNotify(MyGUI::ListBox*, const MyGUI::IBNotifyItemData& info) {
+        if (ignoreHierarchyChange_ || info.notify != MyGUI::IBNotifyItemData::MousePressed ||
+            info.id != MyGUI::MouseButton::Left || info.index >= hierarchyRows_.size() ||
+            info.index >= hierarchyHasChildren_.size() || !hierarchyHasChildren_[info.index]) {
+            return;
+        }
+        const auto* row = hierarchyList_->getWidgetByIndex(info.index);
+        if (!row) {
+            return;
+        }
+        // ListBox notifications use layer coordinates; test the text marker in row space.
+        constexpr int indentWidth = 8;
+        constexpr int disclosureWidth = 16;
+        const int disclosureRight =
+            disclosureWidth + static_cast<int>(hierarchyDepths_[info.index]) * indentWidth;
+        if (info.x - row->getAbsoluteLeft() >= disclosureRight) {
+            return;
+        }
+
+        const Entity entity = hierarchyRows_[info.index];
+        const auto collapsed =
+            std::find(hierarchyCollapsedNodes_.begin(), hierarchyCollapsedNodes_.end(), entity);
+        if (collapsed == hierarchyCollapsedNodes_.end()) {
+            hierarchyCollapsedNodes_.push_back(entity);
+        } else {
+            hierarchyCollapsedNodes_.erase(collapsed);
+        }
+        hierarchyDirty_ = true;
+        hierarchyRefreshPending_ = true;
     }
 
     void handleMouseDown(const SDL_MouseButtonEvent& event) {
