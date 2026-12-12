@@ -22,7 +22,32 @@ int main(int argc, char** argv) {
     assets.root = fixture / "Project" / "Assets";
     std::filesystem::create_directories(assets.root / "Scripts");
     std::filesystem::create_directories(assets.root / "Data");
+    std::filesystem::create_directories(assets.root / "Models");
     std::filesystem::create_directories(fixture / "Project" / "Settings");
+    // A version-2 model can own the import scale while its mesh is a separate
+    // version-1 asset. The root scale must survive the same export/VFS path used
+    // by the standalone player; otherwise the exported model silently stays at 1x.
+    writeJsonFile(assets.resolve("Models/Scale.mesh"),
+                  Json{{"format", "LegacyEngineMesh"},
+                       {"version", 1},
+                       {"vertices",
+                        Json::array({Json::array({0, 0, 0, 0, 0, 1, 0, 0}),
+                                     Json::array({1, 0, 0, 0, 0, 1, 1, 0}),
+                                     Json::array({0, 1, 0, 0, 0, 1, 0, 1})})}});
+    writeJsonFile(
+        assets.resolve("Models/Scale.model"),
+        Json{{"format", "LegacyEngineMesh"},
+             {"version", 2},
+             {"importScale", 3.f},
+             {"parts",
+              Json::array(
+                  {Json{{"name", "Scaled"}, {"mesh", "Models/Scale.mesh"}, {"material", ""}}})}});
+    {
+        std::ofstream out(assets.root / "Models/SourceScale.obj");
+        out << "o SourceScale\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    }
+    writeJsonFile(assets.resolve("Models/SourceScale.obj.import.json"),
+                  Json{{"format", "LegacyModelImport"}, {"version", 1}, {"importScale", 2.f}});
     {
         std::ofstream out(assets.root / "Scripts/ping.luau");
         out << "print('export probe')\n"
@@ -93,12 +118,28 @@ int main(int argc, char** argv) {
     LuauScript script;
     script.path = "Scripts/ping.luau";
     world.add(entity, std::move(script));
+    const auto scaledEntity = world.create();
+    Transform scaledTransform;
+    scaledTransform.scale = {2, 3, 4};
+    world.add(scaledEntity, scaledTransform);
+    MeshRenderer scaledRenderer{prefabMeshes[2]};
+    scaledRenderer.model = "Models/Scale.model";
+    world.add(scaledEntity, scaledRenderer);
+    const auto sourceEntity = world.create();
+    world.add(sourceEntity, Transform{});
+    MeshRenderer sourceRenderer{prefabMeshes[2]};
+    sourceRenderer.model = "Models/SourceScale.obj#Mesh_0.mesh";
+    world.add(sourceEntity, sourceRenderer);
     const auto scene = ProjectIO::encode(world, "", OrbitCamera{}, prefabMeshes);
     const auto dependencies = GameExport::exportDependencies(assets, scene, "", false);
     for (const auto* expected : {"Scripts/ping.luau",
                                  "Prefabs/Crate.prefab",
                                  "Models/Crate.model",
-                                 "Meshes/Crate.mesh"}) {
+                                 "Meshes/Crate.mesh",
+                                 "Models/Scale.model",
+                                 "Models/Scale.mesh",
+                                 "Models/SourceScale.obj",
+                                 "Models/SourceScale.obj.import.json"}) {
         if (!dependencies.count(expected)) {
             std::cerr << "dependency closure omitted " << expected << '\n';
         }
@@ -127,6 +168,11 @@ int main(int argc, char** argv) {
         assert(std::find(names.begin(), names.end(), "Prefabs/Crate.prefab") != names.end());
         assert(std::find(names.begin(), names.end(), "Models/Crate.model") != names.end());
         assert(std::find(names.begin(), names.end(), "Meshes/Crate.mesh") != names.end());
+        assert(std::find(names.begin(), names.end(), "Models/Scale.model") != names.end());
+        assert(std::find(names.begin(), names.end(), "Models/Scale.mesh") != names.end());
+        assert(std::find(names.begin(), names.end(), "Models/SourceScale.obj") != names.end());
+        assert(std::find(names.begin(), names.end(), "Models/SourceScale.obj.import.json") !=
+               names.end());
         assert(std::find(names.begin(), names.end(), "Data/large.bin") != names.end());
         assert(std::find(names.begin(), names.end(), "unused.bin") == names.end());
         assert(!std::filesystem::exists(runtime.root / "Data/large.bin"));
@@ -135,6 +181,47 @@ int main(int argc, char** argv) {
         assert(prefab->get<MeshRenderer>(prefabEntity).model == "Models/Crate.model");
         const auto crate = loadModelAsset(runtime, "Models/Crate.model");
         assert(crate.vertices.size() == 3);
+        const auto scaled = loadModelAsset(runtime, "Models/Scale.model");
+        assert(scaled.vertices.size() == 3);
+        float maximumX = 0;
+        for (const auto& vertex : scaled.vertices) {
+            maximumX = std::max(maximumX, vertex.position.x);
+        }
+        assert(std::abs(maximumX - 3.f) < .001f);
+        const auto sourceScale = loadModelAsset(runtime, "Models/SourceScale.obj#Mesh_0.mesh");
+        assert(sourceScale.vertices.size() == 3);
+        maximumX = 0;
+        for (const auto& vertex : sourceScale.vertices) {
+            maximumX = std::max(maximumX, vertex.position.x);
+        }
+        assert(std::abs(maximumX - 2.f) < .001f);
+        const auto sourceBundle = loadModelAsset(runtime, "Models/SourceScale.obj");
+        assert(sourceBundle.vertices.size() == 3);
+        maximumX = 0;
+        for (const auto& vertex : sourceBundle.vertices) {
+            maximumX = std::max(maximumX, vertex.position.x);
+        }
+        assert(std::abs(maximumX - 2.f) < .001f);
+        World exportedWorld;
+        OrbitCamera exportedCamera;
+        std::string exportedSource, exportedAssets;
+        std::string loadError;
+        assert(ProjectIO::load((mounted.root / "Game.legacy").string(),
+                               exportedWorld,
+                               exportedSource,
+                               exportedCamera,
+                               prefabMeshes,
+                               loadError,
+                               &exportedAssets));
+        bool preservedTransformScale = false;
+        exportedWorld.each<Transform, MeshRenderer>(
+            [&](Entity, const Transform& transform, const MeshRenderer& renderer) {
+                if (renderer.model == "Models/Scale.model") {
+                    preservedTransformScale = transform.scale.x == 2.f &&
+                                              transform.scale.y == 3.f && transform.scale.z == 4.f;
+                }
+            });
+        assert(preservedTransformScale);
         const auto path = runtime.resolve("Data/large.bin");
         assert(std::filesystem::file_size(path) == 1024 * 1024 + 79);
         std::ifstream in(path, std::ios::binary);
@@ -142,7 +229,8 @@ int main(int argc, char** argv) {
             assert(in.get() == int(i % 251));
         }
     }
-    std::cout << "EXPORT_RUNTIME_OK level/prefab/model dependency closure; prefab and mesh load; "
-                 "multi-chunk demand file; exact contents; root-only VFS discovery\n";
+    std::cout << "EXPORT_RUNTIME_OK level/prefab/model dependency closure; root/source import scales; "
+                 "Transform scale; prefab and mesh load; multi-chunk demand file; exact contents; "
+                 "root-only VFS discovery\n";
     std::cout << "Validate separately: " << executable << " --validate-package\n";
 }

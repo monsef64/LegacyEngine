@@ -50,8 +50,8 @@ Unparent children first to preserve them; editor Undo restores the deleted hiera
 
 - Foldable, multi-select Hierarchy with group delete/reparent and blank-space unparent drops.
 - Hard/Soft project shadow filtering, independent of CSM/single-map mode and resolution.
-- Native upright capsule CharacterController and FPSCamera components, creation menus,
-  persisted configuration, direction helpers and a [first-person example](first-person.md).
+- Body-independent Jolt CharacterVirtual controller and FPSCamera components, creation
+  menus, persisted configuration, direction helpers and a [first-person example](first-person.md).
 
 - Attach .luau assets through Inspector or the Assets context menu; reorder native component headers.
 - Folder-aware, type-filtered asset slot popup menus.

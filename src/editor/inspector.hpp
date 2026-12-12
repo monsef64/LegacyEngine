@@ -406,8 +406,11 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                       !world.has<TPSCamera>(entity) && !world.has<NavMeshAgent>(entity) &&
                       !world.has<NavMeshObstacle>(entity);
         }
-        if constexpr (std::is_same_v<T, Collider> || std::is_same_v<T, RigidBody>) {
+        if constexpr (std::is_same_v<T, Collider>) {
             allowed = !world.has<CharacterController>(entity) && !world.has<Vehicle>(entity);
+        }
+        if constexpr (std::is_same_v<T, RigidBody>) {
+            allowed = !world.has<Vehicle>(entity);
         }
         if constexpr (std::is_same_v<T, Camera>) {
             allowed = !world.has<FPSCamera>(entity) && !world.has<TPSCamera>(entity);
@@ -1724,6 +1727,12 @@ inline void drawInspector(World& world,
                 if (auto* rb = world.tryGet<RigidBody>(selected);
                     componentID == 1 && rb &&
                     componentHeader<RigidBody>(world, selected, "RigidBody")) {
+                    const bool ignoredByController = world.has<CharacterController>(selected);
+                    if (ignoredByController) {
+                        ImGui::TextWrapped(
+                            "Ignored while CharacterController is attached; remove this legacy component.");
+                    }
+                    ImGui::BeginDisabled(ignoredByController);
                     EditorValues::DragFloat(
                         "Mass", &rb->mass, 0.1f, 0, 1000000, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                     EditorValues::Checkbox("Use gravity", &rb->useGravity);
@@ -1744,6 +1753,7 @@ inline void drawInspector(World& world,
                                             ImGuiSliderFlags_AlwaysClamp);
                     editVector("Linear velocity", rb->linearVelocity);
                     editVector("Angular velocity", rb->angularVelocity);
+                    ImGui::EndDisabled();
                 }
                 if (auto* camera = world.tryGet<Camera>(selected);
                     componentID == 6 && camera &&
@@ -2989,7 +2999,11 @@ inline void drawInspector(World& world,
                                         !world.has<Vehicle>(selected))) {
                         addCharacterController(world, selected);
                     }
-                    if (!world.has<RigidBody>(selected) && ImGui::MenuItem("Rigidbody")) {
+                    if (!world.has<RigidBody>(selected) &&
+                        ImGui::MenuItem("Rigidbody",
+                                        nullptr,
+                                        false,
+                                        !world.has<CharacterController>(selected))) {
                         if (!world.has<Transform>(selected)) {
                             world.add(selected, Transform{});
                         }

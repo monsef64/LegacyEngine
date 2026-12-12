@@ -18,9 +18,10 @@ no placeholder FSR controls are added.
 - Box, Sphere and Capsule use Jolt primitives. Cone uses a 32-sided convex cone;
   triangle-mesh colliders preserve actual triangles, concavity and holes. Meshes
   remain static even when a RigidBody is present, with no silent convex/box fallback.
-- CharacterController continues to use the engine's existing controller/query logic
-  on top of rigid bodies, not a newly exposed Jolt CharacterVirtual component. Its
-  body has translation-only degrees of freedom to remain upright.
+- CharacterController is simulated with Jolt `CharacterVirtual`, independently of
+  the ECS RigidBody component. Its virtual capsule handles fixed-step gravity,
+  collision response, walkable slopes and 0.4m stair steps; no inner rigid body is
+  created, so ordinary rigid-body queries/contact events do not report the character.
 - Collision/trigger enter/stay/exit events are per entity pair, emitted in both
   directions. Sleeping cached solid contacts are retained as gameplay contacts;
   structural/static-pose/material changes wake moving bodies. Explicit shape queries
@@ -63,8 +64,9 @@ restores the default Box collider values.
 
 ## Manual verification checklist
 
-No automated tests are added or run. Before merging/releasing, verify on Linux and
-Windows MinGW-w64 with representative existing projects:
+The CPU physics validator covers rigidbody-free character movement over a floor,
+stairs and a ramp, plus commanded jumping. Before merging/releasing, verify on Linux
+and Windows MinGW-w64 with representative existing projects:
 
 Graphical/physics runtime behavior, solver tuning and Windows compatibility require
 manual verification; a successful headless compile/link alone does not establish

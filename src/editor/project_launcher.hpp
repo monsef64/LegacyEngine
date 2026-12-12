@@ -3,11 +3,100 @@
 #include "editor/recent_projects.hpp"
 #include "platform/project_dialog.hpp"
 #include <SDL3/SDL.h>
+#include <cmath>
 #include <functional>
 #include <glad/gl.h>
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
+
+inline bool showProjectStartupSplash(SDL_Window* window, const std::string& lastProject) {
+    SDL_SetWindowTitle(window, "LegacyEngine | Starting");
+    const auto started = SDL_GetTicksNS();
+    constexpr Uint64 minimumSplashNs = 180000000;
+    constexpr Uint64 frameBudgetNs = 16666667;
+    do {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                return false;
+            }
+            ImGui_ImplSDL3_ProcessEvent(&event);
+        }
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
+        const auto* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->Pos);
+        ImGui::SetNextWindowSize(viewport->Size);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(.035f, .045f, .065f, 1));
+        ImGui::Begin("##ProjectStartupSplash",
+                     nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
+                         ImGuiWindowFlags_NoInputs);
+        const auto origin = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilledMultiColor(origin,
+                                      ImVec2(origin.x + size.x, origin.y + size.y),
+                                      IM_COL32(22, 39, 64, 255),
+                                      IM_COL32(13, 24, 42, 255),
+                                      IM_COL32(7, 10, 17, 255),
+                                      IM_COL32(10, 15, 24, 255));
+        const ImVec2 center(origin.x + size.x * .5f, origin.y + size.y * .5f - 38.f);
+        draw->AddCircle(center, 35.f, IM_COL32(75, 158, 255, 150), 64, 2.f);
+        draw->AddCircle(center, 25.f, IM_COL32(105, 190, 255, 220), 64, 3.f);
+        draw->AddCircleFilled(center, 8.f, IM_COL32(116, 195, 255, 255));
+        const char* brand = "LEGACY ENGINE";
+        const auto brandSize = ImGui::CalcTextSize(brand);
+        draw->AddText(ImVec2(origin.x + (size.x - brandSize.x) * .5f, center.y + 58.f),
+                      IM_COL32(226, 235, 248, 255),
+                      brand);
+        const char* tagline = "Build worlds. Bring them to life.";
+        const auto taglineSize = ImGui::CalcTextSize(tagline);
+        draw->AddText(ImVec2(origin.x + (size.x - taglineSize.x) * .5f, center.y + 83.f),
+                      IM_COL32(134, 153, 179, 255),
+                      tagline);
+        const auto projectName = lastProject.empty()
+                                     ? std::string{}
+                                     : std::filesystem::path(lastProject).stem().string();
+        const auto status = projectName.empty() ? std::string("Preparing your workspace")
+                                                : std::string("Opening ") + projectName;
+        const auto statusSize = ImGui::CalcTextSize(status.c_str());
+        draw->AddText(ImVec2(origin.x + (size.x - statusSize.x) * .5f, center.y + 128.f),
+                      IM_COL32(194, 207, 225, 255),
+                      status.c_str());
+        const float barWidth = std::min(300.f, std::max(1.f, size.x - 40.f));
+        const ImVec2 barMin(center.x - barWidth * .5f, center.y + 158.f);
+        const ImVec2 barMax(barMin.x + barWidth, barMin.y + 3.f);
+        draw->AddRectFilled(barMin, barMax, IM_COL32(42, 54, 72, 255), 2.f);
+        const float phase = float(std::fmod(double(ImGui::GetTime()), 1.2) / 1.2);
+        const float segment = barWidth * .24f;
+        const float segmentX = barMin.x + (barWidth - segment) * phase;
+        draw->AddRectFilled(ImVec2(segmentX, barMin.y),
+                            ImVec2(segmentX + segment, barMax.y),
+                            IM_COL32(89, 168, 255, 255),
+                            2.f);
+        ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        ImGui::Render();
+        int width = 1, height = 1;
+        SDL_GetWindowSizeInPixels(window, &width, &height);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, width, height);
+        glClearColor(.035f, .045f, .065f, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        SDL_GL_SwapWindow(window);
+        const auto elapsed = SDL_GetTicksNS() - started;
+        if (elapsed < frameBudgetNs) {
+            SDL_DelayNS(frameBudgetNs - elapsed);
+        }
+    } while (SDL_GetTicksNS() - started < minimumSplashNs);
+    return true;
+}
 
 // A standalone startup loop: no dockspace, scene, tool windows or editor shortcuts
 // are submitted until a project has been successfully created/opened and warmed.
@@ -17,6 +106,23 @@ launchProject(SDL_Window* window,
               const std::function<bool(const ProjectDialog::Result&, std::string&)>& open) {
     ProjectDialog picker;
     std::string error;
+    const std::string lastProject = recent.paths().empty() ? std::string{} : recent.paths().front();
+    if (!showProjectStartupSplash(window, lastProject)) {
+        return false;
+    }
+    if (!lastProject.empty()) {
+        ProjectDialog::Result previous;
+        previous.path = lastProject;
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(lastProject, ec)) {
+            error = "The last project could not be found. Open it from its new location.";
+        } else if (open(previous, error)) {
+            return true;
+        }
+        if (error.empty()) {
+            error = "The last project could not be opened. Choose another project or try again.";
+        }
+    }
     SDL_SetWindowTitle(window, "LegacyEngine | Projects");
     while (true) {
         const Uint64 started = SDL_GetTicksNS();

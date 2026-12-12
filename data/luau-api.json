@@ -562,8 +562,8 @@
     },
     {
       "name": "CharacterController",
-      "signature": "CharacterController - upright capsule movement, grounded jumping and sprinting",
-      "doc": "CharacterController - upright capsule movement, grounded jumping and sprinting",
+      "signature": "CharacterController - body-independent virtual capsule movement, grounded jumping and sprinting",
+      "doc": "CharacterController - body-independent virtual capsule movement, grounded jumping and sprinting",
       "params": [],
       "returns": ""
     },

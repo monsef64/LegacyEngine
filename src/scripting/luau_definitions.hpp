@@ -210,7 +210,7 @@ inline constexpr LuaDefinition
         {"onTriggerExit",
          "onTriggerExit(collider) - overlap ends; collider may be nil if destroyed"},
         {"CharacterController",
-         "CharacterController - upright capsule movement, grounded jumping and sprinting"},
+         "CharacterController - body-independent virtual capsule movement, grounded jumping and sprinting"},
         {"FPSCamera",
          "FPSCamera - Camera extension with native mouse look and optional freecam movement"},
         {"move",

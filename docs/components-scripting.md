@@ -39,7 +39,7 @@ Transform.scale: {x,y,z}
 
 ## CharacterController
 
-CharacterController - upright capsule movement, grounded jumping and sprinting
+CharacterController - body-independent virtual capsule movement, grounded jumping and sprinting
 
 ## RigidBody
 

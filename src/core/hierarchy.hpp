@@ -182,9 +182,9 @@ inline void addCharacterController(World& world, Entity entity) {
         capsule.friction = 0;
         world.add(entity, capsule);
     }
-    if (!world.has<RigidBody>(entity)) {
-        world.add(entity, RigidBody{});
-    }
+    // A virtual character owns its movement and collision response; any legacy
+    // rigid body on this entity would otherwise be misleading and unsimulated.
+    world.remove<RigidBody>(entity);
     if (!world.has<CharacterController>(entity)) {
         world.add(entity, CharacterController{});
     }

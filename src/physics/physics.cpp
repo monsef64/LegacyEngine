@@ -23,6 +23,7 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLockMulti.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
@@ -351,13 +352,21 @@ struct Physics::Impl {
         Box box;
         RigidBody rigid;
         Vec3 centerOfMass;
-        bool hasCollider = false, hasRigid = false, sensor = false, controller = false,
-             visited = false, failed = false;
+        bool hasCollider = false, hasRigid = false, sensor = false, visited = false, failed = false;
         Pose previous{}, current{};
         Transform shown{};
         JPH::EMotionType motion = JPH::EMotionType::Static;
     };
     PhysicsMap<std::uint64_t, Body> bodies;
+    struct VirtualCharacter {
+        Entity entity;
+        JPH::Ref<JPH::CharacterVirtual> character;
+        Box box;
+        Transform shown{};
+        float lift = 0;
+        bool visited = false, failed = false, teleported = false;
+    };
+    PhysicsMap<std::uint64_t, VirtualCharacter> characters;
     struct PairState {
         Pair previous{}, current{};
         bool active = false, seen = false;
@@ -519,6 +528,7 @@ struct Physics::Impl {
                                  kStepSeconds);
     }
     ~Impl() {
+        characters.clear();
         for (auto& entry : bodies) {
             release(entry.second);
         }
@@ -622,13 +632,231 @@ struct Physics::Impl {
         }
         return result;
     }
+    static bool sameCharacterShape(const Box& a, const Box& b) {
+        return a.shape == b.shape && a.halfSize == b.halfSize && a.center == b.center &&
+               a.radius == b.radius && a.height == b.height && a.model == b.model &&
+               a.meshDetail == b.meshDetail && a.revision == b.revision &&
+               a.hullScale == b.hullScale;
+    }
+    JPH::RVec3 characterPosition(const Transform& transform, float lift) const {
+        const auto position =
+            transform.position - rotateVector(transform.rotation, Vec3{0, lift, 0});
+        return JPH::RVec3(jvec(position));
+    }
+    void syncCharacter(Entity entity, Transform& transform, const Collider& collider) {
+        auto& runtime = characters[keyOf(entity)];
+        runtime.entity = entity;
+        runtime.visited = true;
+        Collider shapeCollider = collider;
+        // CharacterVirtual needs a convex body. A mesh collider on the same
+        // entity is not a useful character shape, so retain the controller's
+        // standard capsule dimensions instead of trying to walk on its mesh.
+        if (shapeCollider.shape == ColliderShape::Mesh) {
+            shapeCollider.shape = ColliderShape::Capsule;
+            shapeCollider.radius = .35f;
+            shapeCollider.height = 1.1f;
+            shapeCollider.model.clear();
+        }
+        const Box box = toBox(shapeCollider, transform.scale);
+        const bool rebuild = !runtime.character || !sameCharacterShape(box, runtime.box);
+        if (!isUsable(transform, &shapeCollider, nullptr)) {
+            runtime.character = nullptr;
+            runtime.failed = true;
+            runtime.shown = transform;
+            return;
+        }
+        if (runtime.failed && !rebuild) {
+            return;
+        }
+        try {
+            if (rebuild) {
+                const auto geometry = shape(box, true);
+                const auto bounds = geometry->GetLocalBounds();
+                const float lift = -bounds.mMin.GetY();
+                const float height = bounds.mMax.GetY() - bounds.mMin.GetY();
+                if (!std::isfinite(lift) || !std::isfinite(height) || height <= .001f) {
+                    throw std::runtime_error("Character collider has invalid vertical bounds");
+                }
+                const float supportHeight = box.shape == ColliderShape::Capsule
+                                                ? std::min(box.radius, height)
+                                                : std::min(.05f, height * .1f);
+                JPH::Ref<JPH::CharacterVirtualSettings> settings =
+                    new JPH::CharacterVirtualSettings();
+                settings->mShape =
+                    checked(JPH::RotatedTranslatedShapeSettings(
+                                {0, lift, 0}, JPH::Quat::sIdentity(), geometry.GetPtr())
+                                .Create());
+                settings->mUp = JPH::Vec3::sAxisY();
+                settings->mSupportingVolume =
+                    JPH::Plane(JPH::Vec3::sAxisY(), -std::max(0.f, supportHeight));
+                settings->mMaxSlopeAngle = JPH::DegreesToRadians(50.f);
+                settings->mEnhancedInternalEdgeRemoval = true;
+                auto next = JPH::Ref<JPH::CharacterVirtual>(
+                    new JPH::CharacterVirtual(settings,
+                                              characterPosition(transform, lift),
+                                              jquat(transform.rotation),
+                                              keyOf(entity),
+                                              &system));
+                runtime.character = std::move(next);
+                runtime.box = box;
+                runtime.lift = lift;
+                runtime.teleported = false;
+            } else if (transform.position != runtime.shown.position ||
+                       transform.rotation != runtime.shown.rotation) {
+                runtime.character->SetPosition(characterPosition(transform, runtime.lift));
+                runtime.character->SetRotation(jquat(transform.rotation));
+                runtime.teleported = true;
+            }
+            runtime.shown = transform;
+            runtime.failed = false;
+        } catch (const std::bad_alloc&) {
+            throw;
+        } catch (const std::exception& error) {
+            runtime.character = nullptr;
+            runtime.box = box;
+            runtime.shown = transform;
+            runtime.failed = true;
+            std::fprintf(stderr, "Jolt character %u: %s\n", entity.index, error.what());
+        }
+    }
+    struct CharacterBodyFilter final : JPH::BodyFilter {
+        World& world;
+        Entity owner;
+        CharacterBodyFilter(World& inWorld, Entity inOwner) : world(inWorld), owner(inOwner) {}
+        bool ShouldCollideLocked(const JPH::Body& body) const override {
+            if (body.IsSensor()) {
+                return false;
+            }
+            Entity other = Contacts::entity(body.GetUserData());
+            for (unsigned depth = 0; world.alive(other) && depth < 128; ++depth) {
+                if (other == owner) {
+                    return false;
+                }
+                other = getParent(world, other);
+            }
+            return true;
+        }
+    };
+    void updateCharacters(World& world, float deltaTime) {
+        if (!allocator) {
+            return;
+        }
+        for (auto& entry : characters) {
+            auto& runtime = entry.second;
+            if (!runtime.character || runtime.failed || !world.alive(runtime.entity) ||
+                !isActive(world, runtime.entity)) {
+                continue;
+            }
+            auto* controller = world.tryGet<CharacterController>(runtime.entity);
+            auto* transform = world.tryGet<Transform>(runtime.entity);
+            if (!controller || !transform) {
+                continue;
+            }
+            auto& character = *runtime.character;
+            const auto layer =
+                JPH::ObjectLayer(LayerSettings::effective(world, runtime.entity) * 2 + 1);
+            auto broadFilter = system.GetDefaultBroadPhaseLayerFilter(layer);
+            auto objectFilter = system.GetDefaultLayerFilter(layer);
+            CharacterBodyFilter bodyFilter(world, runtime.entity);
+            if (runtime.teleported || transform->position != runtime.shown.position ||
+                transform->rotation != runtime.shown.rotation) {
+                character.SetPosition(characterPosition(*transform, runtime.lift));
+                character.SetRotation(jquat(transform->rotation));
+                character.RefreshContacts(broadFilter, objectFilter, bodyFilter, {}, *allocator);
+                runtime.teleported = false;
+            }
+
+            character.UpdateGroundVelocity();
+            const auto up = character.GetUp();
+            const auto currentVelocity = character.GetLinearVelocity();
+            const auto currentVertical = up * currentVelocity.Dot(up);
+            const auto groundVelocity = character.GetGroundVelocity();
+            const bool onGround =
+                character.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+            const bool movingTowardsGround = (currentVertical - groundVelocity).Dot(up) < .1f;
+            JPH::Vec3 velocity = onGround && movingTowardsGround ? groundVelocity : currentVertical;
+
+            Vec3 movement = isUsable(controller->movement) ? controller->movement : Vec3{};
+            movement.y = 0;
+            movement.x = std::clamp(movement.x, -1.f, 1.f);
+            movement.z = std::clamp(movement.z, -1.f, 1.f);
+            Vec3 direction = rotateVector(transform->rotation, movement);
+            direction.y = 0;
+            const float length = std::sqrt(dot(direction, direction));
+            if (length > 1.f) {
+                direction = direction * (1.f / length);
+            }
+            controller->isMoving = controller->canMove && dot(direction, direction) > 1e-6f;
+            controller->isSprinting =
+                controller->isMoving && controller->canSprint && controller->sprintRequested;
+            const float walkSpeed =
+                std::isfinite(controller->speed) ? std::clamp(controller->speed, 0.f, 1000.f) : 0.f;
+            const float sprintMultiplier =
+                std::isfinite(controller->sprintMultiplier)
+                    ? std::clamp(controller->sprintMultiplier, 0.f, 100.f)
+                    : 1.f;
+            const float speed = controller->isMoving
+                                    ? walkSpeed * (controller->isSprinting ? sprintMultiplier : 1.f)
+                                    : 0.f;
+            velocity += jvec(direction * speed);
+            if (controller->jumpRequested && controller->canJump && onGround &&
+                movingTowardsGround) {
+                const float jumpSpeed = std::isfinite(controller->jumpSpeed)
+                                            ? std::clamp(controller->jumpSpeed, 0.f, 100.f)
+                                            : 0.f;
+                velocity += up * jumpSpeed;
+            }
+            controller->jumpRequested = false;
+            velocity += system.GetGravity() * deltaTime;
+            character.SetLinearVelocity(velocity);
+
+            JPH::CharacterVirtual::ExtendedUpdateSettings settings;
+            const float probe = std::isfinite(controller->groundProbe)
+                                    ? std::clamp(controller->groundProbe, 0.f, 1.f)
+                                    : .12f;
+            settings.mStickToFloorStepDown = {0, -probe, 0};
+            settings.mWalkStairsStepUp = {0, .4f, 0};
+            character.ExtendedUpdate(deltaTime,
+                                     system.GetGravity(),
+                                     settings,
+                                     broadFilter,
+                                     objectFilter,
+                                     bodyFilter,
+                                     {},
+                                     *allocator);
+
+            controller->isGrounded =
+                character.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+            const float verticalSpeed = character.GetLinearVelocity().Dot(up);
+            controller->isJumping = !controller->isGrounded && verticalSpeed > .05f;
+            const auto characterPosition = vec(character.GetPosition());
+            transform->position =
+                characterPosition + rotateVector(transform->rotation, Vec3{0, runtime.lift, 0});
+            runtime.shown = *transform;
+        }
+    }
     void sync(World& world) {
         for (auto& entry : bodies) {
+            entry.second.visited = false;
+        }
+        for (auto& entry : characters) {
             entry.second.visited = false;
         }
         auto& api = system.GetBodyInterface();
         world.each<Transform>([&](Entity entity, Transform& transform) {
             if (!isActive(world, entity)) {
+                return;
+            }
+            if (world.has<CharacterController>(entity)) {
+                Collider fallback;
+                fallback.shape = ColliderShape::Capsule;
+                fallback.radius = .35f;
+                fallback.height = 1.1f;
+                fallback.friction = 0;
+                const auto* collider = world.tryGet<Collider>(entity);
+                const auto resolved =
+                    collider ? effectiveCollider(world, entity, *collider) : fallback;
+                syncCharacter(entity, transform, resolved);
                 return;
             }
             const auto* terrain = world.tryGet<Terrain>(entity);
@@ -673,7 +901,6 @@ struct Physics::Impl {
             if (sensor && box.shape != ColliderShape::Mesh && motion == JPH::EMotionType::Static) {
                 motion = JPH::EMotionType::Kinematic;
             }
-            const bool controller = world.has<CharacterController>(entity);
             Vec3 centerOfMass;
             if (const auto* vehicle = world.tryGet<Vehicle>(entity);
                 vehicle && Vehicles::valid(*vehicle) && motion == JPH::EMotionType::Dynamic) {
@@ -685,8 +912,7 @@ struct Physics::Impl {
             }
             const bool changed =
                 centerOfMass != body.centerOfMass || body.hasCollider != bool(source) ||
-                body.hasRigid != bool(rigid) || body.sensor != sensor ||
-                body.controller != controller || body.motion != motion ||
+                body.hasRigid != bool(rigid) || body.sensor != sensor || body.motion != motion ||
                 box.shape != body.box.shape || box.halfSize != body.box.halfSize ||
                 box.center != body.box.center || box.radius != body.box.radius ||
                 box.height != body.box.height || box.model != body.box.model ||
@@ -746,12 +972,7 @@ struct Physics::Impl {
                     settings.mCollideKinematicVsNonDynamic = sensor;
                     settings.mAllowSleeping = !sensor;
                     settings.mFriction = box.friction;
-                    settings.mRestitution = controller ? 0.f : box.bounciness;
-                    if (controller) {
-                        settings.mAllowedDOFs = JPH::EAllowedDOFs::TranslationX |
-                                                JPH::EAllowedDOFs::TranslationY |
-                                                JPH::EAllowedDOFs::TranslationZ;
-                    }
+                    settings.mRestitution = box.bounciness;
                     if (motion == JPH::EMotionType::Dynamic) {
                         settings.mOverrideMassProperties =
                             JPH::EOverrideMassProperties::MassAndInertiaProvided;
@@ -786,15 +1007,13 @@ struct Physics::Impl {
                     needsWake_ = true;
                 }
                 api.SetFriction(body.id, box.friction);
-                api.SetRestitution(body.id, controller ? 0.f : box.bounciness);
+                api.SetRestitution(body.id, box.bounciness);
                 if (rigid && motion != JPH::EMotionType::Static) {
                     api.SetGravityFactor(body.id, rigid->useGravity ? 1 : 0);
                     if (rebuild || rigid->linearVelocity != body.rigid.linearVelocity ||
                         rigid->angularVelocity != body.rigid.angularVelocity) {
-                        api.SetLinearAndAngularVelocity(body.id,
-                                                        jvec(rigid->linearVelocity),
-                                                        controller ? JPH::Vec3::sZero()
-                                                                   : jvec(rigid->angularVelocity));
+                        api.SetLinearAndAngularVelocity(
+                            body.id, jvec(rigid->linearVelocity), jvec(rigid->angularVelocity));
                     }
                     JPH::BodyLockWrite lock(system.GetBodyLockInterface(), body.id);
                     if (lock.Succeeded()) {
@@ -808,7 +1027,6 @@ struct Physics::Impl {
                 body.hasCollider = source != nullptr;
                 body.hasRigid = rigid != nullptr;
                 body.sensor = sensor;
-                body.controller = controller;
                 body.motion = motion;
                 body.rigid = rigid ? *rigid : RigidBody{};
                 const auto objectLayer =
@@ -829,7 +1047,6 @@ struct Physics::Impl {
                 body.hasCollider = source != nullptr;
                 body.hasRigid = rigid != nullptr;
                 body.sensor = sensor;
-                body.controller = controller;
                 body.motion = motion;
                 body.rigid = rigid ? *rigid : RigidBody{};
                 body.failed = true;
@@ -839,6 +1056,13 @@ struct Physics::Impl {
             if (!it->second.visited) {
                 release(it->second);
                 it = bodies.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (auto it = characters.begin(); it != characters.end();) {
+            if (!it->second.visited) {
+                it = characters.erase(it);
             } else {
                 ++it;
             }
@@ -1020,6 +1244,7 @@ void Physics::reset() {
         impl_->release(entry.second);
     }
     impl_->bodies.clear();
+    impl_->characters.clear();
     impl_->contacts.live.clear();
     impl_->contacts.removed.clear();
     impl_->contacts.allocationFailed.store(false, std::memory_order_release);
@@ -1112,6 +1337,16 @@ void Physics::update(World& world, float seconds, const std::function<void(float
             return;
         }
         try {
+            impl.updateCharacters(world, kStepSeconds);
+        } catch (const std::bad_alloc&) {
+            latchFault(Fault::NativeAdmission, "Virtual character update allocation failed");
+            return;
+        } catch (const std::exception& error) {
+            latchFault(Fault::NativeAdmission, "Virtual character update failed");
+            std::fprintf(stderr, "Physics character update: %s\n", error.what());
+            return;
+        }
+        try {
             impl.jobs.LegacyReserveJobs();
         } catch (const std::bad_alloc&) {
             latchFault(Fault::NativeAdmission, "Native job-page admission failed");
@@ -1172,8 +1407,7 @@ void Physics::update(World& world, float seconds, const std::function<void(float
             }
             const auto& body = found->second;
             if (body.id.IsInvalid() || body.motion != JPH::EMotionType::Dynamic ||
-                !body.hasCollider || body.sensor || body.box.shape == ColliderShape::Mesh ||
-                body.controller) {
+                !body.hasCollider || body.sensor || body.box.shape == ColliderShape::Mesh) {
                 return;
             }
             const auto position = vec(api.GetPosition(body.id));

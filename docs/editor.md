@@ -61,6 +61,8 @@ Creation menus group **Audio Source** under **Audio**, and **Skybox / Camera**
 under **Rendering**. **Settings > Editor Settings > Always Show Colliders** shows
 unselected Scene colliders in translucent green; the selected collider stays
 bright green. **Debug > Show Game Colliders** controls the separate Game overlay.
+Debug builds also display a **DEBUG BUILD** badge and live FPS counter at the
+bottom-left of the editor and standalone player; release builds omit this badge.
 
 Choose a theme under **Settings > Editor Settings > Theme**. Available themes:
 **Midnight Blue**, **Light Theme**, **Purple Comfy**, **Rounded Visual Studio**,
@@ -642,22 +644,25 @@ whole-value copy/paste/reset and undo behavior is preserved.
 The Hierarchy's Create/Create child toolbar button is removed. Use the main
 Create menu or Hierarchy right-click menus to create objects.
 
-### Project launcher and load barrier
+### Project startup and load barrier
 
-Normal startup opens a dedicated project launcher instead of an untitled editor.
-Use **New Project** (plus icon), **Open Project** (folder icon), or a recent-project
-card. New projects need a new file in their own project folder; existing Assets
-and Settings are protected from accidental reuse. Both picker modes support
-folder creation and cancellation without leaving the launcher.
+Startup first shows the LegacyEngine splash screen and automatically attempts to
+reopen the most recently used project. If there is no recent project, or that
+project is missing or cannot be opened, the project launcher appears with **New
+Project**, **Open Project**, and recent-project cards. New projects need a new file
+in their own project folder; existing Assets and Settings are protected from
+accidental reuse. Both picker modes support folder creation and cancellation
+without leaving the launcher.
 
 The editor is revealed only after its saved current scene and referenced assets
 have been prepared and first-use rendering has warmed privately. Project opening
-keeps the launcher or previous editor image visible; it does not present a black
-loading screen or a partially loaded editor. A failed startup open stays in the launcher; a failed later
-open keeps the previous editor world. Newly assigned scene assets also complete
-their first-use loading before drawing; very large assignments can pause a frame.
-Manual verification steps are recorded in `docs/manual/asset-streaming-and-cpu.md`
-in the source repository.
+keeps the splash/launcher or previous editor image visible; it does not present a
+black loading screen or a partially loaded editor. A failed automatic startup
+open stays in the launcher with an error; a failed later open keeps the previous
+editor world. Newly assigned scene assets also complete their first-use loading
+before drawing; very large assignments can pause a frame. Manual verification
+steps are recorded in `docs/manual/asset-streaming-and-cpu.md` in the source
+repository.
 
 ### Window dragging and pacing
 

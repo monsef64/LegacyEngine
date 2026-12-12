@@ -2,12 +2,14 @@
 //
 // It reads the components of the world (see components.hpp):
 //
-//   * Transform + Collider              an obstacle that stays where it is
-//   * Transform + Collider + RigidBody  an object that falls and collides
+//   * Transform + Collider                         an obstacle that stays where it is
+//   * Transform + Collider + RigidBody             an object that falls and collides
+//   * Transform + CharacterController (+ Collider) a body-independent virtual character
 //
-// and moves the Transform of every entity that has a RigidBody. Nothing needs
-// to be registered: add, change or remove the components, or destroy the
-// entity, and the simulation follows on the next update().
+// and moves the Transform of every entity that has a RigidBody or
+// CharacterController. Nothing needs to be registered: add, change or remove
+// the components, or destroy the entity, and the simulation follows on the next
+// update().
 //
 // Fixed-step Jolt integration with interpolated rendered poses. Invalid/nonfinite
 // component data is excluded until repaired. Triangle-mesh colliders remain
