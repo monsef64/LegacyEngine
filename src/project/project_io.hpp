@@ -201,6 +201,23 @@ inline Json gameplayUISettings(const GameplayUI& canvas) {
                 {"editor2D", canvas.editor2D},
                 {"elements", std::move(elements)}};
 }
+inline Json canvasSettings(const Canvas& canvas) {
+    require(canvasAssetPathValid(canvas.rml, ".rml") &&
+            canvasAssetPathValid(canvas.rcss, ".rcss"));
+    return Json{{"enabled", canvas.enabled}, {"rml", canvas.rml}, {"rcss", canvas.rcss}};
+}
+inline Canvas parseCanvas(const Json& value) {
+    require(value.is_object() && value.contains("enabled") && value.at("enabled").is_boolean() &&
+            value.contains("rml") && value.at("rml").is_string() && value.contains("rcss") &&
+            value.at("rcss").is_string());
+    Canvas result;
+    result.enabled = value.at("enabled").get<bool>();
+    result.rml = value.at("rml").get<std::string>();
+    result.rcss = value.at("rcss").get<std::string>();
+    require(canvasAssetPathValid(result.rml, ".rml") &&
+            canvasAssetPathValid(result.rcss, ".rcss"));
+    return result;
+}
 inline GameplayUI parseGameplayUI(const Json& value) {
     require(value.is_object());
     GameplayUI result;
@@ -357,6 +374,7 @@ inline std::string encodeLegacy(World& world,
             (world.has<NavMeshAgent>(e) ? 8589934592ull : 0ull) |
             (world.has<NavMeshObstacle>(e) ? 17179869184ull : 0ull) |
             (world.has<Animator>(e) ? 34359738368ull : 0ull) |
+            (world.has<Canvas>(e) ? 68719476736ull : 0ull) |
             (world.has<Decal>(e) ? 137438953472ull : 0ull) |
             (world.has<Recoil>(e) ? 274877906944ull : 0ull);
         int parent = -1;
@@ -591,6 +609,12 @@ inline std::string encodeLegacy(World& world,
         if (const auto* animator = world.tryGet<Animator>(e)) {
             (void)Animators::parse(Animators::settings(*animator));
             out << std::quoted(Animators::settings(*animator).dump()) << ' ';
+        }
+        if (const auto* canvas = world.tryGet<Canvas>(e)) {
+            const auto settings = canvasSettings(*canvas);
+            out << settings.at("enabled").get<bool>() << ' '
+                << std::quoted(settings.at("rml").get<std::string>()) << ' '
+                << std::quoted(settings.at("rcss").get<std::string>()) << ' ';
         }
 
         if (const auto* d = world.tryGet<Decal>(e)) {
@@ -1137,11 +1161,13 @@ inline void decodeLegacy(const std::string& text, Loaded& result, const Meshes& 
             }
         }
         if (mask & 68719476736ull) {
-            // Consume the removed overlay component without instantiating it.
             bool enabled = false;
             std::string document, stylesheet;
             in >> enabled >> std::quoted(document) >> std::quoted(stylesheet);
-            require(bool(in) && document.size() <= 4096 && stylesheet.size() <= 4096);
+            require(bool(in));
+            result.world.add(e, parseCanvas(Json{{"enabled", enabled},
+                                                {"rml", std::move(document)},
+                                                {"rcss", std::move(stylesheet)}}));
         }
         if (mask & 137438953472ull) {
             std::string data;
@@ -1279,6 +1305,11 @@ inline std::string encode(World& world,
         if (const auto* ui = world.tryGet<GameplayUI>(entities[i])) {
             document["objects"][i]["components"]["GameplayUI"] = gameplayUISettings(*ui);
         }
+        if (const auto* canvas = world.tryGet<Canvas>(entities[i])) {
+            auto& components = document["objects"][i]["components"];
+            components.erase("__removedOverlay");
+            components["Canvas"] = canvasSettings(*canvas);
+        }
     }
     // Preserve explicit prefab membership in editors that understand this version.
     if (document["objects"].size() && std::any_of(entities.begin(), entities.end(), [&](Entity e) {
@@ -1318,6 +1349,11 @@ inline std::string encode(World& world,
                    });
         })) {
         document["version"] = 37;
+    }
+    if (std::any_of(entities.begin(), entities.end(), [&](Entity entity) {
+            return world.has<Canvas>(entity);
+        })) {
+        document["version"] = 38;
     }
     auto text = document.dump(2);
     require(text.size() <= maxBytes);
@@ -1453,6 +1489,9 @@ inline void decode(const std::string& text, Loaded& result, const Meshes& meshes
             if (components.contains("GameplayUI")) {
                 result.world.add(entities[i], parseGameplayUI(components.at("GameplayUI")));
             }
+            if (components.contains("Canvas")) {
+                result.world.add(entities[i], parseCanvas(components.at("Canvas")));
+            }
         }
     } else {
         decodeLegacy(text, result, meshes);
@@ -1471,7 +1510,7 @@ inline void decodeForLoad(const std::string& text, Loaded& result, const Meshes&
     // Validate the document envelope before attempting property repair.
     require(document.is_object() && document.at("format") == "LegacyEngine" &&
             document.at("version").is_number_integer() && document.at("version").get<int>() >= 9 &&
-            document.at("version").get<int>() <= 37 && document.at("objects").is_array() &&
+            document.at("version").get<int>() <= 38 && document.at("objects").is_array() &&
             document.at("objects").size() <= maxObjects);
     auto tryDecode = [&](const Json& candidate, Loaded& target) {
         try {
@@ -1746,6 +1785,10 @@ inline void pruneMissingAssets(World& world, const AssetManager& assets) {
         }
     });
     world.each<Water>([&](Entity, Water& v) { clear(v.mesh); });
+    world.each<Canvas>([&](Entity, Canvas& canvas) {
+        clear(canvas.rml);
+        clear(canvas.rcss);
+    });
     auto clearLight = [&](LightSettings& light) {
         clear(light.cookie);
         if (!light.bake.empty() && light.bake != "@legacy") {

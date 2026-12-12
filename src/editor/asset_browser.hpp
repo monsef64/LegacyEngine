@@ -1350,6 +1350,10 @@ class AssetBrowser {
                                                      : (AssetManager::extension(file) == ".lua" ||
                                                         AssetManager::extension(file) == ".ls")
                                                          ? "Text"
+                                                     : AssetManager::extension(file) == ".rml"
+                                                         ? "RML UI document"
+                                                     : AssetManager::extension(file) == ".rcss"
+                                                         ? "RCSS stylesheet"
                                                      : cubemapAsset(file) ? "Cubemap"
                                                      : audioAsset(file)   ? "Audio"
                                                      : AssetManager::extension(file) == ".prefab"
@@ -1414,7 +1418,9 @@ class AssetBrowser {
                             if (!folderItem &&
                                 (AssetManager::extension(file) == ".luau" ||
                                  AssetManager::extension(file) == ".lua" ||
-                                 AssetManager::extension(file) == ".ls") &&
+                                 AssetManager::extension(file) == ".ls" ||
+                                 AssetManager::extension(file) == ".rml" ||
+                                 AssetManager::extension(file) == ".rcss") &&
                                 ImGui::IsMouseDoubleClicked(0)) {
                                 editScriptRequest = file;
                             }
@@ -1587,6 +1593,12 @@ class AssetBrowser {
                                 editScriptRequest = file;
                             }
                             if (!folderItem &&
+                                (AssetManager::extension(file) == ".rml" ||
+                                 AssetManager::extension(file) == ".rcss") &&
+                                ImGui::MenuItem("Edit UI asset")) {
+                                editScriptRequest = file;
+                            }
+                            if (!folderItem &&
                                 (AssetManager::extension(file) == ".luau" ||
                                  AssetManager::extension(file) == ".lua" ||
                                  AssetManager::extension(file) == ".ls") &&
@@ -1726,6 +1738,12 @@ class AssetBrowser {
 
                         if (ImGui::MenuItem("Luau (.luau)")) {
                             createFile(".luau");
+                        }
+                        if (ImGui::MenuItem("RML document (.rml)")) {
+                            createFile(".rml");
+                        }
+                        if (ImGui::MenuItem("RCSS stylesheet (.rcss)")) {
+                            createFile(".rcss");
                         }
                         if (ImGui::MenuItem("Text file (.txt)")) {
                             createFile(".txt");
@@ -2145,15 +2163,17 @@ class AssetBrowser {
     void createFile(const std::string& extension) {
         try {
             const auto prefix = std::filesystem::path(currentFolder);
-            auto name = (prefix / ((extension == ".luau" ? "NewScript" : "NewText") + extension))
-                            .generic_string();
+            const std::string stem = extension == ".luau"   ? "NewScript"
+                                     : extension == ".rml" ? "NewCanvas"
+                                     : extension == ".rcss" ? "NewStylesheet"
+                                                             : "NewText";
+            auto name = (prefix / (stem + extension)).generic_string();
             int n = 2;
             while (std::filesystem::exists(assets.resolve(name))) {
                 if (n > 10000) {
                     throw std::runtime_error("Cannot allocate a unique text asset name");
                 }
-                name = (prefix / (std::string(extension == ".luau" ? "NewScript (" : "NewText (") +
-                                  std::to_string(n++) + ")" + extension))
+                name = (prefix / (stem + " (" + std::to_string(n++) + ")" + extension))
                            .generic_string();
             }
             std::filesystem::create_directories(assets.resolve(name).parent_path());
@@ -2172,6 +2192,38 @@ function onUpdate(dt)
     self:translate(speed * dt, 0, 0)
 end
 )luau";
+            } else if (extension == ".rml") {
+                out << R"rml(<rml>
+  <head>
+    <title>New Canvas</title>
+  </head>
+  <body>
+    <div class="hud">
+      <h1>Canvas UI</h1>
+      <button>Continue</button>
+    </div>
+  </body>
+</rml>
+)rml";
+            } else if (extension == ".rcss") {
+                out << R"rcss(body {
+  margin: 0;
+  font-family: Roboto;
+  color: #ffffff;
+}
+
+.hud {
+  position: absolute;
+  left: 32px;
+  top: 28px;
+  padding: 18px 24px;
+  background-color: #18253dee;
+}
+
+button:hover {
+  background-color: #367bb8;
+}
+)rcss";
             }
             out.close();
             if (!out) {
@@ -2179,6 +2231,9 @@ end
             }
             selected = name;
             listingUntil_ = 0;
+            if (extension == ".rml" || extension == ".rcss") {
+                editScriptRequest = name;
+            }
         } catch (const std::exception& e) {
             assets.error = e.what();
         }

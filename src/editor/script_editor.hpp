@@ -21,7 +21,7 @@ class ScriptEditor {
         std::filesystem::path path;
         std::string saved;
         TextEditor editor;
-        bool dirty = false, needsCheck = true;
+        bool dirty = false, needsCheck = true, luau = true;
         double changedAt = 0;
         float diagnosticsExtraHeight = 0;
         std::vector<LuauRuntime::Diagnostic> diagnostics;
@@ -39,7 +39,8 @@ class ScriptEditor {
     bool& visible = panelOpen[3];
     bool exitDialog = false, exitReady = false;
     std::string error;
-    static constexpr std::size_t maxBytes = 64 * 1024;
+    static constexpr std::size_t maxScriptBytes = 64 * 1024;
+    static constexpr std::size_t maxUiAssetBytes = 4 * 1024 * 1024;
     struct ScriptFolder {
         std::map<std::string, ScriptFolder> folders;
         std::vector<std::string> files;
@@ -53,7 +54,7 @@ class ScriptEditor {
         const auto full = std::filesystem::weakly_canonical(assets.resolve(path));
         for (const auto& doc : documents) {
             if (doc->path == full && doc->dirty) {
-                error = "Save or close the modified script before renaming/deleting it.";
+                error = "Save or close the modified asset before renaming/deleting it.";
                 return;
             }
         }
@@ -61,7 +62,7 @@ class ScriptEditor {
         fileAction_ = {path, rename};
     }
     void drawScriptBrowser(const AssetManager& assets) {
-        ImGui::TextUnformatted("Scripts");
+        ImGui::TextUnformatted("Scripts and UI");
         ImGui::SameLine();
         const bool refresh = ImGui::SmallButton("Refresh");
         if (refresh || browserRoot != assets.root || ImGui::GetTime() - browserRefreshAt > 2) {
@@ -84,39 +85,43 @@ class ScriptEditor {
             try {
                 for (const auto& file : assets.files()) {
                     const auto ext = AssetManager::extension(file);
-                    if (ext != ".luau" && ext != ".lua" && ext != ".ls") {
+                    const bool isLuau = ext == ".luau" || ext == ".lua" || ext == ".ls";
+                    const bool isUiAsset = ext == ".rml" || ext == ".rcss";
+                    if (!isLuau && !isUiAsset) {
                         continue;
                     }
-                    const auto typeName = std::filesystem::path(file).stem().string();
-                    if (std::regex_match(typeName, std::regex("[A-Za-z_][A-Za-z0-9_]*"))) {
-                        std::vector<ScriptCompletion::Member> members;
-                        try {
-                            const auto sourcePath = assets.resolve(file);
-                            if (std::filesystem::file_size(sourcePath) <= maxBytes) {
-                                std::ifstream input(sourcePath, std::ios::binary);
-                                const std::string source{std::istreambuf_iterator<char>(input), {}};
-                                std::vector<LegacyExportField> fields;
-                                syncScriptExports(source, fields);
-                                for (const auto& f : fields) {
-                                    members.push_back(
-                                        {f.name, typeName + "." + f.name + ": " + f.type, f.type});
+                    if (isLuau) {
+                        const auto typeName = std::filesystem::path(file).stem().string();
+                        if (std::regex_match(typeName, std::regex("[A-Za-z_][A-Za-z0-9_]*"))) {
+                            std::vector<ScriptCompletion::Member> members;
+                            try {
+                                const auto sourcePath = assets.resolve(file);
+                                if (std::filesystem::file_size(sourcePath) <= maxScriptBytes) {
+                                    std::ifstream input(sourcePath, std::ios::binary);
+                                    const std::string source{std::istreambuf_iterator<char>(input), {}};
+                                    std::vector<LegacyExportField> fields;
+                                    syncScriptExports(source, fields);
+                                    for (const auto& f : fields) {
+                                        members.push_back(
+                                            {f.name, typeName + "." + f.name + ": " + f.type, f.type});
+                                    }
+                                    const std::regex function(
+                                        R"(\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)\n]*)\))");
+                                    for (std::sregex_iterator
+                                             it(source.begin(), source.end(), function),
+                                         end;
+                                         it != end;
+                                         ++it) {
+                                        members.push_back({(*it)[1],
+                                                           typeName + "." + (*it)[1].str() + "(" +
+                                                               (*it)[2].str() + ")",
+                                                           ""});
+                                    }
                                 }
-                                const std::regex function(
-                                    R"(\bfunction\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)\n]*)\))");
-                                for (std::sregex_iterator
-                                         it(source.begin(), source.end(), function),
-                                     end;
-                                     it != end;
-                                     ++it) {
-                                    members.push_back({(*it)[1],
-                                                       typeName + "." + (*it)[1].str() + "(" +
-                                                           (*it)[2].str() + ")",
-                                                       ""});
-                                }
+                            } catch (const std::exception&) {
                             }
-                        } catch (const std::exception&) {
+                            completionTypes.addProjectType(typeName, std::move(members));
                         }
-                        completionTypes.addProjectType(typeName, std::move(members));
                     }
                     auto* folder = &scriptTree;
                     const std::filesystem::path path(file);
@@ -153,7 +158,7 @@ class ScriptEditor {
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("%s", file.c_str());
                 }
-                if (ImGui::BeginPopupContextItem("Script file actions")) {
+                if (ImGui::BeginPopupContextItem("Document file actions")) {
                     treeSelection_ = file;
                     if (ImGui::MenuItem("Rename...", "F2")) {
                         requestFileAction(assets, file, true);
@@ -176,7 +181,7 @@ class ScriptEditor {
             }
         }
         if (scriptTree.folders.empty() && scriptTree.files.empty()) {
-            ImGui::TextDisabled("No scripts in this project");
+            ImGui::TextDisabled("No Luau scripts or RML/RCSS assets in this project");
         }
     }
     void complete(Document& doc, TextEditor::AutoCompleteState& state) {
@@ -279,16 +284,19 @@ class ScriptEditor {
     bool save(Document& doc) {
         try {
             const auto text = doc.editor.GetText();
-            if (text.size() > maxBytes) {
-                throw std::runtime_error("Script exceeds the 64 KiB runtime limit");
+            const auto limit = doc.luau ? maxScriptBytes : maxUiAssetBytes;
+            if (text.size() > limit) {
+                throw std::runtime_error(doc.luau
+                                             ? "Script exceeds the 64 KiB runtime limit"
+                                             : "RML/RCSS asset exceeds the 4 MiB editor limit");
             }
-            if (std::filesystem::file_size(doc.path) > maxBytes) {
+            if (std::filesystem::file_size(doc.path) > limit) {
                 throw std::runtime_error(
-                    "File changed externally beyond the script size limit; save cancelled");
+                    "File changed externally beyond its editor size limit; save cancelled");
             }
             std::ifstream current(doc.path, std::ios::binary);
             if (!current) {
-                throw std::runtime_error("Script was moved or deleted; save cancelled");
+                throw std::runtime_error("Asset was moved or deleted; save cancelled");
             }
             std::string disk{std::istreambuf_iterator<char>(current), {}};
             if (disk != doc.saved) {
@@ -301,7 +309,7 @@ class ScriptEditor {
             backup += ".editor-backup";
             if (std::filesystem::exists(temporary) || std::filesystem::exists(backup)) {
                 throw std::runtime_error(
-                    "Recovery file exists beside the script; resolve it before saving");
+                    "Recovery file exists beside the asset; resolve it before saving");
             }
             {
                 std::ofstream out(temporary, std::ios::binary);
@@ -309,7 +317,7 @@ class ScriptEditor {
                 out.close();
                 if (!out) {
                     std::filesystem::remove(temporary);
-                    throw std::runtime_error("Cannot write script");
+                    throw std::runtime_error("Cannot write asset");
                 }
             }
             std::filesystem::rename(doc.path, backup);
@@ -360,23 +368,27 @@ class ScriptEditor {
                 }
             }
             if (documents.size() >= 16) {
-                throw std::runtime_error("Close a script before opening more (16 tab limit)");
+                throw std::runtime_error("Close a document before opening more (16 tab limit)");
             }
-            if ((AssetManager::extension(canonical) != ".luau" &&
-                 AssetManager::extension(canonical) != ".lua" &&
-                 AssetManager::extension(canonical) != ".ls") ||
-                std::filesystem::file_size(canonical) > maxBytes) {
-                throw std::runtime_error("Select a Luau asset of at most 64 KiB");
+            const auto extension = AssetManager::extension(canonical);
+            const bool isLuau = extension == ".luau" || extension == ".lua" || extension == ".ls";
+            const bool isUiAsset = extension == ".rml" || extension == ".rcss";
+            const auto limit = isLuau ? maxScriptBytes : maxUiAssetBytes;
+            if ((!isLuau && !isUiAsset) || std::filesystem::file_size(canonical) > limit) {
+                throw std::runtime_error(
+                    "Select a Luau script (64 KiB max) or RML/RCSS asset (4 MiB max)");
             }
             auto doc = std::make_unique<Document>();
             doc->path = canonical;
             doc->id = ++nextId;
+            doc->luau = isLuau;
+            doc->needsCheck = isLuau;
             std::ifstream in(canonical, std::ios::binary);
             if (!in) {
-                throw std::runtime_error("Cannot read script");
+                throw std::runtime_error("Cannot read asset");
             }
             doc->saved = {std::istreambuf_iterator<char>(in), {}};
-            doc->editor.SetLanguage(TextEditor::LookupLanguage("Luau"));
+            doc->editor.SetLanguage(TextEditor::LookupLanguageByExtension(extension));
             doc->editor.SetTabSize(4);
             doc->editor.SetInsertSpacesOnTabs(true);
             doc->editor.SetAutoIndentEnabled(true);
@@ -388,17 +400,19 @@ class ScriptEditor {
             doc->editor.SetChangeCallback([pointer] {
                 pointer->dirty = pointer->editor.GetText() != pointer->saved;
                 ++pointer->revision;
-                pointer->needsCheck = true;
+                pointer->needsCheck = pointer->luau;
                 pointer->changedAt = ImGui::GetTime();
                 pointer->diagnostics.clear();
                 pointer->editor.ClearMarkers();
             });
-            TextEditor::AutoCompleteConfig completion;
-            completion.triggerCodePoints = ".:";
-            completion.callback = [this, pointer](TextEditor::AutoCompleteState& state) {
-                complete(*pointer, state);
-            };
-            doc->editor.SetAutoCompleteConfig(&completion);
+            if (doc->luau) {
+                TextEditor::AutoCompleteConfig completion;
+                completion.triggerCodePoints = ".:";
+                completion.callback = [this, pointer](TextEditor::AutoCompleteState& state) {
+                    complete(*pointer, state);
+                };
+                doc->editor.SetAutoCompleteConfig(&completion);
+            }
             selectId = doc->id;
             documents.push_back(std::move(doc));
             visible = true;
@@ -475,7 +489,8 @@ class ScriptEditor {
             }
         }
         for (auto& doc : documents) {
-            if (!checking.valid() && doc->needsCheck && ImGui::GetTime() - doc->changedAt > .6) {
+            if (doc->luau && !checking.valid() && doc->needsCheck &&
+                ImGui::GetTime() - doc->changedAt > .6) {
                 auto source = doc->editor.GetText();
                 doc->needsCheck = false;
                 const auto id = doc->id, revision = doc->revision;
@@ -504,7 +519,7 @@ class ScriptEditor {
                 ImGui::BeginChild("Script documents", {0, 0});
                 if (documents.empty()) {
                     ImGui::TextDisabled(
-                        "Select a script on the left. Ctrl+S saves; Ctrl+Space completes; Ctrl+F finds.");
+                        "Select a script or RML/RCSS asset. Ctrl+S saves; Ctrl+F finds; Luau also supports Ctrl+Space.");
                 }
                 if (ImGui::BeginTabBar("Scripts")) {
                     for (auto& doc : documents) {
@@ -539,16 +554,24 @@ class ScriptEditor {
                             if (ImGui::Button("Find / Replace")) {
                                 doc->editor.OpenFindReplaceWindow();
                             }
-                            ImGui::SameLine();
-                            if (ImGui::Button("Check")) {
-                                doc->needsCheck = true;
-                                doc->changedAt = 0;
+                            if (doc->luau) {
+                                ImGui::SameLine();
+                                if (ImGui::Button("Check")) {
+                                    doc->needsCheck = true;
+                                    doc->changedAt = 0;
+                                }
+                                ImGui::SameLine();
+                                ImGui::TextDisabled("%s",
+                                                    doc->needsCheck || checking.valid() ? "Checking…"
+                                                    : doc->diagnostics.empty()          ? "Compile OK"
+                                                                                       : "See diagnostics");
+                            } else {
+                                ImGui::SameLine();
+                                ImGui::TextDisabled("%s",
+                                                    AssetManager::extension(doc->path) == ".rml"
+                                                        ? "RmlUi document"
+                                                        : "RmlUi stylesheet");
                             }
-                            ImGui::SameLine();
-                            ImGui::TextDisabled("%s",
-                                                doc->needsCheck || checking.valid() ? "Checking…"
-                                                : doc->diagnostics.empty()          ? "Compile OK"
-                                                                           : "See diagnostics");
                             const float availableHeight = ImGui::GetContentRegionAvail().y;
                             const float dividerHeight = 5.f;
                             const float gap = ImGui::GetStyle().ItemSpacing.y;
@@ -556,10 +579,17 @@ class ScriptEditor {
                                                   2 * ImGui::GetStyle().WindowPadding.y + 2;
                             const float maximumErrors =
                                 std::max(oneLine, availableHeight - 60.f - dividerHeight - gap * 2);
-                            const float errorsHeight = std::clamp(
-                                oneLine + doc->diagnosticsExtraHeight, oneLine, maximumErrors);
-                            const float sourceHeight = std::max(
-                                1.f, availableHeight - errorsHeight - dividerHeight - gap * 2);
+                            const float errorsHeight = doc->luau
+                                                           ? std::clamp(oneLine +
+                                                                            doc->diagnosticsExtraHeight,
+                                                                        oneLine,
+                                                                        maximumErrors)
+                                                           : 0.f;
+                            const float sourceHeight = doc->luau
+                                                           ? std::max(1.f,
+                                                                      availableHeight - errorsHeight -
+                                                                          dividerHeight - gap * 2)
+                                                           : std::max(1.f, availableHeight);
                             ImGui::BeginChild(
                                 "Source area", {0, sourceHeight}, ImGuiChildFlags_Borders);
                             const bool sourceHovered =
@@ -596,44 +626,46 @@ class ScriptEditor {
                                 ImGui::PopFont();
                             }
                             ImGui::EndChild();
-                            ImGui::InvisibleButton(
-                                "Errors divider",
-                                {std::max(1.f, ImGui::GetContentRegionAvail().x), dividerHeight});
-                            if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
-                                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-                            }
-                            if (ImGui::IsItemActive()) {
-                                doc->diagnosticsExtraHeight =
-                                    std::clamp(errorsHeight - ImGui::GetIO().MouseDelta.y,
-                                               oneLine,
-                                               maximumErrors) -
-                                    oneLine;
-                            }
-                            if (ImGui::IsItemHovered()) {
-                                ImGui::SetTooltip(
-                                    "Drag to resize errors; double-click to collapse");
-                            }
-                            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-                                doc->diagnosticsExtraHeight = 0;
-                            }
-                            if (ImGui::BeginChild(
-                                    "Diagnostics", {0, errorsHeight}, ImGuiChildFlags_Borders)) {
-                                if (doc->diagnostics.empty()) {
-                                    ImGui::TextDisabled("No errors");
+                            if (doc->luau) {
+                                ImGui::InvisibleButton(
+                                    "Errors divider",
+                                    {std::max(1.f, ImGui::GetContentRegionAvail().x), dividerHeight});
+                                if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+                                    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
                                 }
-                                for (const auto& d : doc->diagnostics) {
-                                    const std::string label = std::to_string(d.row) + ":" +
-                                                              std::to_string(d.column) + " " +
-                                                              d.message;
-                                    if (ImGui::Selectable(label.c_str())) {
-                                        doc->editor.SetCursor(
-                                            {std::size_t(std::max(1, d.row) - 1),
-                                             std::size_t(std::max(1, d.column) - 1)});
-                                        doc->editor.SetFocus();
+                                if (ImGui::IsItemActive()) {
+                                    doc->diagnosticsExtraHeight =
+                                        std::clamp(errorsHeight - ImGui::GetIO().MouseDelta.y,
+                                                   oneLine,
+                                                   maximumErrors) -
+                                        oneLine;
+                                }
+                                if (ImGui::IsItemHovered()) {
+                                    ImGui::SetTooltip(
+                                        "Drag to resize errors; double-click to collapse");
+                                }
+                                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+                                    doc->diagnosticsExtraHeight = 0;
+                                }
+                                if (ImGui::BeginChild(
+                                        "Diagnostics", {0, errorsHeight}, ImGuiChildFlags_Borders)) {
+                                    if (doc->diagnostics.empty()) {
+                                        ImGui::TextDisabled("No errors");
+                                    }
+                                    for (const auto& d : doc->diagnostics) {
+                                        const std::string label = std::to_string(d.row) + ":" +
+                                                                  std::to_string(d.column) + " " +
+                                                                  d.message;
+                                        if (ImGui::Selectable(label.c_str())) {
+                                            doc->editor.SetCursor(
+                                                {std::size_t(std::max(1, d.row) - 1),
+                                                 std::size_t(std::max(1, d.column) - 1)});
+                                            doc->editor.SetFocus();
+                                        }
                                     }
                                 }
+                                ImGui::EndChild();
                             }
-                            ImGui::EndChild();
                             ImGui::EndTabItem();
                         }
                         if (!keep) {
@@ -654,12 +686,12 @@ class ScriptEditor {
             closeId = 0;
         }
         if (closeId || exitDialog) {
-            ImGui::OpenPopup("Unsaved script changes");
+            ImGui::OpenPopup("Unsaved document changes");
         }
         if (ImGui::BeginPopupModal(
-                "Unsaved script changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted(exitDialog ? "Save script buffers before exiting?"
-                                              : "Save this script before closing?");
+                "Unsaved document changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted(exitDialog ? "Save document buffers before exiting?"
+                                              : "Save this document before closing?");
             ImGui::BeginDisabled(!allowEdits);
             auto finish = [&] {
                 if (exitDialog) {

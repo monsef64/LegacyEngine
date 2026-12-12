@@ -14,6 +14,7 @@
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 #include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/EventListener.h>
+#include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/Log.h>
 #include <RmlUi/Core/Types.h>
@@ -21,6 +22,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdio>
@@ -31,6 +33,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <set>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -49,18 +52,42 @@ struct RmlFile {
 
 class GameplayRmlFileInterface final : public Rml::FileInterface {
     const AssetManager* assets_ = nullptr;
+    std::filesystem::path assetRoot_;
+    std::set<std::string> openedPaths_;
 
   public:
     void setAssets(const AssetManager& assets) {
+        if (assetRoot_ != assets.root) {
+            assetRoot_ = assets.root;
+            openedPaths_.clear();
+        }
         assets_ = &assets;
     }
 
+    const std::set<std::string>& openedPaths() const {
+        return openedPaths_;
+    }
+
+    void clearOpenedPaths() {
+        openedPaths_.clear();
+    }
+
     Rml::FileHandle Open(const Rml::String& path) override {
-        if (!assets_ || !gameplayUIImagePathValid(path)) {
+        if (!assets_) {
             return Rml::FileHandle{};
         }
+        std::string relative = path;
+        if (relative.size() > 1 && relative.front() == '/' && relative[1] != '/') {
+            relative.erase(relative.begin());
+        }
+        if (!gameplayUIImagePathValid(relative)) {
+            return Rml::FileHandle{};
+        }
+        if (openedPaths_.count(relative) || openedPaths_.size() < 4096) {
+            openedPaths_.insert(relative);
+        }
         try {
-            const auto resolved = assets_->resolve(path);
+            const auto resolved = assets_->resolve(relative);
             auto file = std::make_unique<RmlFile>();
             file->bytes = readAssetBytes(resolved, maxRmlFileBytes);
             return reinterpret_cast<Rml::FileHandle>(file.release());
@@ -123,6 +150,19 @@ class GameplayRmlFileInterface final : public Rml::FileInterface {
 
 class GameplayRmlSystemInterface final : public SystemInterface_SDL {
   public:
+    void JoinPath(Rml::String& translatedPath,
+                  const Rml::String& documentPath,
+                  const Rml::String& path) override {
+        // The default RmlUi implementation strips one leading slash from every
+        // absolute path. Preserve protocol-relative URLs so the asset-only file
+        // interface can reject them instead of resolving //host/file inside Assets.
+        if (path.size() > 1 && path[0] == '/' && path[1] == '/') {
+            translatedPath = path;
+            return;
+        }
+        Rml::SystemInterface::JoinPath(translatedPath, documentPath, path);
+    }
+
     bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
         if (type <= Rml::Log::LT_ASSERT) {
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "RmlUi: %s", message.c_str());
@@ -380,6 +420,13 @@ std::uint64_t documentSignature(const World& world,
     hashValue(hash, targetHeight);
     hashValue(hash, layoutWidth);
     hashValue(hash, layoutHeight);
+    world.eachReadOnly<Canvas>([&](Entity entity, const Canvas& canvas) {
+        hashValue(hash, entity.index);
+        hashValue(hash, entity.generation);
+        hashValue(hash, canvas.enabled);
+        hashString(hash, canvas.rml);
+        hashString(hash, canvas.rcss);
+    });
     world.eachReadOnly<GameplayUI>([&](Entity entity, const GameplayUI& canvas) {
         hashValue(hash, entity.index);
         hashValue(hash, entity.generation);
@@ -472,6 +519,58 @@ std::string htmlEscape(const std::string& text) {
     }
     return result;
 }
+
+bool addCanvasStylesheet(std::string& markup, const std::string& stylesheet) {
+    if (stylesheet.empty()) {
+        return true;
+    }
+    const std::string link = "<link type=\"text/rcss\" href=\"/" + htmlEscape(stylesheet) +
+                             "\" />";
+    std::string lower(markup);
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    auto findTag = [&](const std::string& tag, std::size_t begin = 0) {
+        const std::string needle = "<" + tag;
+        std::size_t at = begin;
+        while ((at = lower.find(needle, at)) != std::string::npos) {
+            const auto after = at + needle.size();
+            if (after == lower.size() || lower[after] == '>' || lower[after] == '/' ||
+                std::isspace(static_cast<unsigned char>(lower[after]))) {
+                return at;
+            }
+            at = after;
+        }
+        return std::string::npos;
+    };
+    const auto closeHead = lower.find("</head");
+    if (closeHead != std::string::npos) {
+        const auto closeEnd = lower.find('>', closeHead + 6);
+        if (closeEnd != std::string::npos) {
+            markup.insert(closeHead, link);
+            return true;
+        }
+    }
+    const auto openHead = findTag("head");
+    if (openHead != std::string::npos) {
+        const auto openEnd = lower.find('>', openHead + 5);
+        if (openEnd != std::string::npos && lower[openEnd - 1] != '/') {
+            markup.insert(openEnd + 1, link);
+            return true;
+        }
+    }
+    const auto root = findTag("rml");
+    if (root == std::string::npos) {
+        return false;
+    }
+    const auto rootEnd = lower.find('>', root + 4);
+    if (rootEnd == std::string::npos || lower[rootEnd - 1] == '/') {
+        return false;
+    }
+    markup.insert(rootEnd + 1, "<head>" + link + "</head>");
+    return true;
+}
+
 std::string cssStringEscape(const std::string& text) {
     static constexpr char hex[] = "0123456789abcdef";
     std::string result;
@@ -775,8 +874,12 @@ struct GameplayUIRuntime::Impl {
     GlobalRml* global = nullptr;
     Rml::Context* context = nullptr;
     Rml::ElementDocument* document = nullptr;
+    std::vector<Rml::ElementDocument*> assetDocuments;
     std::string contextName;
     std::uint64_t signature = 0;
+    std::uint64_t canvasAssetSignature = 0;
+    std::filesystem::path watchedAssetRoot;
+    std::chrono::steady_clock::time_point assetCheckAt{};
     int width = 0, height = 0;
     float layoutWidth = 0, layoutHeight = 0;
     World* world = nullptr;
@@ -799,6 +902,7 @@ struct GameplayUIRuntime::Impl {
             Rml::RemoveContext(contextName);
             context = nullptr;
             document = nullptr;
+            assetDocuments.clear();
         }
         if (global) {
             releaseRml();
@@ -808,7 +912,12 @@ struct GameplayUIRuntime::Impl {
 
     bool hasVisibleElements(World& targetWorld) const {
         bool result = false;
-        targetWorld.each<GameplayUI>([&](Entity, const GameplayUI& canvas) {
+        targetWorld.eachReadOnly<Canvas>([&](Entity, const Canvas& canvas) {
+            result = result ||
+                     (canvas.enabled && !canvas.rml.empty() &&
+                      canvasAssetPathValid(canvas.rml, ".rml"));
+        });
+        targetWorld.eachReadOnly<GameplayUI>([&](Entity, const GameplayUI& canvas) {
             result = result || std::any_of(canvas.elements.begin(), canvas.elements.end(),
                                            [](const auto& element) { return element.visible; });
         });
@@ -840,14 +949,119 @@ struct GameplayUIRuntime::Impl {
         return context != nullptr;
     }
 
+    bool hasLegacyVisibleElements(World& targetWorld) const {
+        bool result = false;
+        targetWorld.eachReadOnly<GameplayUI>([&](Entity, const GameplayUI& canvas) {
+            result = result || std::any_of(canvas.elements.begin(), canvas.elements.end(),
+                                           [](const auto& element) { return element.visible; });
+        });
+        return result;
+    }
+
+    std::uint64_t checkCanvasAssetFiles(World& targetWorld, const AssetManager& targetAssets) {
+        const auto now = std::chrono::steady_clock::now();
+        if (watchedAssetRoot == targetAssets.root &&
+            now - assetCheckAt < std::chrono::milliseconds(300)) {
+            return canvasAssetSignature;
+        }
+        watchedAssetRoot = targetAssets.root;
+        assetCheckAt = now;
+        std::uint64_t hash = 14695981039346656037ull;
+        const bool packaged = bool(targetAssets.runtimeBacking());
+        hashValue(hash, packaged);
+        auto addAsset = [&](const std::string& path) {
+            hashString(hash, path);
+            if (path.empty() || packaged) {
+                return;
+            }
+            try {
+                const auto file = assetContainerPath(targetAssets.resolve(path));
+                std::error_code error;
+                const auto size = std::filesystem::file_size(file, error);
+                const bool exists = !error;
+                hashValue(hash, exists);
+                if (exists) {
+                    hashValue(hash, size);
+                    const auto stamp = std::filesystem::last_write_time(file, error);
+                    const bool hasStamp = !error;
+                    hashValue(hash, hasStamp);
+                    if (hasStamp) {
+                        const auto ticks = stamp.time_since_epoch().count();
+                        hashValue(hash, ticks);
+                    }
+                }
+            } catch (...) {
+                const bool exists = false;
+                hashValue(hash, exists);
+            }
+        };
+        targetWorld.eachReadOnly<Canvas>([&](Entity, const Canvas& canvas) {
+            if (canvas.enabled) {
+                addAsset(canvas.rml);
+                addAsset(canvas.rcss);
+            }
+        });
+        if (global) {
+            for (const auto& path : global->files.openedPaths()) {
+                addAsset(path);
+            }
+        }
+        canvasAssetSignature = hash;
+        return hash;
+    }
+
+    void loadCanvasDocuments(World& targetWorld, const AssetManager& targetAssets) {
+        targetWorld.eachReadOnly<Canvas>([&](Entity entity, const Canvas& canvas) {
+            if (!canvas.enabled || canvas.rml.empty()) {
+                return;
+            }
+            try {
+                if (!canvasAssetPathValid(canvas.rml, ".rml") ||
+                    !canvasAssetPathValid(canvas.rcss, ".rcss")) {
+                    throw std::runtime_error("Canvas expects project-relative .rml and .rcss assets");
+                }
+                const auto bytes = readAssetBytes(targetAssets.resolve(canvas.rml), maxRmlFileBytes);
+                std::string markup(bytes.begin(), bytes.end());
+                if (markup.find('\0') != std::string::npos) {
+                    throw std::runtime_error("RML documents cannot contain NUL bytes");
+                }
+                if (!addCanvasStylesheet(markup, canvas.rcss)) {
+                    throw std::runtime_error("The RML document has no <rml> root for the assigned stylesheet");
+                }
+                auto* loaded = context->LoadDocumentFromMemory(markup, canvas.rml);
+                if (!loaded) {
+                    throw std::runtime_error("RmlUi could not parse the assigned document");
+                }
+                loaded->Show();
+                assetDocuments.push_back(loaded);
+            } catch (const std::exception& error) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                             "Canvas %u could not load '%s': %s",
+                             unsigned(entity.index),
+                             canvas.rml.c_str(),
+                             error.what());
+            } catch (...) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                             "Canvas %u could not load '%s'",
+                             unsigned(entity.index),
+                             canvas.rml.c_str());
+            }
+        });
+    }
+
     void unloadDocument() {
         checkboxState.clear();
         sliderState.clear();
-        if (document && context) {
-            context->UnloadDocument(document);
+        if (context && (document || !assetDocuments.empty())) {
+            context->UnloadAllDocuments();
             document = nullptr;
+            assetDocuments.clear();
             needsUpdate = true;
             context->Update();
+            Rml::Factory::ClearStyleSheetCache();
+        }
+        if (globalRml) {
+            globalRml->files.clearOpenedPaths();
         }
         signature = 0;
     }
@@ -899,41 +1113,39 @@ struct GameplayUIRuntime::Impl {
             std::max(.1f, std::sqrt(std::max(.0001f, ratioX * ratioY))));
 
         if (!hasVisibleElements(targetWorld)) {
-            if (document) {
-                unloadDocument();
-                context->Update();
-            }
+            unloadDocument();
             return false;
         }
-        const auto nextSignature = documentSignature(
+        auto nextSignature = documentSignature(
             targetWorld, targetAssets.root, width, height, layoutWidth, layoutHeight);
-        if (!document || signature != nextSignature) {
-            context->UnloadAllDocuments();
-            document = nullptr;
-            context->Update();
-            checkboxState.clear();
-            sliderState.clear();
-            const auto markup = buildDocument(
-                targetWorld, layoutWidth, layoutHeight, width, height);
-            document = context->LoadDocumentFromMemory(markup, "GameplayUI.rml");
-            if (!document) {
-                signature = 0;
-                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                             "RmlUi could not parse the generated gameplay UI document");
-                return false;
-            }
-            document->AddEventListener("click", &eventBridge);
-            targetWorld.eachReadOnly<GameplayUI>([&](Entity entity, const GameplayUI& canvas) {
-                for (const auto& element : canvas.elements) {
-                    if (!element.visible || element.type != GameplayUIType::Slider) {
-                        continue;
-                    }
-                    if (auto* control = document->GetElementById(controlId(entity, element.id))) {
-                        control->AddEventListener("change", &eventBridge);
-                    }
+        const auto filesSignature = checkCanvasAssetFiles(targetWorld, targetAssets);
+        hashValue(nextSignature, filesSignature);
+        if (signature != nextSignature) {
+            unloadDocument();
+            if (hasLegacyVisibleElements(targetWorld)) {
+                const auto markup = buildDocument(
+                    targetWorld, layoutWidth, layoutHeight, width, height);
+                document = context->LoadDocumentFromMemory(markup, "GameplayUI.rml");
+                if (!document) {
+                    signature = 0;
+                    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+                                 "RmlUi could not parse the generated gameplay UI document");
+                    return false;
                 }
-            });
-            document->Show();
+                document->AddEventListener("click", &eventBridge);
+                targetWorld.eachReadOnly<GameplayUI>([&](Entity entity, const GameplayUI& canvas) {
+                    for (const auto& element : canvas.elements) {
+                        if (!element.visible || element.type != GameplayUIType::Slider) {
+                            continue;
+                        }
+                        if (auto* control = document->GetElementById(controlId(entity, element.id))) {
+                            control->AddEventListener("change", &eventBridge);
+                        }
+                    }
+                });
+                document->Show();
+            }
+            loadCanvasDocuments(targetWorld, targetAssets);
             signature = nextSignature;
             needsUpdate = true;
         }
@@ -942,7 +1154,7 @@ struct GameplayUIRuntime::Impl {
             context->Update();
             needsUpdate = false;
         }
-        return document != nullptr;
+        return document != nullptr || !assetDocuments.empty();
     }
 
     void syncDynamic(World& targetWorld) {
@@ -1143,6 +1355,9 @@ bool GameplayUIRuntime::capturesPointer(World& world,
             return true;
         }
     }
+    if (impl_ && impl_->context && impl_->world == &world && impl_->context->IsMouseInteracting()) {
+        return true;
+    }
     return hitTest(world, x, y, layoutWidth, layoutHeight).valid();
 }
 
@@ -1328,13 +1543,14 @@ bool GameplayUIRuntime::processEvent(World& world,
     if (!isMouse && !isKey) {
         return false;
     }
-    if (!target.inputEnabled) {
-        if (isMouse || event.type == SDL_EVENT_KEY_UP) {
-            context->ProcessMouseLeave();
-            impl_->pointerInside = false;
-            pressed_ = {};
-            SDL_CaptureMouse(false);
-        }
+    if (isMouse && !target.inputEnabled) {
+        context->ProcessMouseLeave();
+        impl_->pointerInside = false;
+        pressed_ = {};
+        SDL_CaptureMouse(false);
+        return false;
+    }
+    if (isKey && !target.keyboardEnabled) {
         return false;
     }
 

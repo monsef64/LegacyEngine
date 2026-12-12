@@ -163,6 +163,13 @@ inline std::string sceneSignature(World& world,
                 scalar(element.maximum);
             }
         });
+        component(e, Canvas{}, [&](const Canvas& canvas) {
+            scalar(canvas.enabled);
+            for (const auto* path : {&canvas.rml, &canvas.rcss}) {
+                scalar(path->size());
+                result += *path;
+            }
+        });
         component(e, ObjectTag{}, [&](const ObjectTag& t) {
             scalar(t.value.size());
             result += t.value;

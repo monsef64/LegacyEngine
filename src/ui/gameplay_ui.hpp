@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -78,6 +79,35 @@ inline bool gameplayUIImagePathValid(const std::string& path) {
     return true;
 }
 
+inline bool canvasAssetPathValid(const std::string& path, const std::string& expectedExtension) {
+    if (path.empty()) {
+        return true;
+    }
+    if (!gameplayUIImagePathValid(path)) {
+        return false;
+    }
+    const auto dot = path.find_last_of('.');
+    if (dot == std::string::npos) {
+        return false;
+    }
+    std::string extension = path.substr(dot);
+    for (char& c : extension) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return extension == expectedExtension;
+}
+
+// Project asset references for a screen-space Canvas. The assigned RML is loaded
+// by RmlUi at runtime; an optional RCSS asset is linked after the document's own
+// head styles so its declarations can override them.
+struct Canvas {
+    bool enabled = true;
+    std::string rml;
+    std::string rcss;
+};
+
+// Legacy element-based UI retained for loading existing scenes. New UI is authored
+// in .rml/.rcss assets assigned through Canvas.
 struct GameplayUI {
     int width = 1280;
     int height = 720;

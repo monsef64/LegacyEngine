@@ -260,6 +260,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             uiTarget.viewWidth = uiTarget.layoutWidth;
             uiTarget.viewHeight = uiTarget.layoutHeight;
             uiTarget.inputEnabled = input.enabled && input.mouseEnabled && !input.mouseLocked;
+            uiTarget.keyboardEnabled = input.enabled && !input.mouseLocked;
             uiTarget.emitEvents = true;
             if (gameplayUI.processEvent(world, assets, event, uiTarget)) {
                 if (event.type == SDL_EVENT_KEY_DOWN) {

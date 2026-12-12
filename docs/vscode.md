@@ -60,5 +60,6 @@ configuration. See the [companion README](../extensions/legacyengine-luau/README
 Native definition analysis and runtime overrides were manually verified. Interactive
 VS Code installation, completion UI and reload behavior still need desktop checks.
 The separate `LegacyScriptCheck` tool compiles unchanged source but does not perform
-semantic API/type analysis. Gameplay UI events use existing `on`/`off`/`emit`
-bindings; runtime source evaluation and pre-quit APIs remain absent.
+semantic API/type analysis. Legacy generated-UI events use existing `on`/`off`/`emit`
+bindings; arbitrary RML Canvas elements have no Luau event bridge. Runtime source
+evaluation and pre-quit APIs remain absent.

@@ -1,60 +1,76 @@
-# Gameplay UI Designer
+# Canvas UI assets
 
-LegacyEngine stores screen-space gameplay UI with each scene and renders it with
-RmlUi in editor Play mode and exported games. Open **Windows → UI Designer**
-to create a UI Canvas. Its **2D Mode** is the authoring view; **3D Mode** hides the
-canvas in the editor without changing how the game renders it.
+Create a screen-space UI with the **Canvas** component instead of the removed UI
+Designer. Assign a `.rml` document and, optionally, a `.rcss` stylesheet from the
+project's `Assets` folder. The component is saved with the scene, participates in
+undo/redo, and can be disabled without removing its asset assignments.
 
-## Designing a canvas
+The editor's **Game** view renders enabled Canvas documents as a live preview in
+Edit mode and while playing. The same documents render over the active Game camera
+in the exported player. The preview is screen-space; it does not appear in the
+Scene camera. In Edit mode, pointer input over the Game image is routed to RmlUi,
+and keyboard input is routed while the Game view is focused. This previews hover
+and native form controls only: it does not start scripts or emit gameplay events.
+Add the Canvas component from Inspector > **Add Component**.
 
-Choose a reference width and height, or use **Match Game** / **Match Screen** to
-size the canvas to the current game view or display. Drag Panel, Text, Button,
-Checkbox, or Slider from the palette onto the canvas. Select an element in the
-canvas or hierarchy to edit its name, text, type, anchor, position, size, colors,
-font size, visibility, enabled/input-blocking state, value, and event names.
-An optional background image path is relative to the project's `Assets` directory;
-images are decoded by the engine and can also be embedded in an exported game package.
+## Author RML and RCSS
 
-The nine anchors are left-top, left-middle, left-bottom, middle-top, center,
-middle-bottom, right-top, right-middle, and right-bottom. Position is an offset
-from the selected anchor in the canvas reference coordinates. Canvas elements are
-saved with the scene and participate in editor undo/redo.
+The integrated Script Editor can open `.rml` and `.rcss` assets. Double-click one
+in Assets or use its context menu. New RML and RCSS files can also be created from
+Assets > **Create**. These are text assets, not Luau scripts: the editor provides
+syntax highlighting and save/undo, but does not run a script or add a Luau event
+bridge to arbitrary RML elements.
 
-The canvas preview is visible in the editor only while its mode is 2D. It is not a
-world-space canvas. Gameplay UI renders over the Game view while playing and in
-the standalone exported player, regardless of the editor preview mode.
+A minimal document might look like:
 
-## Luau events
-
-The UI Designer's event fields use LegacyEngine's queued `on` / `off` / `emit`
-event system. A button's default click event is `ui.clicked`; checkboxes and
-sliders also emit `ui.changed`. Interactive elements emit `ui.entered` on hover
-and `ui.left` when the pointer leaves. Event names can be changed or cleared on
-individual elements.
-
-Each UI event callback receives the element's numeric ID and name. Change events
-also receive the checkbox boolean or slider number; click events for checkboxes
-and sliders receive the current value as a third argument. For example:
-
-```lua
-local clickToken
-
-function onStart()
-    clickToken = on("ui.clicked", function(elementId, elementName, value)
-        print("UI clicked", elementId, elementName, value)
-    end)
-
-    on("ui.changed", function(elementId, elementName, value)
-        print("UI changed", elementName, value)
-    end)
-end
-
-function onDestroy()
-    if clickToken then off(clickToken) end
-end
+```xml
+<rml>
+  <head>
+    <title>HUD</title>
+  </head>
+  <body>
+    <div id="hud">
+      <h1>Mission Control</h1>
+      <button>Continue</button>
+    </div>
+  </body>
+</rml>
 ```
 
-Callbacks are queued and delivered through the normal Luau event pump; they do not
-run inside the renderer. A UI element with **Blocks game input** enabled prevents
-its pointer interaction from also triggering 3D mouse-picking callbacks. The
-Debug Console remains a read-only diagnostics panel, not an interpreter.
+The optional component stylesheet is linked to the document after its existing
+head styles, so matching RCSS rules can override those declarations:
+
+```css
+body {
+  margin: 0;
+  font-family: Roboto;
+  color: #ffffff;
+}
+
+#hud {
+  position: absolute;
+  left: 32px;
+  top: 28px;
+  padding: 18px 24px;
+  background-color: #18253dee;
+}
+
+button:hover {
+  background-color: #367bb8;
+}
+```
+
+## Asset paths and exports
+
+Canvas document and stylesheet assignments are project-relative paths. Resource
+URLs within an RML or RCSS file resolve relative to the file that declares them;
+a leading `/` denotes the project `Assets` root. For example, an RML file in
+`UI/Menu/` can link `../Shared/menu.rcss`, while `/Fonts/menu.ttf` refers to a
+root-level asset. The assigned RCSS field is resolved from the asset root.
+
+Export dependency collection follows RML/RCSS references such as linked stylesheets,
+images and `url(...)` values, so referenced files are included with the scene. Keep
+resources inside `Assets` and use ordinary project-relative paths.
+
+The built-in UI from older scenes is still loaded for backward compatibility, but
+its former UI Designer is no longer available. New screens should use Canvas assets.

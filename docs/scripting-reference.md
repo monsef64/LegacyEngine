@@ -59,9 +59,9 @@ Language Server without rewriting scripts.
 
 ## Scope and verification
 
-Gameplay UI is a scene-persistent screen-space system with queued Luau events;
-runtime source evaluation and pre-quit interception remain excluded. See the
-[UI Designer guide](game-ui.md). The following catalog is the completion surface,
+Canvas UI is a scene-persistent screen-space system authored from RML/RCSS
+assets; runtime source evaluation and pre-quit interception remain excluded. See
+the [Canvas UI guide](game-ui.md). The following catalog is the completion surface,
 not a completed binding-parity or platform-runtime audit. The native walkthrough
 covers execution, overrides, references, tasks/events and serialization; desktop
 checks remain separate.
