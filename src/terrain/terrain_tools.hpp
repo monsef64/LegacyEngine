@@ -241,36 +241,30 @@ inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
     hit = origin + direction * nearest;
     return true;
 }
-inline int nearestSurfaceSample(const Data& d, float x, float z) {
+struct SurfaceTriangle {
+    std::array<int, 3> indices{};
+    std::array<float, 3> weights{};
+};
+inline bool surfaceTriangle(const Data& d, float x, float z, SurfaceTriangle& result) {
     if (d.resolution < 2 || !contains(d, x, z)) {
-        return -1;
+        return false;
     }
     const int last = d.resolution - 1;
     const float cell = d.size / last;
     const Vec3 query{x, 0, z};
-    auto nearest = [&](const std::array<int, 3>& indices, const std::array<float, 3>& weights) {
-        int result = -1;
-        float distanceSquared = std::numeric_limits<float>::infinity();
-        for (int i = 0; i < 3; ++i) {
-            if (weights[i] <= 1e-5f) {
-                continue;
-            }
-            const auto sample = point(d, indices[i] % d.resolution, indices[i] / d.resolution);
-            const float dx = sample.x - x, dz = sample.z - z;
-            const float candidate = dx * dx + dz * dz;
-            if (candidate < distanceSquared) {
-                distanceSquared = candidate;
-                result = indices[i];
-            }
-        }
-        return result;
-    };
-    auto triangle = [&](Vec3 a, Vec3 b, Vec3 c, int ia, int ib, int ic, int& result) {
+    auto triangle = [&](Vec3 a, Vec3 b, Vec3 c, int ia, int ib, int ic) {
         float wa = 0, wb = 0, wc = 0;
         if (!barycentricXZ(query, a, b, c, wa, wb, wc)) {
             return false;
         }
-        result = nearest({ia, ib, ic}, {wa, wb, wc});
+        const std::array<float, 3> weights{
+            std::max(0.f, wa), std::max(0.f, wb), std::max(0.f, wc)};
+        const float sum = weights[0] + weights[1] + weights[2];
+        if (sum <= 1e-8f) {
+            return false;
+        }
+        result.indices = {ia, ib, ic};
+        result.weights = {weights[0] / sum, weights[1] / sum, weights[2] / sum};
         return true;
     };
     auto sampleCell = [&](int ix, int iz) {
@@ -278,36 +272,52 @@ inline int nearestSurfaceSample(const Data& d, float x, float z) {
                    e = point(d, ix + 1, iz + 1);
         const int ia = iz * d.resolution + ix, ib = ia + 1, ic = ia + d.resolution,
                   ie = ic + 1;
-        int result = -1;
-        if (triangle(a, c, b, ia, ic, ib, result) || triangle(b, c, e, ib, ic, ie, result)) {
-            return result;
-        }
-        return -1;
+        return triangle(a, c, b, ia, ic, ib) || triangle(b, c, e, ib, ic, ie);
     };
     // Match intersect(): test the warped perimeter strips before the regular
     // interior, so a hit on a stretched corner maps to that same surface cell.
     for (int ix = 0; ix < last; ++ix) {
         for (int iz : {0, last - 1}) {
-            const int sample = sampleCell(ix, iz);
-            if (sample >= 0) {
-                return sample;
+            if (sampleCell(ix, iz)) {
+                return true;
             }
         }
     }
     for (int iz = 1; iz < last - 1; ++iz) {
         for (int ix : {0, last - 1}) {
-            const int sample = sampleCell(ix, iz);
-            if (sample >= 0) {
-                return sample;
+            if (sampleCell(ix, iz)) {
+                return true;
             }
         }
     }
     if (last <= 2 || x < cell || x > d.size - cell || z < cell || z > d.size - cell) {
-        return -1;
+        return false;
     }
     const int ix = std::clamp(int(x / cell), 1, last - 2);
     const int iz = std::clamp(int(z / cell), 1, last - 2);
     return sampleCell(ix, iz);
+}
+inline int nearestSurfaceSample(const Data& d, float x, float z) {
+    SurfaceTriangle surface;
+    if (!surfaceTriangle(d, x, z, surface)) {
+        return -1;
+    }
+    int result = -1;
+    float distanceSquared = std::numeric_limits<float>::infinity();
+    for (int i = 0; i < 3; ++i) {
+        if (surface.weights[i] <= 1e-5f) {
+            continue;
+        }
+        const auto sample =
+            point(d, surface.indices[i] % d.resolution, surface.indices[i] / d.resolution);
+        const float dx = sample.x - x, dz = sample.z - z;
+        const float candidate = dx * dx + dz * dz;
+        if (candidate < distanceSquared) {
+            distanceSquared = candidate;
+            result = surface.indices[i];
+        }
+    }
+    return result;
 }
 inline void brush(Terrain& terrain,
                   Vec3 center,
@@ -330,9 +340,25 @@ inline void brush(Terrain& terrain,
     if (tool == 2) {
         original = d.heights;
     }
+    SurfaceTriangle hitTriangle;
+    const bool hasHitTriangle =
+        tool < 2 && surfaceTriangle(d, center.x, center.z, hitTriangle);
+    std::array<float, 3> hitTriangleHeights{};
+    if (hasHitTriangle) {
+        for (int i = 0; i < 3; ++i) {
+            hitTriangleHeights[i] = d.heights[hitTriangle.indices[i]];
+        }
+    }
     bool changed = false;
     int minX = n, minZ = n, maxX = -1, maxZ = -1, nearestIndex = -1;
     float nearestDistanceSquared = std::numeric_limits<float>::infinity();
+    auto noteChanged = [&](int x, int z) {
+        changed = true;
+        minX = std::min(minX, x);
+        minZ = std::min(minZ, z);
+        maxX = std::max(maxX, x);
+        maxZ = std::max(maxZ, z);
+    };
     auto applySample = [&](int x, int z, float weight) {
         const float amount = strength * dt * weight;
         const int i = z * n + x;
@@ -366,11 +392,7 @@ inline void brush(Terrain& terrain,
             sampleChanged = old != d.heights[i];
         }
         if (sampleChanged) {
-            changed = true;
-            minX = std::min(minX, x);
-            minZ = std::min(minZ, z);
-            maxX = std::max(maxX, x);
-            maxZ = std::max(maxZ, z);
+            noteChanged(x, z);
         }
     };
     // Corner extensions can stretch the outer cells well beyond the unwarped
@@ -392,10 +414,33 @@ inline void brush(Terrain& terrain,
             applySample(x, z, brushWeight(shape, dx / radius, dz / radius, falloff));
         }
     }
-    if (nearestIndex >= 0 && contains(d, center.x, center.z)) {
-        // A stretched corner cell can have unrelated grid vertices within the
-        // brush disk while none of the vertices on the hit surface is close
-        // enough to edit it. Fall back to a sample from the actual hit triangle.
+    if (hasHitTriangle) {
+        // A coarse or stretched cell may have no vertex close enough to receive
+        // the normal brush weight. Correct the hit triangle by the missing
+        // interpolated delta so the terrain under the cursor still raises or
+        // lowers gradually from its current height, without snapping to a base.
+        float interpolatedDelta = 0;
+        for (int i = 0; i < 3; ++i) {
+            interpolatedDelta += hitTriangle.weights[i] *
+                                 (d.heights[hitTriangle.indices[i]] - hitTriangleHeights[i]);
+        }
+        const float direction = tool == 0 ? 1.f : -1.f;
+        const float targetDelta =
+            direction * strength * dt * brushWeight(shape, 0.f, 0.f, falloff);
+        const float correction = targetDelta - interpolatedDelta;
+        if (direction * correction > 1e-6f) {
+            for (const int index : hitTriangle.indices) {
+                const float old = d.heights[index];
+                d.heights[index] = std::clamp(old + correction, -10000.f, 10000.f);
+                if (old != d.heights[index]) {
+                    noteChanged(index % n, index / n);
+                }
+            }
+        }
+    }
+    if (nearestIndex >= 0 && contains(d, center.x, center.z) && !hasHitTriangle) {
+        // Non-height tools keep the fallback sample for stretched corner cells;
+        // Raise and Lower use the full hit-triangle correction above instead.
         int fallbackIndex = nearestSurfaceSample(d, center.x, center.z);
         if (fallbackIndex < 0) {
             fallbackIndex = nearestIndex;

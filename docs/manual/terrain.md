@@ -13,9 +13,10 @@ CPU validation covers corner geometry, old edge-format migration, terrain pickin
    a cyan perimeter corner; each corner moves independently and interpolates its
    displacement along its two adjacent boundaries. The other corners stay fixed,
    folded cells are prevented, and all created perimeter strips remain sculptable.
-   If a large corner move stretches a cell wider than the brush radius, the stroke
-   still edits a sample on the hit triangle, even if unrelated perimeter vertices
-   happen to fall inside the brush disk.
+   Raise/Lower preserve their full gradual height change at the cursor when resize
+   or a corner move makes sample spacing wider than the brush radius; they start
+   from the current height rather than snapping to a baseline. Other brushes still
+   map stretched-cell fallback edits to a sample on the hit triangle.
 4. Configure four material layers with `.mat` assets, or direct albedo/normal-map
    images. Each layer has tint, tiling and normal strength. When a material is
    selected, its albedo, normal map, color, strength and X/Y tiling are used;
@@ -72,6 +73,9 @@ vertical walls and caves require separate meshes.
   four paint layers and brush controls, including strokes at grid/chunk edges.
   Move a corner far enough to stretch the outer cells, then use a small Raise and
   Paint brush midway through the added area; both strokes must change terrain data.
+  Raise at a known point and verify its height changes by the configured strength
+  times the frame delta, starting from the current height. Repeat after resizing
+  until grid spacing is wider than the brush radius.
 - Release each stroke, undo and redo. Each drag should be one history step.
   Undo/redo imports, flat replacement and material edits. Save again after undo
   to persist the restored data; history does not undo filesystem writes.
