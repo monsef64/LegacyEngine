@@ -4,9 +4,10 @@
 #include <map>
 #include <vector>
 
-// Validate every replacement first, back up changed sources, then write them.
+// Validate every replacement first, then write changed supported scene assets.
 // Recovery is opt-in: launch-time repair may normalize invalid authored properties,
-// while the legacy in-project command retains its strict validation behavior.
+// while the in-project command retains its strict validation behavior. Retired
+// component fields are dropped by the current ProjectIO decoder/encoder.
 inline std::size_t fixProjectAssets(AssetManager& assets,
                                     const ProjectIO::Meshes& meshes,
                                     bool recoverInvalidProperties = false) {
@@ -40,16 +41,6 @@ inline std::size_t fixProjectAssets(AssetManager& assets,
             changes.emplace_back(assets.resolve(file), std::move(cleaned));
         }
     }
-    auto backup = [](const std::filesystem::path& path) {
-        if (!std::filesystem::exists(path.string() + ".before-fix.bak")) {
-            std::filesystem::copy_file(path, path.string() + ".before-fix.bak");
-        }
-    };
-
-    for (const auto& change : changes) {
-        backup(change.first);
-    }
-
     for (const auto& change : changes) {
         writeJsonFile(change.first, change.second);
     }

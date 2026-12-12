@@ -313,10 +313,16 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
         const bool text = ext == ".luau" || ext == ".lua" || ext == ".ls" || ext == ".obj" ||
                           ext == ".mtl" || ext == ".rml" || ext == ".rcss";
         if (json) {
-            // Engine JSON assets may be compressed model/terrain containers.
-            if (ext == ".level" || ext == ".prefab" || ext == ".legacy") {
+            // Prefabs are stored as compressed asset documents, unlike the plain
+            // JSON level files. Read them through the asset decoder so references
+            // inside a prefab (notably MeshRenderer.model and its model parts) join
+            // the package/preload dependency closure.
+            if (ext == ".prefab") {
+                documentReferences(
+                    documentReferences, readJsonFile(file, 16 * 1024 * 1024), key, 0);
+            } else if (ext == ".level" || ext == ".legacy") {
                 if (std::filesystem::file_size(file) > 16 * 1024 * 1024) {
-                    throw std::runtime_error("Export level/prefab exceeds 16 MiB");
+                    throw std::runtime_error("Export level exceeds 16 MiB");
                 }
                 std::ifstream in(file, std::ios::binary);
                 if (!in) {

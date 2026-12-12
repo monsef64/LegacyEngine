@@ -1,0 +1,162 @@
+<rml>
+  <head>
+    <title>Northstar FPS HUD</title>
+    <link type="text/rcss" href="FPSHud.rcss" />
+  </head>
+  <body>
+    <div id="hud">
+      <div id="identity" class="panel">
+        <div class="brand-mark">N</div>
+        <div class="identity-copy">
+          <div class="micro">NORTHSTAR // COMBAT NETWORK</div>
+          <div class="identity-name">FIELD HUD <span class="live">● LIVE</span></div>
+        </div>
+      </div>
+
+      <div id="radar-panel" class="panel">
+        <div class="section-heading">
+          <span>TACTICAL RADAR</span>
+          <span class="accent">LIVE</span>
+        </div>
+        <div id="radar">
+          <div class="radar-ring ring-outer"></div>
+          <div class="radar-ring ring-middle"></div>
+          <div class="radar-ring ring-inner"></div>
+          <div class="radar-line radar-horizontal"></div>
+          <div class="radar-line radar-vertical"></div>
+          <div class="radar-sweep"></div>
+          <div class="radar-blip blip-hostile"></div>
+          <div class="radar-blip blip-friendly"></div>
+          <div class="radar-blip blip-friendly blip-low"></div>
+          <div class="radar-player"></div>
+          <div class="radar-north">N</div>
+        </div>
+        <div class="radar-footer">
+          <span>GRID 07 / 14</span>
+          <span>RANGE 042 M</span>
+        </div>
+      </div>
+
+      <div id="compass" class="panel">
+        <span class="compass-muted">NW</span>
+        <span class="compass-mark">N</span>
+        <span class="compass-degree">012°</span>
+        <span class="compass-divider">|</span>
+        <span class="compass-mark">NE</span>
+        <span class="compass-muted">E</span>
+      </div>
+
+      <div id="objective" class="panel">
+        <div class="section-heading">
+          <span>PRIMARY OBJECTIVE <span class="objective-number">01</span></span>
+          <span class="accent">ACTIVE</span>
+        </div>
+        <div class="objective-title">SECURE THE RELAY</div>
+        <div class="objective-subtitle">UPLOAD DEFENSE SCHEMATICS</div>
+        <div class="progress-track"><div class="progress-fill"></div></div>
+        <div class="objective-footer">
+          <span>UPLOAD IN PROGRESS</span>
+          <span class="accent">63%</span>
+        </div>
+      </div>
+
+      <div id="squad" class="panel">
+        <div class="section-heading">
+          <span>FIRETEAM // 04</span>
+          <span class="accent">3 ACTIVE</span>
+        </div>
+        <div class="squad-row">
+          <span class="player-dot"></span>
+          <span class="squad-name">RANGER-07 <span class="you-tag">YOU</span></span>
+          <span class="squad-state">100</span>
+        </div>
+        <div class="squad-row">
+          <span class="player-dot"></span>
+          <span class="squad-name">VEX-02</span>
+          <span class="squad-state">087</span>
+        </div>
+        <div class="squad-row">
+          <span class="player-dot amber-dot"></span>
+          <span class="squad-name">MORROW-11</span>
+          <span class="squad-state amber-text">064</span>
+        </div>
+        <div class="contact-line">
+          <span class="contact-mark">!</span>
+          <span>HOSTILE CONTACT // EAST RIDGE</span>
+        </div>
+      </div>
+
+      <div id="reticle" aria-label="Aim reticle">
+        <div class="reticle-tick tick-top"></div>
+        <div class="reticle-tick tick-bottom"></div>
+        <div class="reticle-tick tick-left"></div>
+        <div class="reticle-tick tick-right"></div>
+        <div class="reticle-center"></div>
+      </div>
+      <div id="range-tag" class="panel">HOSTILE // 038 M</div>
+
+      <div id="vitals" class="panel">
+        <div class="operator-row">
+          <div class="operator-badge">07</div>
+          <div class="operator-copy">
+            <div class="section-heading">OPERATOR STATUS</div>
+            <div class="operator-name">RANGER-07 <span class="accent">// RECON</span></div>
+          </div>
+        </div>
+        <div class="stat-line">
+          <span class="stat-label health-label">VITALS</span>
+          <div class="stat-track"><div class="stat-fill health-fill"></div></div>
+          <span class="stat-value">100</span>
+        </div>
+        <div class="stat-line">
+          <span class="stat-label armor-label">ARMOR</span>
+          <div class="stat-track"><div class="stat-fill armor-fill"></div></div>
+          <span class="stat-value">075</span>
+        </div>
+      </div>
+
+      <div id="equipment" class="panel">
+        <div class="equipment-slot">
+          <div class="slot-key">Q</div>
+          <div class="slot-name">FRAG</div>
+          <div class="slot-count">× 02</div>
+        </div>
+        <div class="equipment-slot selected-slot">
+          <div class="slot-key">G</div>
+          <div class="slot-name">SMOKE</div>
+          <div class="slot-count">× 01</div>
+        </div>
+        <div class="equipment-slot">
+          <div class="slot-key">4</div>
+          <div class="slot-name">STIM</div>
+          <div class="slot-count">× 03</div>
+        </div>
+      </div>
+
+      <div id="ammo" class="panel">
+        <div class="section-heading">
+          <span>PRIMARY // VX-9</span>
+          <span class="fire-mode">AUTO</span>
+        </div>
+        <div class="ammo-row">
+          <span class="ammo-current">30</span>
+          <span class="ammo-divider">/</span>
+          <span class="ammo-reserve">120</span>
+        </div>
+        <div class="ammo-footer">
+          <span>5.56 × 45 MM</span>
+          <span class="accent">READY</span>
+        </div>
+        <div class="ammo-meter">
+          <div class="ammo-segment"></div><div class="ammo-segment"></div>
+          <div class="ammo-segment"></div><div class="ammo-segment"></div>
+          <div class="ammo-segment"></div><div class="ammo-segment"></div>
+          <div class="ammo-segment"></div><div class="ammo-segment"></div>
+          <div class="ammo-segment"></div><div class="ammo-segment"></div>
+        </div>
+      </div>
+
+      <div id="hint">WASD MOVE <span>·</span> SHIFT SPRINT <span>·</span> SPACE JUMP</div>
+    </div>
+  </body>
+</rml>

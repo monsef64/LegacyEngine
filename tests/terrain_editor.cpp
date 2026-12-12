@@ -70,8 +70,8 @@ int main() {
     World world;
     const auto encoded = ProjectIO::encode(world, "", OrbitCamera{}, meshes, {}, &settings);
     const auto projectJson = parseJson(encoded);
-    // Terrain editor settings are project format 36; legacy UI image references
-    // and Canvas assets are separate, later format increments.
+    // Terrain editor settings are project format 36; Canvas, Decal, and Recoil
+    // components use later format increments.
     assert(projectJson.at("version") == 36);
     assert(projectJson.contains("terrainEditorSettings"));
     ProjectIO::Loaded loaded;

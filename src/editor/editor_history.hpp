@@ -128,41 +128,6 @@ inline std::string sceneSignature(World& world,
                 }
             }
         });
-        component(e, GameplayUI{}, [&](const GameplayUI& ui) {
-            scalar(ui.width);
-            scalar(ui.height);
-            scalar(ui.editor2D);
-            scalar(ui.elements.size());
-            for (const auto& element : ui.elements) {
-                scalar(element.id);
-                scalar(static_cast<std::uint8_t>(element.type));
-                scalar(static_cast<std::uint8_t>(element.anchor));
-                for (const auto* text : {&element.name, &element.text, &element.imagePath,
-                                         &element.clickEvent, &element.changeEvent,
-                                         &element.enterEvent, &element.leaveEvent}) {
-                    scalar(text->size());
-                    result += *text;
-                }
-                scalar(element.x);
-                scalar(element.y);
-                scalar(element.width);
-                scalar(element.height);
-                scalar(element.fontSize);
-                for (const auto* color : {&element.color, &element.textColor}) {
-                    scalar(color->r);
-                    scalar(color->g);
-                    scalar(color->b);
-                    scalar(color->a);
-                }
-                scalar(element.visible);
-                scalar(element.enabled);
-                scalar(element.blocksInput);
-                scalar(element.checked);
-                scalar(element.value);
-                scalar(element.minimum);
-                scalar(element.maximum);
-            }
-        });
         component(e, Canvas{}, [&](const Canvas& canvas) {
             scalar(canvas.enabled);
             for (const auto* path : {&canvas.rml, &canvas.rcss}) {

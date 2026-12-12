@@ -434,7 +434,8 @@ inline std::string toLegacy(const Json& doc) {
          doc.at("version") != 27 && doc.at("version") != 28 && doc.at("version") != 29 &&
          doc.at("version") != 30 && doc.at("version") != 31 && doc.at("version") != 32 &&
          doc.at("version") != 33 && doc.at("version") != 34 && doc.at("version") != 35 &&
-         doc.at("version") != 36 && doc.at("version") != 37 && doc.at("version") != 38) ||
+         doc.at("version") != 36 && doc.at("version") != 37 && doc.at("version") != 38 &&
+         doc.at("version") != 39) ||
         !doc.at("objects").is_array() || doc.at("objects").size() > 10000) {
         throw std::runtime_error("Invalid JSON project format");
     }
@@ -451,7 +452,7 @@ inline std::string toLegacy(const Json& doc) {
     out << doc.at("objects").size() << ' ';
     for (const auto& object : doc.at("objects")) {
         auto data = object.at("components");
-        // Old names occupy a reserved wire slot, consumed and discarded on load.
+        // Canvas uses this reserved wire slot to keep the legacy wire format stable.
         for (const auto* old : {"GUI", "UI", "Canvas"}) {
             if (data.contains(old)) {
                 if (data.contains("__removedOverlay")) {

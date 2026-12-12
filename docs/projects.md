@@ -63,4 +63,5 @@ DLLs, runtime data and license. It does not run automated tests.
 Mesh collider migration: shape value 4 now means a static triangle-mesh collider,
 not Convex. New saves use `meshDetail`; `convexDetail` is still read from older
 JSON files. Project > Fix Project rewrites supported scene data with current
-fields and keeps `.before-fix.bak` backups.
+fields and drops retired component data, including legacy UI Designer records. It
+creates no backup files; make a separate project backup first if you need one.

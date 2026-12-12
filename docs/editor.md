@@ -252,9 +252,11 @@ unchanged projects exit without that dialog. Canceling Save As or a failed save
 does not exit. Pending dialogs/transitions and prefab editing must be finished first.
 
 **Project > Fix Project** rewrites the current project and saved `.level`/`.prefab`
-assets using the current supported schema, dropping retired component fields.
-It preserves `.before-fix.bak` copies before rewriting. It does not guess how to
-repair corrupt files or unsupported future formats. Review backups before deleting.
+assets using the current supported schema, dropping retired component fields,
+including data from the legacy element-based UI Designer. It does not create backup
+files. It does not guess how to repair corrupt files or unsupported future formats.
+Use the current Canvas component for new screens; legacy UI data is removed, not
+converted.
 
 Assets has a case-insensitive search field (searches recursively within the current
 folder). Inspector asset buttons open a separate searchable selection window,
@@ -711,7 +713,7 @@ panel can be reopened from **Windows → Script Editor** or Settings.
 Authoring buffers are not scene/component properties and do not roll back on Stop.
 Saving does not hot-reload running modules: Stop and Play to load source changes.
 Runtime errors still go to the diagnostics Console; editor markers are compile
-errors, not a debugger. No runtime eval, gameplay UI or script pre-quit hook is added.
+errors, not a debugger. No runtime eval, UI event bridge or script pre-quit hook is added.
 
 
 ### Offscreen hierarchy rows

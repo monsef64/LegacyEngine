@@ -73,7 +73,7 @@ else()
   target_link_libraries(legacy_rmlui_platform PUBLIC rmlui_core SDL3::SDL3)
 endif()
 
-add_library(legacy_rmlui STATIC src/ui/gameplay_ui_renderer.cpp)
+add_library(legacy_rmlui STATIC src/ui/canvas_renderer.cpp)
 target_include_directories(legacy_rmlui
   PUBLIC src
   PRIVATE third_party/stb "${CMAKE_CURRENT_BINARY_DIR}/generated")

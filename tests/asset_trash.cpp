@@ -2,6 +2,10 @@
 #include "editor/level_objects.hpp"
 #include <cassert>
 #include <thread>
+#if defined(__linux__)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 int main() {
 #if defined(__linux__)
@@ -36,6 +40,46 @@ int main() {
     assert(history.undo(world,selection));
     {std::ifstream in(path);std::string contents{std::istreambuf_iterator<char>(in),{}};assert(contents=="original contents");}
     assert(history.redo(world,selection));
+
+    // A home Trash on a different mount used to recursively copy every asset
+    // before deleting it. When /dev/shm is a distinct writable filesystem, verify
+    // deletion goes to that volume's Trash and restores with a same-volume move.
+    const std::filesystem::path sharedMemory("/dev/shm");
+    struct stat homeDevice {}, sharedMemoryDevice {};
+    if (std::filesystem::is_directory(sharedMemory) &&
+        ::stat(temp.c_str(), &homeDevice) == 0 &&
+        ::stat(sharedMemory.c_str(), &sharedMemoryDevice) == 0 &&
+        homeDevice.st_dev != sharedMemoryDevice.st_dev &&
+        ::access(sharedMemory.c_str(), W_OK | X_OK) == 0) {
+        const auto crossRoot = sharedMemory /
+                               ("legacy-trash-cross-" + std::to_string(
+                                    std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto largeFolder = crossRoot / "Assets" / "GeneratedData";
+        std::filesystem::create_directories(largeFolder);
+        { std::ofstream out(largeFolder / "part.bin", std::ios::binary); out << "same-volume"; }
+        const auto user = std::to_string(static_cast<unsigned long long>(::getuid()));
+        const auto sharedUserTrash = sharedMemory / ".Trash" / user;
+        const auto privateTrash = sharedMemory / (".Trash-" + user);
+        const bool sharedUserExisted = std::filesystem::exists(sharedUserTrash);
+        const bool privateTrashExisted = std::filesystem::exists(privateTrash);
+        const auto crossHome = temp / "DesktopDataCross";
+        setenv("XDG_DATA_HOME", crossHome.c_str(), 1);
+        {
+            TrashFile crossDeviceFolder(largeFolder);
+            crossDeviceFolder.remove();
+            struct stat trashedDevice {};
+            assert(::stat(crossDeviceFolder.trashed.c_str(), &trashedDevice) == 0);
+            assert(trashedDevice.st_dev == sharedMemoryDevice.st_dev);
+            assert(!std::filesystem::exists(largeFolder));
+            crossDeviceFolder.restore();
+            assert(std::filesystem::exists(largeFolder / "part.bin"));
+        }
+        setenv("XDG_DATA_HOME", (temp / "DesktopData").c_str(), 1);
+        if (!sharedUserExisted) std::filesystem::remove_all(sharedUserTrash);
+        if (!privateTrashExisted) std::filesystem::remove_all(privateTrash);
+        std::filesystem::remove_all(crossRoot);
+    }
+
     // If the desktop empties Trash, fail safely rather than pretending to undo.
     std::filesystem::remove(receipt->trashed);
     assert(!history.undo(world,selection));assert(history.canUndo());

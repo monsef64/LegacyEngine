@@ -134,7 +134,7 @@ set_target_properties(meshoptimizer PROPERTIES
 The engine's custom OpenGL ImGui backend remains engine source, separate from
 `legacy_imgui_core`; do not include `src/ui/imgui_opengl3.cpp` in the SDK archive.
 The RmlUi SDL3/GL3 platform adapters are exported as `legacy_rmlui_platform`,
-while the Gameplay UI runtime wrapper remains engine source. ImGuizmo links
+while the Canvas UI runtime wrapper remains engine source. ImGuizmo links
 against the ImGui core, not the engine's UI wrapper. Zlib/zstd include paths
 must be public on their imported targets. Published SDKs import their bundled
 Luau, without downloading the separate Luau package.
@@ -146,7 +146,7 @@ Configuration rejects an unavailable release, invalid hash, incompatible
 metadata, missing target or non-imported target before dependency source
 configuration. A matching SDK still requires a real editor/player link and
 desktop launch on each supported platform; metadata validation is not an ABI
-compatibility proof. The optional `legacy_validate_gameplay_ui_gl` target checks
+compatibility proof. The optional `legacy_validate_canvas_ui_gl` target checks
 RmlUi rendering into a non-default framebuffer and requires a usable OpenGL
 context. It is deliberately excluded from the CPU validation aggregate. The v2
 SDK producer workflow must verify editor/player links on all supported platforms

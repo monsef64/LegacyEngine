@@ -34,6 +34,14 @@ Press Play, focus Game, then click to capture the cursor. Escape releases it. Ca
 requires focused gameplay input and is not forced from a global initializer.
 Scene navigation/freecam controls are separate from the saved FPS camera.
 
+## Optional RML HUD
+
+A static tactical overlay starter is in [`data/examples/ui`](../data/examples/ui/README.md).
+Copy `FPSHud.rml` and `FPSHud.rcss` together into `Assets/UI`, then add a Canvas
+component and assign `UI/FPSHud.rml`. The document links its neighboring RCSS file.
+The shown health, ammo, objective and radar values are illustrative; arbitrary RML
+Canvas elements do not currently have a live Luau data bridge.
+
 ## Controller movement script
 
 ```lua
