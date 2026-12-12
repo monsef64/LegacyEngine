@@ -2,8 +2,9 @@
 
 Historical comparison: `f7213f73e710be96b6f3b1009d1fa1e2f534a918`
 (PR 127, last Lua snapshot). This is **not a claim of complete Lua API parity**.
-The retired gameplay UI, runtime eval, Lua component/serialization and pre-quit
-blocking systems are intentionally not being restored.
+The former UI Designer and Lua component/serialization system are not being
+restored; screen-space UI uses asset-backed Canvas components. Runtime eval and
+pre-quit blocking remain absent.
 
 ## Luau scripting
 
@@ -42,8 +43,9 @@ A subsequent pass added raw input, Inspector references, native component
 mutation, random/quaternion/camera/material/skybox/audio/query/recoil helpers and
 level callbacks. See [its exact inventory](../luau-services.md).
 Platform Screen/Game/File services, event payloads/event waits, and a complete
-implementation/field-handler audit remain unfinished. Removed gameplay UI,
-eval and pre-quit behavior remain excluded.
+implementation/field-handler audit remain unfinished. The former UI Designer's
+event-authoring workflow is removed; runtime evaluation and pre-quit behavior
+remain excluded.
 
 ## Manual verification
 

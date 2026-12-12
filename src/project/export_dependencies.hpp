@@ -95,11 +95,16 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
         }
         return true;
     };
-    auto reference = [&](std::string value, const std::string& owner) {
+    auto reference = [&](std::string value,
+                         const std::string& owner,
+                         bool ownerRelativeOnly) {
         if (value.empty() || value.size() > 4096 || value.find('\0') != value.npos ||
             value.find("://") != value.npos) {
             return;
         }
+        const bool rootRelative =
+            value.size() > 1 && value.front() == '/' && value[1] != '/';
+        std::replace(value.begin(), value.end(), '\\', '/');
         // Only publish packed members after their container was resolved.
         // A model in Models/foo.lemesh may contain local foo.lemesh#... strings;
         // adding that unresolved alias to packedMembers makes preload stat a
@@ -115,7 +120,15 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
             return;
         }
         std::filesystem::path path(value);
-        if (path.is_absolute() || value.find(':') != value.npos) {
+        if (path.is_absolute()) {
+            // RmlUi treats a single leading slash as project-root-relative. Network
+            // and UNC paths remain external and are never followed into exports.
+            if (value.size() < 2 || value.front() != '/' || value[1] == '/') {
+                return;
+            }
+            path = path.relative_path();
+        }
+        if (value.find(':') != value.npos) {
             return;
         }
         auto candidate = [&](const std::filesystem::path& file) {
@@ -124,6 +137,10 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                 packedMembers->insert(key + suffix);
             }
         };
+        if (rootRelative || (ownerRelativeOnly && !owner.empty())) {
+            candidate(rootRelative ? path : std::filesystem::path(owner).parent_path() / path);
+            return;
+        }
         candidate(path);
         if (value.rfind("Assets/", 0) == 0) {
             candidate(std::filesystem::path(value.substr(7)));
@@ -132,21 +149,26 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
             candidate(std::filesystem::path(owner).parent_path() / path);
         }
     };
-    auto textReferences = [&](const std::string& text, const std::string& owner) {
+    auto textReferences =
+        [&](const std::string& text, const std::string& owner, bool ownerRelativeOnly) {
         // Entire JSON strings may be paths with spaces (rather than source code).
-        reference(text, owner);
+        reference(text, owner, ownerRelativeOnly);
         std::string token;
         char quote = 0;
         bool escape = false;
         auto flush = [&] {
             if (!token.empty()) {
-                reference(token, owner);
+                reference(token, owner, ownerRelativeOnly);
             }
             token.clear();
         };
         for (char c : text) {
             if (quote) {
                 if (escape) {
+                    if (c != quote && c != '\\' &&
+                        !std::isspace(static_cast<unsigned char>(c))) {
+                        token += '\\';
+                    }
                     token += c;
                     escape = false;
                 } else if (c == '\\') {
@@ -179,7 +201,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
             const auto& value = document.get_ref<const std::string&>();
             // Embedded images are hex, never asset references.
             if (value.size() <= 16 * 1024 * 1024) {
-                textReferences(value, owner);
+                textReferences(value, owner, false);
             }
         } else if (document.is_object()) {
             for (auto it = document.begin(); it != document.end(); ++it) {
@@ -288,8 +310,8 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                           ext == ".lemesh" || ext == ".terrain" || ext == ".prefab" ||
                           ext == ".level" || ext == ".legacy" || ext == ".leanim" ||
                           ext == ".cubemap" || ext == ".controller";
-        const bool text =
-            ext == ".luau" || ext == ".lua" || ext == ".ls" || ext == ".obj" || ext == ".mtl";
+        const bool text = ext == ".luau" || ext == ".lua" || ext == ".ls" || ext == ".obj" ||
+                          ext == ".mtl" || ext == ".rml" || ext == ".rcss";
         if (json) {
             // Engine JSON assets may be compressed model/terrain containers.
             if (ext == ".level" || ext == ".prefab" || ext == ".legacy") {
@@ -305,7 +327,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                 if (first != bytes.npos && bytes[first] == '{') {
                     documentReferences(documentReferences, parseJson(bytes), key, 0);
                 } else {
-                    textReferences(bytes, key); // Backward-compatible legacy scene format.
+                    textReferences(bytes, key, false); // Backward-compatible legacy scene format.
                 }
             } else {
                 documentReferences(
@@ -320,7 +342,7 @@ inline std::set<std::string> exportDependencies(const AssetManager& assets,
                 throw std::runtime_error("Cannot read export dependency: " + key);
             }
             const std::string bytes{std::istreambuf_iterator<char>(in), {}};
-            textReferences(bytes, key);
+            textReferences(bytes, key, ext == ".rml" || ext == ".rcss");
         }
     }
     return used;

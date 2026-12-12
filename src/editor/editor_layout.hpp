@@ -48,12 +48,12 @@ struct EditorLayout {
 };
 // Tests/legacy callers retain the fixed-layout fallback; the application opts in.
 inline bool dockedEditor = false;
-inline bool panelOpen[8]{true, true, true, false, true, true, true, false};
+inline bool panelOpen[7]{true, true, true, false, true, true, true};
 inline const char* panelNames[]{
-    "Hierarchy", "Inspector", "Scene", "Script Editor", "Console", "Assets", "Game", "UI Designer"};
+    "Hierarchy", "Inspector", "Scene", "Script Editor", "Console", "Assets", "Game"};
 inline bool* panelVisibility(const char* name) {
     if (dockedEditor) {
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < 7; ++i) {
             if (!std::strcmp(name, panelNames[i])) {
                 return &panelOpen[i];
             }

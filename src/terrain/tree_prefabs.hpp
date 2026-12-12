@@ -150,10 +150,9 @@ class TreePrefabs {
                          const AssetManager& assets) {
         // Prefab cloning may allocate several entities. Roll back all new slots
         // on failure, leaving the original terrain and other placements intact.
-        std::set<std::uint64_t> before;
-        for (auto e : world.entities()) {
-            before.insert(id(e));
-        }
+        // entities() is slot-sorted: a vector avoids a tree allocation per live
+        // entity on the successful path; binary search is needed only on failure.
+        const auto before = world.entities();
         try {
             const auto wrapper = world.create();
             world.add(wrapper, Transform{});
@@ -184,7 +183,11 @@ class TreePrefabs {
             return wrapper;
         } catch (...) {
             for (auto e : world.entities()) {
-                if (!before.count(id(e))) {
+                const auto original = std::lower_bound(
+                    before.begin(), before.end(), e.index, [](Entity value, std::uint32_t index) {
+                        return value.index < index;
+                    });
+                if (original == before.end() || *original != e) {
                     world.destroy(e);
                 }
             }

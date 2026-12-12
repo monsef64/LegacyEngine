@@ -1,8 +1,9 @@
 # Gameplay scripting services
 
 Luau scripts run during editor Play and in the exported player. Screen-space
-Gameplay UI emits queued Luau events; runtime source evaluation and pre-quit hooks
-remain excluded. See the [UI Designer guide](game-ui.md).
+Canvas UI is authored with RML/RCSS assets. Arbitrary RML elements do not expose a
+Luau event bridge; runtime source evaluation and pre-quit hooks remain excluded.
+See the [Canvas UI guide](game-ui.md).
 
 ## Objects and components
 

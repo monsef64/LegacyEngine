@@ -58,7 +58,6 @@
 #include "editor/scene_orientation.hpp"
 #include "editor/script_editor.hpp"
 #include "editor/transform_editor.hpp"
-#include "editor/ui_designer.hpp"
 #include "gameplay/first_person.hpp"
 #include "gameplay/raycast.hpp"
 #include "gameplay/third_person.hpp"
@@ -341,7 +340,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     bool gameplayMouseReleased = false;
     LuauRuntime scripting;
     GameplayUIRuntime gameplayUI;
-    GameplayUIDesigner uiDesigner;
     ScriptEditor scriptEditor;
     configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] {
         return browser.assets.root.parent_path().filename().string();
@@ -685,7 +683,12 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                     GameplayUIInputTarget& target) {
             target = {};
             target.window = targetWindow;
-            target.inputEnabled = playMode.playing() && input.enabled && !input.mouseLocked;
+            const bool playingMouseInput =
+                playMode.playing() && input.enabled && input.mouseEnabled && !input.mouseLocked;
+            const bool playingKeyboardInput =
+                playMode.playing() && input.enabled && !input.mouseLocked;
+            target.inputEnabled = playingMouseInput || (!playMode.active() && !separateWindow);
+            target.keyboardEnabled = playingKeyboardInput || (!playMode.active() && gameFocused);
             target.emitEvents = playMode.playing();
             if (separateWindow) {
                 int logicalWidth = 1, logicalHeight = 1;
@@ -834,11 +837,11 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             if (!navigationMouse) {
                 ImGui_ImplSDL3_ProcessEvent(&event);
             }
-            if (playMode.active() && !gameWindow) {
+            if (!gameWindow) {
                 GameplayUIInputTarget target;
                 if (gameplayUITarget(window, false, target) &&
                     gameplayUI.processEvent(world, browser.assets, event, target)) {
-                    if (event.type == SDL_EVENT_KEY_DOWN) {
+                    if (event.type == SDL_EVENT_KEY_DOWN && playMode.playing()) {
                         input.suppressKeyboardKey(event.key.scancode);
                     }
                     continue;
@@ -1435,7 +1438,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         }
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("Windows")) {
-                for (int i = 0; i < 8; ++i) {
+                for (int i = 0; i < 7; ++i) {
                     ImGui::MenuItem(panelNames[i], nullptr, &panelOpen[i]);
                 }
                 ImGui::MenuItem("Animation", nullptr, &animationWindow.visible);
@@ -3086,22 +3089,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::End();
             ImGui::PopStyleVar();
         }
-        int uiGameWidth = gameSurface.width, uiGameHeight = gameSurface.height;
-        if (gameWindow) {
-            SDL_GetWindowSizeInPixels(gameWindow, &uiGameWidth, &uiGameHeight);
-        }
-        int screenPixelWidth = 1, screenPixelHeight = 1;
-        if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window))) {
-            screenPixelWidth = mode->w;
-            screenPixelHeight = mode->h;
-        }
-        uiDesigner.draw(world,
-                        history,
-                        editAllowed && !playMode.active() && !browser.deleting(),
-                        uiGameWidth,
-                        uiGameHeight,
-                        screenPixelWidth,
-                        screenPixelHeight);
         if (!sceneVisible) {
             editor.finish(world);
             layout.scene = {};
@@ -3523,9 +3510,11 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 glClearColor(.1f, .1f, .1f, 1);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
             }
-            if (gameVisible && playMode.active()) {
-                GameServices::finishFrame(
-                    gameSurface.framebuffer, gameSurface.width, gameSurface.height);
+            if (gameVisible) {
+                if (playMode.active()) {
+                    GameServices::finishFrame(
+                        gameSurface.framebuffer, gameSurface.width, gameSurface.height);
+                }
                 glBindFramebuffer(GL_FRAMEBUFFER, gameSurface.framebuffer);
                 float uiMouseX = -1, uiMouseY = -1;
                 float uiLayoutWidth = float(gameSurface.width);
@@ -3545,8 +3534,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     uiMouseX = mouse.x - gameImageOrigin.x;
                     uiMouseY = mouse.y - gameImageOrigin.y;
                 }
-                const bool uiInputEnabled = playMode.playing() && input.enabled &&
-                                            input.mouseEnabled && !input.mouseLocked;
+                const bool uiInputEnabled =
+                    (playMode.playing() && input.enabled && input.mouseEnabled &&
+                     !input.mouseLocked) ||
+                    (!playMode.active() && !gameWindow);
                 renderGameplayUIOverlay(world,
                                         gameplayUI,
                                         browser.assets,

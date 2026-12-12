@@ -9,8 +9,8 @@ default file picker, with ImGui available as an alternative/fallback.
 Floating windows drag only from title bars. The default dock layout places Hierarchy
 left, Inspector right, Scene/Game in the center and Assets/Console below. Console
 is read-only and supports Clear/Copy. The integrated code editor is an authoring
-panel, separate from the Console and gameplay UI. Open **Windows > UI Designer**
-to create screen-space UI; see the [designer guide](game-ui.md).
+panel, separate from the Console. Create screen-space UI with a Canvas component
+and `.rml` / `.rcss` assets; see the [Canvas UI guide](game-ui.md).
 
 Create `.luau` assets in Assets (new templates use ordinary global assignments
 for Inspector fields), double-click to edit, then attach via Add Component >

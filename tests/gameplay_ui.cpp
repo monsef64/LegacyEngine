@@ -1,6 +1,7 @@
 #include "editor/editor_history.hpp"
 #include "input/input.hpp"
 #include "project/project_io.hpp"
+#include "project/export_dependencies.hpp"
 #include "scripting/luau_vm.hpp"
 #include "ui/gameplay_ui_renderer.hpp"
 #include <cassert>
@@ -72,11 +73,117 @@ int main() {
     assert(roundTrip->elements[1].value == .72f);
 
     const auto json = parseJson(encoded);
+    // Version 37 gates legacy GameplayUI image references; asset-backed Canvas
+    // advances the project format to 38 in the round-trip below.
     assert(json.at("version") == 37);
     assert(gameplayUIImagePathValid("UI/Play button.png"));
     assert(!gameplayUIImagePathValid("../outside.png"));
     assert(!gameplayUIImagePathValid("UI\\absolute.png"));
     assert(json.at("objects")[0].at("components").contains("GameplayUI"));
+    assert(canvasAssetPathValid("UI/HUD.rml", ".rml"));
+    assert(canvasAssetPathValid("UI/HUD.RCSS", ".rcss"));
+    assert(!canvasAssetPathValid("../HUD.rml", ".rml"));
+    assert(!canvasAssetPathValid("UI/HUD.rcss", ".rml"));
+    World assetCanvasWorld;
+    const Entity assetCanvasEntity = assetCanvasWorld.create();
+    assetCanvasWorld.add(assetCanvasEntity, ObjectName{"Asset HUD"});
+    assetCanvasWorld.add(assetCanvasEntity, Canvas{true, "UI/HUD.rml", "UI/HUD.rcss"});
+    const auto assetCanvasJson =
+        parseJson(ProjectIO::encode(assetCanvasWorld, "", OrbitCamera{}, meshes));
+    assert(assetCanvasJson.at("version") == 38);
+    assert(assetCanvasJson.at("objects")[0].at("components").at("Canvas").at("rml") ==
+           "UI/HUD.rml");
+    ProjectIO::Loaded assetCanvasLoaded;
+    ProjectIO::decode(assetCanvasJson.dump(), assetCanvasLoaded, meshes);
+    const auto* loadedAssetCanvas = assetCanvasLoaded.world.tryGet<Canvas>(assetCanvasEntity);
+    assert(loadedAssetCanvas && loadedAssetCanvas->enabled &&
+           loadedAssetCanvas->rml == "UI/HUD.rml" && loadedAssetCanvas->rcss == "UI/HUD.rcss");
+    ProjectIO::Loaded legacyCanvasLoaded;
+    ProjectIO::decodeLegacy(
+        ProjectIO::encodeLegacy(assetCanvasWorld, "", OrbitCamera{}, meshes),
+        legacyCanvasLoaded,
+        meshes);
+    const auto* legacyAssetCanvas = legacyCanvasLoaded.world.tryGet<Canvas>(assetCanvasEntity);
+    assert(legacyAssetCanvas && legacyAssetCanvas->rml == "UI/HUD.rml" &&
+           legacyAssetCanvas->rcss == "UI/HUD.rcss");
+    bool rejected = false;
+    auto malformedCanvas = assetCanvasJson;
+    malformedCanvas["objects"][0]["components"]["Canvas"]["rml"] = "../outside.rml";
+    rejected = false;
+    try {
+        ProjectIO::Loaded invalid;
+        ProjectIO::decode(malformedCanvas.dump(), invalid, meshes);
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    assert(rejected);
+
+    EditorHistory canvasHistory(assetCanvasWorld);
+    auto& editableCanvas = assetCanvasWorld.get<Canvas>(assetCanvasEntity);
+    editableCanvas.rcss = "UI/Theme.rcss";
+    canvasHistory.observe(assetCanvasWorld, assetCanvasEntity, false);
+    Entity canvasSelection{};
+    assert(canvasHistory.canUndo() && canvasHistory.undo(assetCanvasWorld, canvasSelection));
+    assert(assetCanvasWorld.get<Canvas>(assetCanvasEntity).rcss == "UI/HUD.rcss");
+    assert(canvasHistory.canRedo() && canvasHistory.redo(assetCanvasWorld, canvasSelection));
+    assert(assetCanvasWorld.get<Canvas>(assetCanvasEntity).rcss == "UI/Theme.rcss");
+    assetCanvasWorld.get<Canvas>(assetCanvasEntity).enabled = false;
+    canvasHistory.observe(assetCanvasWorld, assetCanvasEntity, false);
+    assert(canvasHistory.canUndo() && canvasHistory.undo(assetCanvasWorld, canvasSelection));
+    assert(assetCanvasWorld.get<Canvas>(assetCanvasEntity).enabled);
+    assert(canvasHistory.canRedo() && canvasHistory.redo(assetCanvasWorld, canvasSelection));
+    assert(!assetCanvasWorld.get<Canvas>(assetCanvasEntity).enabled);
+
+    const auto temporaryRoot =
+        std::filesystem::temp_directory_path() /
+        ("LegacyEngineCanvasExport-" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto exportAssetsRoot = temporaryRoot / "Assets";
+    std::filesystem::create_directories(exportAssetsRoot);
+    AssetManager exportAssets;
+    exportAssets.root = exportAssetsRoot;
+    auto writeAsset = [&](const std::string& path, const std::string& contents) {
+        const auto file = exportAssets.resolve(path);
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream output(file, std::ios::binary);
+        output << contents;
+        assert(bool(output));
+    };
+    writeAsset("UI/HUD.rml",
+               R"rml(<rml><head><link type="text/rcss" href="../Styles/embedded.rcss" />
+</head><body><img src="/Images/logo.png" /></body></rml>)rml");
+    writeAsset("UI/HUD.rcss",
+               R"rcss(@import "palette.rcss"; .hud { background-image: url("../Images/background.png"); })rcss");
+    writeAsset("UI/palette.rcss", R"rcss(@import "Shared/typography.rcss";)rcss");
+    writeAsset("palette.rcss", "/* root-level decoy */");
+    writeAsset("embedded.rcss", "/* root-level decoy */");
+    writeAsset("Styles/embedded.rcss",
+               R"rcss(@import "/UI/Shared/typography.rcss"; .icon { background-image: url("../Images/icon.png"); }
+.legacy { background-image: url("..\Images\backslash.png"); })rcss");
+    writeAsset("UI/Shared/typography.rcss", "body { font-family: Roboto; }");
+    writeAsset("Images/logo.png", "logo");
+    writeAsset("Images/background.png", "background");
+    writeAsset("Images/icon.png", "icon");
+    writeAsset("Images/backslash.png", "backslash");
+    writeAsset("Images/unreferenced.png", "not referenced");
+    const auto dependencies =
+        GameExport::exportDependencies(exportAssets, assetCanvasJson.dump(), "", false);
+    for (const auto* expected : {"UI/HUD.rml",
+                                 "UI/HUD.rcss",
+                                 "UI/palette.rcss",
+                                 "UI/Shared/typography.rcss",
+                                 "Styles/embedded.rcss",
+                                 "Images/logo.png",
+                                 "Images/background.png",
+                                 "Images/icon.png",
+                                 "Images/backslash.png"}) {
+        assert(dependencies.count(expected));
+    }
+    assert(!dependencies.count("Images/unreferenced.png"));
+    assert(!dependencies.count("palette.rcss"));
+    assert(!dependencies.count("embedded.rcss"));
+    std::filesystem::remove_all(temporaryRoot);
+
     const auto imagePath = world.get<GameplayUI>(canvasEntity).elements[0].imagePath;
     world.get<GameplayUI>(canvasEntity).elements[0].imagePath.clear();
     const auto withoutImage = parseJson(ProjectIO::encode(world, "", OrbitCamera{}, meshes));
@@ -84,9 +191,9 @@ int main() {
     assert(withoutImage.at("version") != 37);
     assert(!withoutImage.at("objects")[0].at("components")["GameplayUI"]["elements"][0]
                 .contains("image"));
+    rejected = false;
     auto malformed = json;
     malformed["objects"][0]["components"]["GameplayUI"]["elements"][0]["anchor"] = 99;
-    bool rejected = false;
     try {
         ProjectIO::Loaded invalid;
         ProjectIO::decode(malformed.dump(), invalid, meshes);

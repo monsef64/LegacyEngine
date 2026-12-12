@@ -482,6 +482,9 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
         if constexpr (std::is_same_v<T, Wind>) {
             type = 36;
         }
+        if constexpr (std::is_same_v<T, Canvas>) {
+            type = 37;
+        }
         if constexpr (std::is_same_v<T, Timer>) {
             type = 35;
         }
@@ -572,8 +575,9 @@ componentHeader(World& world, Entity entity, const char* name, const T& defaults
                                 "Decal",
                                 "Recoil",
                                 "Timer",
-                                "Wind"};
-            for (int i = 0; i < 37; ++i) {
+                                "Wind",
+                                "Canvas"};
+            for (int i = 0; i < 38; ++i) {
                 if (!std::strcmp(name, names[i])) {
                     target = i;
                 }
@@ -1068,10 +1072,12 @@ inline void drawInspector(World& world,
                                ? world.get<InspectorOrder>(selected).types
                                : std::vector<int>{0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,
                                                   13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-                                                  25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36};
+                                                  25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+                                                  37};
             for (int id :
                  {0,  3,  2,  1,  6,  9,  10, 11, 12, 8,  7,  5,  13, 14, 15, 16, 17, 18,
-                  19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36}) {
+                  19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+                  37}) {
                 if (std::find(ordered.begin(), ordered.end(), id) == ordered.end()) {
                     ordered.push_back(id);
                 }
@@ -1096,6 +1102,26 @@ inline void drawInspector(World& world,
                         }
                         editorHelp(
                             "Global foliage wind. First enabled active Wind wins. Horizontal direction, coherent gusts and separate grass/tree bending. Visual only: colliders stay stable. No Wind means no sway.");
+                    }
+                }
+
+                if (componentID == 37) {
+                    if (auto* canvas = world.tryGet<Canvas>(selected);
+                        canvas && componentHeader<Canvas>(world, selected, "Canvas")) {
+                        EditorValues::Checkbox("Enabled", &canvas->enabled);
+                        assetPicker("RML document",
+                                    canvas->rml,
+                                    assets,
+                                    [](const std::string& path) {
+                                        return canvasAssetPathValid(path, ".rml");
+                                    });
+                        assetPicker("RCSS stylesheet",
+                                    canvas->rcss,
+                                    assets,
+                                    [](const std::string& path) {
+                                        return canvasAssetPathValid(path, ".rcss");
+                                    });
+                        editorHelp("Canvas is a screen-space RmlUi document. Assign .rml and optional .rcss assets; files and linked resources resolve from the project's Assets folder. The Game view previews it while editing.");
                     }
                 }
 
@@ -2728,6 +2754,9 @@ inline void drawInspector(World& world,
                 ImGui::OpenPopup("AddComponent");
             }
             if (ImGui::BeginPopup("AddComponent")) {
+                if (!world.has<Canvas>(selected) && ImGui::MenuItem("Canvas")) {
+                    world.add(selected, Canvas{});
+                }
                 if (!world.has<Wind>(selected) && ImGui::MenuItem("Wind")) {
                     world.add(selected, Wind{});
                 }

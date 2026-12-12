@@ -1,8 +1,13 @@
 #include "project/project_document.hpp"
 #include "project/project_io.hpp"
 #include "terrain/terrain_tools.hpp"
+#include "terrain/tree_prefabs.hpp"
 #include <cassert>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <thread>
 
 int main() {
     Terrain terrain;
@@ -65,6 +70,8 @@ int main() {
     World world;
     const auto encoded = ProjectIO::encode(world, "", OrbitCamera{}, meshes, {}, &settings);
     const auto projectJson = parseJson(encoded);
+    // Terrain editor settings are project format 36; legacy UI image references
+    // and Canvas assets are separate, later format increments.
     assert(projectJson.at("version") == 36);
     assert(projectJson.contains("terrainEditorSettings"));
     ProjectIO::Loaded loaded;
@@ -78,4 +85,95 @@ int main() {
     assert(projectContentState(world, "", OrbitCamera{}, settings) != baseline);
     settings.foliageRandom = 0;
     assert(sanitizeEditorSettings(settings).foliageRandom == 1);
+
+    // Exercise the real prefab expansion path with a representative forest and
+    // record its cold-load cost before making any speculative optimization.
+    const auto profileRoot =
+        std::filesystem::temp_directory_path() /
+        ("LegacyEngineTreeProfile-" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    AssetManager profileAssets;
+    profileAssets.root = profileRoot / "Assets";
+    std::filesystem::create_directories(profileAssets.root / "Trees");
+    World treePrefab;
+    const Entity treeRoot = treePrefab.create();
+    treePrefab.add(treeRoot, Transform{});
+    treePrefab.add(treeRoot, ObjectName{"Oak"});
+    for (int i = 0; i < 4; ++i) {
+        const Entity child = treePrefab.create();
+        treePrefab.add(child, Transform{});
+        treePrefab.add(child, ObjectName{"Branch"});
+        treePrefab.add(child, Parent{treeRoot, Transform{}});
+    }
+    Prefabs::save(profileAssets, "Trees/Oak.prefab", treePrefab, treeRoot, meshes);
+
+    World forest;
+    const Entity terrainEntity = forest.create();
+    forest.add(terrainEntity, Transform{});
+    Terrain forestTerrain;
+    forestTerrain.data = Terrains::makeData();
+    forestTerrain.data->treeTypes.push_back(Terrains::FoliagePrototype{});
+    forestTerrain.data->treeTypes.back().asset = "Trees/Oak.prefab";
+    constexpr std::size_t profiledTrees = 1024;
+    for (std::size_t i = 0; i < profiledTrees; ++i) {
+        forestTerrain.data->trees.push_back(
+            {float(i % 64), float(i / 64), 1.f, 0.f, 0});
+    }
+    forest.add(terrainEntity, std::move(forestTerrain));
+
+    Terrains::TreePrefabs treeLoader;
+    double totalLoadMs = 0, peakFrameMs = 0;
+    std::size_t updateCount = 0;
+    do {
+        const auto start = std::chrono::steady_clock::now();
+        treeLoader.update(forest, profileAssets, meshes);
+        const double elapsed =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                .count();
+        totalLoadMs += elapsed;
+        peakFrameMs = std::max(peakFrameMs, elapsed);
+        ++updateCount;
+        assert(updateCount <= 256);
+    } while (treeLoader.streaming());
+    std::size_t loadedTrees = 0;
+    forest.eachReadOnly<TerrainTreeMember>([&](Entity entity, const TerrainTreeMember& member) {
+        loadedTrees += entity == member.anchor && !member.key.empty();
+    });
+    assert(loadedTrees == profiledTrees);
+    std::cout << "Tree prefab profile: " << profiledTrees << " placements, " << updateCount
+              << " updates, " << totalLoadMs << " ms total, " << peakFrameMs
+              << " ms peak update\n";
+    std::this_thread::sleep_for(std::chrono::milliseconds(1050));
+    const auto refreshStart = std::chrono::steady_clock::now();
+    treeLoader.update(forest, profileAssets, meshes);
+    const double refreshMs = std::chrono::duration<double, std::milli>(
+                                 std::chrono::steady_clock::now() - refreshStart)
+                                 .count();
+    assert(!treeLoader.streaming());
+    std::cout << "Tree prefab unchanged-source refresh: " << refreshMs << " ms\n";
+
+    World constrainedForest;
+    const Entity constrainedTerrain = constrainedForest.create();
+    constrainedForest.add(constrainedTerrain, Transform{});
+    Terrain constrainedData;
+    constrainedData.data = Terrains::makeData();
+    constrainedData.data->treeTypes.push_back(Terrains::FoliagePrototype{});
+    constrainedData.data->treeTypes.back().asset = "Trees/Oak.prefab";
+    constrainedData.data->trees.push_back({1.f, 1.f, 1.f, 0.f, 0});
+    constrainedForest.add(constrainedTerrain, std::move(constrainedData));
+    constrainedForest.sealEntityStorage(constrainedForest.entities().size() + 1);
+    Terrains::TreePrefabs constrainedLoader;
+    const auto applicationLogPriority = SDL_GetLogPriority(SDL_LOG_CATEGORY_APPLICATION);
+    SDL_SetLogPriority(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_CRITICAL);
+    constrainedLoader.update(constrainedForest, profileAssets, meshes);
+    SDL_SetLogPriority(SDL_LOG_CATEGORY_APPLICATION, applicationLogPriority);
+    assert(constrainedForest.entities().size() == 1);
+    std::size_t rolledBackMembers = 0;
+    constrainedForest.eachReadOnly<TerrainTreeMember>(
+        [&](Entity, const TerrainTreeMember&) { ++rolledBackMembers; });
+    assert(rolledBackMembers == 0);
+    constrainedForest.unsealStorage();
+
+    std::error_code cleanupError;
+    std::filesystem::remove_all(profileRoot, cleanupError);
 }

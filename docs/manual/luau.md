@@ -18,7 +18,7 @@
 - Submit invalid syntax and a runaway loop; inspect diagnostics and verify another
   valid script can keep updating. Check nested-task recovery separately.
 - Try source over 64 KiB and more than 128 scripts; inspect diagnostics.
-- Confirm gameplay UI, runtime string evaluation and pre-quit hooks stay absent.
+- Check asset-backed Canvas UI separately; it does not add runtime string evaluation or pre-quit hooks.
 
 ## Player and graphics
 
