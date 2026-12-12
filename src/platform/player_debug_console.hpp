@@ -148,7 +148,7 @@ class PlayerDebugConsole {
                event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP;
     }
     // Caller has bound the game's framebuffer. SDL supplies logical/pixel scaling.
-    // The optional diagnostic console overlays the gameplay UI rendered earlier
+    // The optional diagnostic console overlays the Canvas UI rendered earlier
     // in the same OpenGL framebuffer.
     void draw(const std::function<void(ImDrawList*)>& gameplayOverlay = {}) {
         if (!context_) {

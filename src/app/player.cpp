@@ -31,7 +31,7 @@
 #include "rendering/shader_data.hpp"
 #include "scene/scene_camera.hpp"
 #include "terrain/tree_prefabs.hpp"
-#include "ui/gameplay_ui_renderer.hpp"
+#include "ui/canvas_renderer.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -112,7 +112,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
     Navigation::System navigation;
     AudioSystem audio;
     InputState input;
-    GameplayUIRuntime gameplayUI;
+    CanvasRuntime canvasUI;
     LuauRuntime scripting;
     scripting.setEditorMode(false);
     configureScriptServices(scripting, world, assets, physics, levels, meshes, [&] {
@@ -251,7 +251,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
                 SDL_SetWindowFullscreen(window,
                                         !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
             }
-            GameplayUIInputTarget uiTarget;
+            CanvasInputTarget uiTarget;
             uiTarget.window = window;
             uiTarget.width = width;
             uiTarget.height = height;
@@ -261,8 +261,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             uiTarget.viewHeight = uiTarget.layoutHeight;
             uiTarget.inputEnabled = input.enabled && input.mouseEnabled && !input.mouseLocked;
             uiTarget.keyboardEnabled = input.enabled && !input.mouseLocked;
-            uiTarget.emitEvents = true;
-            if (gameplayUI.processEvent(world, assets, event, uiTarget)) {
+            if (canvasUI.processEvent(world, assets, event, uiTarget)) {
                 if (event.type == SDL_EVENT_KEY_DOWN) {
                     input.suppressKeyboardKey(event.key.scancode);
                 }
@@ -284,7 +283,7 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             input.releaseMouse();
 
             world.adopt(std::move(transition->level->world));
-            gameplayUI.reset();
+            canvasUI.reset();
             source = transition->level->source;
             physics.reset();
             animations.clear();
@@ -344,13 +343,8 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         SDL_GetMouseState(&mouseX, &mouseY);
         const float u = input.mouseLocked ? .5f : mouseX / std::max(1, logicalW);
         const float v = input.mouseLocked ? .5f : mouseY / std::max(1, logicalH);
-        const bool uiOwnsPointer = gameplayUI.capturesPointer(
-            world,
-            mouseX,
-            mouseY,
-            float(std::max(1, logicalW)),
-            float(std::max(1, logicalH)),
-            input.enabled && input.mouseEnabled && !input.mouseLocked);
+        const bool uiOwnsPointer = canvasUI.capturesPointer(
+            world, input.enabled && input.mouseEnabled && !input.mouseLocked);
         scripting.postMouse(
             uiOwnsPointer ? Entity{}
                           : scriptMousePick(world,
@@ -412,17 +406,14 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
         glBindFramebuffer(GL_FRAMEBUFFER, surface.framebuffer);
 
         GameServices::finishFrame(surface.framebuffer, width, height);
-        renderGameplayUIOverlay(world,
-                                gameplayUI,
-                                assets,
-                                width,
-                                height,
-                                float(std::max(1, logicalW)),
-                                float(std::max(1, logicalH)),
-                                mouseX,
-                                mouseY,
-                                input.enabled && input.mouseEnabled && !input.mouseLocked,
-                                true);
+        renderCanvasOverlay(world,
+                            canvasUI,
+                            assets,
+                            width,
+                            height,
+                            float(std::max(1, logicalW)),
+                            float(std::max(1, logicalH)),
+                            input.enabled && input.mouseEnabled && !input.mouseLocked);
         debugConsole.draw();
 
         glDisable(GL_SCISSOR_TEST);

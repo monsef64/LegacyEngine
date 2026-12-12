@@ -2,14 +2,17 @@
 // offscreen OpenGL-capable SDL driver; exit 77 means no context was available.
 #include "assets/assets.hpp"
 #include "core/ecs.hpp"
-#include "ui/gameplay_ui_renderer.hpp"
+#include "ui/canvas_renderer.hpp"
 
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 namespace {
 bool checkGl(const char* label) {
@@ -31,7 +34,7 @@ bool openWindow(SDL_Window*& window, SDL_GLContext& context) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 0);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-    window = SDL_CreateWindow("Gameplay UI render validation",
+    window = SDL_CreateWindow("Canvas UI render validation",
                               160,
                               160,
                               SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
@@ -58,15 +61,7 @@ bool openWindow(SDL_Window*& window, SDL_GLContext& context) {
 bool createTarget(GLuint& framebuffer, GLuint& colorTexture) {
     glGenTextures(1, &colorTexture);
     glBindTexture(GL_TEXTURE_2D, colorTexture);
-    glTexImage2D(GL_TEXTURE_2D,
-                 0,
-                 GL_RGBA8,
-                 128,
-                 128,
-                 0,
-                 GL_RGBA,
-                 GL_UNSIGNED_BYTE,
-                 nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glGenFramebuffers(1, &framebuffer);
@@ -106,7 +101,7 @@ bool verifyTarget(GLuint framebuffer) {
                                      background[3] > 240;
     if (!panelDrawn || !backgroundPreserved) {
         std::fprintf(stderr,
-                     "RmlUi framebuffer composite mismatch: panel=(%u,%u,%u,%u), "
+                     "Canvas framebuffer composite mismatch: panel=(%u,%u,%u,%u), "
                      "background=(%u,%u,%u,%u)\n",
                      panel[0], panel[1], panel[2], panel[3],
                      background[0], background[1], background[2], background[3]);
@@ -123,8 +118,20 @@ int main() {
         if (context) SDL_GL_DestroyContext(context);
         if (window) SDL_DestroyWindow(window);
         SDL_Quit();
-        std::puts("Gameplay UI GL validation skipped: no usable OpenGL context");
+        std::puts("Canvas UI GL validation skipped: no usable OpenGL context");
         return 77;
+    }
+
+    const auto temp = std::filesystem::temp_directory_path() /
+                      ("legacy-canvas-gl-" + std::to_string(
+                           std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto assetRoot = temp / "Assets";
+    const auto document = assetRoot / "UI" / "test.rml";
+    std::filesystem::create_directories(document.parent_path());
+    {
+        std::ofstream out(document, std::ios::binary);
+        out << "<rml><head></head><body><div style=\"position:absolute;left:24px;top:24px;"
+               "width:80px;height:80px;background-color:#ff0000;\"></div></body></rml>";
     }
 
     GLuint framebuffer = 0;
@@ -132,40 +139,28 @@ int main() {
     bool ok = createTarget(framebuffer, colorTexture);
     if (ok) {
         World world;
-        const Entity canvasEntity = world.create();
-        GameplayUI canvas;
-        canvas.width = 128;
-        canvas.height = 128;
-        GameplayUIElement panel;
-        panel.id = 1;
-        panel.type = GameplayUIType::Panel;
-        panel.name = "Red test panel";
-        panel.x = 24;
-        panel.y = 24;
-        panel.width = 80;
-        panel.height = 80;
-        panel.color = {1.f, 0.f, 0.f, 1.f};
-        panel.blocksInput = false;
-        canvas.elements.push_back(panel);
-        world.add(canvasEntity, canvas);
+        const Entity entity = world.create();
+        world.add(entity, Canvas{true, "UI/test.rml", ""});
 
         {
             AssetManager assets;
-            GameplayUIRuntime runtime;
-            runtime.render(world, assets, 128, 128, 128.f, 128.f, -1.f, -1.f, false, false);
+            assets.root = assetRoot;
+            CanvasRuntime runtime;
+            runtime.render(world, assets, 128, 128, 128.f, 128.f, false);
             // Runtime and its GL-backed RmlUi context are destroyed before the
             // owning window/context leaves scope.
         }
-        ok = checkGl("GameplayUIRuntime::render") && verifyTarget(framebuffer);
+        ok = checkGl("CanvasRuntime::render") && verifyTarget(framebuffer);
     }
     if (framebuffer) glDeleteFramebuffers(1, &framebuffer);
     if (colorTexture) glDeleteTextures(1, &colorTexture);
+    std::filesystem::remove_all(temp);
     if (context) SDL_GL_DestroyContext(context);
     if (window) SDL_DestroyWindow(window);
     SDL_Quit();
 
     if (ok) {
-        std::puts("Gameplay UI RmlUi/OpenGL framebuffer validation passed");
+        std::puts("Canvas RmlUi/OpenGL framebuffer validation passed");
         return 0;
     }
     return 1;

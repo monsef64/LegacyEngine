@@ -83,7 +83,7 @@
 #include "scene/scene_camera.hpp"
 #include "scene/skybox_transition.hpp"
 #include "terrain/tree_prefabs.hpp"
-#include "ui/gameplay_ui_renderer.hpp"
+#include "ui/canvas_renderer.hpp"
 
 #include "terrain/terrain_editor.hpp"
 
@@ -339,7 +339,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
     InputState input;
     bool gameplayMouseReleased = false;
     LuauRuntime scripting;
-    GameplayUIRuntime gameplayUI;
+    CanvasRuntime canvasUI;
     ScriptEditor scriptEditor;
     configureScriptServices(scripting, world, browser.assets, physics, levels, projectMeshes, [&] {
         return browser.assets.root.parent_path().filename().string();
@@ -484,7 +484,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
             input.releaseMouse();
             world.adopt(std::move(loadedWorld));
-            gameplayUI.reset();
+            canvasUI.reset();
             terrainEditor.setSettings(loadedTerrainSettings);
             camera = loadedCamera;
             reservedSource = std::move(source);
@@ -627,7 +627,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             input.releaseMouse();
 
             world.adopt(std::move(transition->level->world));
-            gameplayUI.reset();
+            canvasUI.reset();
             resetHierarchyExpansion();
             reservedSource = transition->level->source;
             camera = transition->level->camera;
@@ -678,9 +678,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         !inputSettings.visible;
         input.mouseEnabled = externalFocus || gameHovered || sceneHovered || input.mouseLocked;
         input.beginFrame();
-        auto gameplayUITarget = [&](SDL_Window* targetWindow,
+        auto canvasInputTarget = [&](SDL_Window* targetWindow,
                                     bool separateWindow,
-                                    GameplayUIInputTarget& target) {
+                                    CanvasInputTarget& target) {
             target = {};
             target.window = targetWindow;
             const bool playingMouseInput =
@@ -689,7 +689,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 playMode.playing() && input.enabled && !input.mouseLocked;
             target.inputEnabled = playingMouseInput || (!playMode.active() && !separateWindow);
             target.keyboardEnabled = playingKeyboardInput || (!playMode.active() && gameFocused);
-            target.emitEvents = playMode.playing();
             if (separateWindow) {
                 int logicalWidth = 1, logicalHeight = 1;
                 SDL_GetWindowSize(targetWindow, &logicalWidth, &logicalHeight);
@@ -770,9 +769,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     continue;
                 }
                 if (playMode.active()) {
-                    GameplayUIInputTarget target;
-                    if (gameplayUITarget(gameWindow, true, target) &&
-                        gameplayUI.processEvent(world, browser.assets, event, target)) {
+                    CanvasInputTarget target;
+                    if (canvasInputTarget(gameWindow, true, target) &&
+                        canvasUI.processEvent(world, browser.assets, event, target)) {
                         if (event.type == SDL_EVENT_KEY_DOWN) {
                             input.suppressKeyboardKey(event.key.scancode);
                         }
@@ -838,9 +837,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 ImGui_ImplSDL3_ProcessEvent(&event);
             }
             if (!gameWindow) {
-                GameplayUIInputTarget target;
-                if (gameplayUITarget(window, false, target) &&
-                    gameplayUI.processEvent(world, browser.assets, event, target)) {
+                CanvasInputTarget target;
+                if (canvasInputTarget(window, false, target) &&
+                    canvasUI.processEvent(world, browser.assets, event, target)) {
                     if (event.type == SDL_EVENT_KEY_DOWN && playMode.playing()) {
                         input.suppressKeyboardKey(event.key.scancode);
                     }
@@ -1479,11 +1478,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (ImGui::MenuItem(
                         "Fix Project", nullptr, false, projectEnabled && !currentProject.empty())) {
                     try {
-                        if (!std::filesystem::exists(currentProject + ".before-fix.bak")) {
-                            std::filesystem::copy_file(currentProject,
-                                                       currentProject + ".before-fix.bak");
-                        }
-
                         fixProjectAssets(browser.assets, projectMeshes);
 
                         reservedSource.clear();
@@ -2133,7 +2127,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 editHistory = std::move(history);
                 history = EditorHistory(world, selectedEntity);
                 if (playMode.play(world)) {
-                    gameplayUI.reset();
+                    canvasUI.reset();
                     TextureQuality::lifecycle(true);
                     Particles::reset(world);
                     lightmappingWindow.cancelBake(); // do not compete with gameplay for CPU time
@@ -2199,7 +2193,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
             TextureQuality::lifecycle(false);
             playMode.stop(world);
-            gameplayUI.reset();
+            canvasUI.reset();
             renderingSettings.apply(false);
             ApplicationLifecycle::cancelQuit();
             input.releaseMouse();
@@ -2654,7 +2648,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 prefabHistory.emplace(std::move(history));
                 levels.suspended = true;
                 world.adopt(std::move(*loaded));
-                gameplayUI.reset();
+                canvasUI.reset();
                 selectedEntity = Prefabs::root(world);
                 history = EditorHistory(world, selectedEntity);
                 editingPrefab = path;
@@ -2692,7 +2686,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 editor.finish(world);
 
                 world.adopt(std::move(*prefabLevel));
-                gameplayUI.reset();
+                canvasUI.reset();
 
                 prefabLevel.reset();
                 selectedEntity = prefabLevelSelection;
@@ -3267,13 +3261,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 v = (position.y - gameImageOrigin.y) / gameImageSize.y;
             }
             const bool uiOwnsPointer = gameVisible &&
-                                       gameplayUI.capturesPointer(world,
-                                                                 u * gameSurface.width,
-                                                                 v * gameSurface.height,
-                                                                 float(gameSurface.width),
-                                                                 float(gameSurface.height),
-                                                                 input.enabled && input.mouseEnabled &&
-                                                                     !input.mouseLocked);
+                                       canvasUI.capturesPointer(
+                                           world,
+                                           input.enabled && input.mouseEnabled && !input.mouseLocked);
             scripting.postMouse(
                 uiOwnsPointer ? Entity{}
                               : scriptMousePick(world,
@@ -3516,7 +3506,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                         gameSurface.framebuffer, gameSurface.width, gameSurface.height);
                 }
                 glBindFramebuffer(GL_FRAMEBUFFER, gameSurface.framebuffer);
-                float uiMouseX = -1, uiMouseY = -1;
                 float uiLayoutWidth = float(gameSurface.width);
                 float uiLayoutHeight = float(gameSurface.height);
                 if (gameWindow) {
@@ -3524,31 +3513,22 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     SDL_GetWindowSize(gameWindow, &logicalWidth, &logicalHeight);
                     uiLayoutWidth = float(std::max(1, logicalWidth));
                     uiLayoutHeight = float(std::max(1, logicalHeight));
-                    if (externalFocus) {
-                        SDL_GetMouseState(&uiMouseX, &uiMouseY);
-                    }
                 } else if (gameImageSize.x > 0 && gameImageSize.y > 0) {
-                    const auto mouse = ImGui::GetMousePos();
                     uiLayoutWidth = gameImageSize.x;
                     uiLayoutHeight = gameImageSize.y;
-                    uiMouseX = mouse.x - gameImageOrigin.x;
-                    uiMouseY = mouse.y - gameImageOrigin.y;
                 }
-                const bool uiInputEnabled =
+                const bool canvasInputEnabled =
                     (playMode.playing() && input.enabled && input.mouseEnabled &&
                      !input.mouseLocked) ||
                     (!playMode.active() && !gameWindow);
-                renderGameplayUIOverlay(world,
-                                        gameplayUI,
-                                        browser.assets,
-                                        gameSurface.width,
-                                        gameSurface.height,
-                                        uiLayoutWidth,
-                                        uiLayoutHeight,
-                                        uiMouseX,
-                                        uiMouseY,
-                                        uiInputEnabled,
-                                        playMode.playing());
+                renderCanvasOverlay(world,
+                                    canvasUI,
+                                    browser.assets,
+                                    gameSurface.width,
+                                    gameSurface.height,
+                                    uiLayoutWidth,
+                                    uiLayoutHeight,
+                                    canvasInputEnabled);
             }
             if (gameWindow && gameVisible) {
                 auto context = SDL_GL_GetCurrentContext();

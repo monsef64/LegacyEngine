@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <cerrno>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -7,6 +8,13 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <system_error>
+#if defined(__linux__)
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
 
 // Linux freedesktop Trash: files + .trashinfo are visible to the desktop trash
 // manager. Keep a receipt so scene history can restore the exact trashed file.
@@ -20,23 +28,43 @@ class TrashFile {
             throw std::runtime_error("Asset already has an active Trash receipt");
         }
 #if defined(__linux__)
+        if ((!std::filesystem::is_regular_file(original) &&
+             !std::filesystem::is_directory(original)) ||
+            std::filesystem::is_symlink(original)) {
+            throw std::runtime_error("Asset no longer exists or is not a file/folder");
+        }
         const char* xdg = std::getenv("XDG_DATA_HOME");
         const char* home = std::getenv("HOME");
         if (!home && !(xdg && std::filesystem::path(xdg).is_absolute())) {
             throw std::runtime_error("Cannot locate system Trash");
         }
-        std::filesystem::path base = (xdg && std::filesystem::path(xdg).is_absolute())
-                                         ? std::filesystem::path(xdg)
-                                         : std::filesystem::path(home ? home : "") / ".local/share";
+        const std::filesystem::path base =
+            (xdg && std::filesystem::path(xdg).is_absolute())
+                ? std::filesystem::path(xdg)
+                : std::filesystem::path(home ? home : "") / ".local/share";
         auto root = base / "Trash";
-        auto files = root / "files", metadata = root / "info";
-        std::filesystem::create_directories(files);
-        std::filesystem::create_directories(metadata);
-        for (const auto& directory : {root, files, metadata}) {
-            std::filesystem::permissions(directory,
-                                         std::filesystem::perms::owner_all,
-                                         std::filesystem::perm_options::replace);
+        ensurePrivateDirectory(root);
+        ensurePrivateDirectory(root / "files");
+        ensurePrivateDirectory(root / "info");
+
+        // A home Trash on another mount turns a folder delete into a recursive
+        // copy followed by a recursive remove. Prefer the freedesktop per-volume
+        // Trash so ordinary asset deletion is an atomic, same-filesystem rename.
+        if (!sameFilesystem(original, root / "files")) {
+            try {
+                const auto localRoot = volumeTrashRoot(original);
+                ensurePrivateDirectory(localRoot / "files");
+                ensurePrivateDirectory(localRoot / "info");
+                if (sameFilesystem(original, localRoot / "files")) {
+                    root = localRoot;
+                }
+            } catch (...) {
+                // Some mounted volumes do not permit a private Trash directory.
+                // Keep the home Trash fallback, which preserves existing behavior.
+            }
         }
+        const auto files = root / "files";
+        const auto metadata = root / "info";
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
         std::string name = original.filename().string() + "-" + std::to_string(stamp);
         for (unsigned n = 0; std::filesystem::exists(files / name) ||
@@ -47,11 +75,6 @@ class TrashFile {
         }
         trashed = files / name;
         info = metadata / (name + ".trashinfo");
-        if ((!std::filesystem::is_regular_file(original) &&
-             !std::filesystem::is_directory(original)) ||
-            std::filesystem::is_symlink(original)) {
-            throw std::runtime_error("Asset no longer exists or is not a file/folder");
-        }
         std::ofstream out(info, std::ios::binary);
         const auto now = std::time(nullptr);
         std::tm local{};
@@ -121,6 +144,95 @@ class TrashFile {
     }
 
   private:
+#if defined(__linux__)
+    static void ensurePrivateDirectory(const std::filesystem::path& directory) {
+        if (directory.empty()) {
+            throw std::runtime_error("Invalid Trash directory");
+        }
+        std::error_code ec;
+        auto status = std::filesystem::symlink_status(directory, ec);
+        if (ec == std::errc::no_such_file_or_directory ||
+            (!ec && status.type() == std::filesystem::file_type::not_found)) {
+            ec.clear();
+            std::filesystem::create_directories(directory, ec);
+            if (ec && ec != std::errc::file_exists) {
+                throw std::filesystem::filesystem_error(
+                    "Cannot create private Trash directory", directory, ec);
+            }
+            ec.clear();
+            status = std::filesystem::symlink_status(directory, ec);
+        }
+        if (ec || status.type() != std::filesystem::file_type::directory) {
+            throw std::runtime_error("Trash location is not a real directory: " +
+                                     directory.string());
+        }
+        struct stat details {};
+        if (::lstat(directory.c_str(), &details) != 0 || !S_ISDIR(details.st_mode) ||
+            details.st_uid != ::getuid()) {
+            throw std::runtime_error("Trash directory is not owned by the current user: " +
+                                     directory.string());
+        }
+        if (::chmod(directory.c_str(), S_IRWXU) != 0) {
+            throw std::filesystem::filesystem_error(
+                "Cannot secure private Trash directory",
+                directory,
+                std::error_code(errno, std::generic_category()));
+        }
+    }
+
+    static bool sameFilesystem(const std::filesystem::path& left,
+                               const std::filesystem::path& right) {
+        struct stat leftDetails {}, rightDetails {};
+        return ::stat(left.c_str(), &leftDetails) == 0 &&
+               ::stat(right.c_str(), &rightDetails) == 0 &&
+               leftDetails.st_dev == rightDetails.st_dev;
+    }
+
+    static std::filesystem::path volumeTrashRoot(const std::filesystem::path& original) {
+        struct stat originalDetails {};
+        if (::stat(original.c_str(), &originalDetails) != 0) {
+            throw std::filesystem::filesystem_error(
+                "Cannot locate asset filesystem", original, std::error_code(errno, std::generic_category()));
+        }
+        auto mountRoot = original.parent_path();
+        if (mountRoot.empty()) {
+            mountRoot = original.root_path();
+        }
+        while (!mountRoot.empty()) {
+            const auto parent = mountRoot.parent_path();
+            if (parent.empty() || parent == mountRoot) {
+                break;
+            }
+            struct stat parentDetails {};
+            if (::stat(parent.c_str(), &parentDetails) != 0 ||
+                parentDetails.st_dev != originalDetails.st_dev) {
+                break;
+            }
+            mountRoot = parent;
+        }
+
+        const auto user = std::to_string(static_cast<unsigned long long>(::getuid()));
+        const auto sharedTrash = mountRoot / ".Trash";
+        struct stat sharedDetails {};
+        if (::lstat(sharedTrash.c_str(), &sharedDetails) == 0 &&
+            S_ISDIR(sharedDetails.st_mode) && (sharedDetails.st_mode & S_ISVTX) &&
+            (sharedDetails.st_mode & S_IWOTH)) {
+            const auto perUser = sharedTrash / user;
+            ensurePrivateDirectory(perUser);
+            if (sameFilesystem(original, perUser)) {
+                return perUser;
+            }
+        }
+
+        const auto privateTrash = mountRoot / (".Trash-" + user);
+        ensurePrivateDirectory(privateTrash);
+        if (!sameFilesystem(original, privateTrash)) {
+            throw std::runtime_error("Could not create a same-volume Trash directory");
+        }
+        return privateTrash;
+    }
+#endif
+
     static bool localTime(const std::time_t* value, std::tm* result) {
 #if defined(_WIN32)
         return localtime_s(result, value) == 0;

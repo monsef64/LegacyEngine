@@ -72,5 +72,7 @@ Export dependency collection follows RML/RCSS references such as linked styleshe
 images and `url(...)` values, so referenced files are included with the scene. Keep
 resources inside `Assets` and use ordinary project-relative paths.
 
-The built-in UI from older scenes is still loaded for backward compatibility, but
-its former UI Designer is no longer available. New screens should use Canvas assets.
+Project > **Fix Project** removes the retired element-based UI Designer component
+data from the current project and saved `.level`/`.prefab` assets. This legacy data
+is not converted; recreate those screens with Canvas documents. Canvas and its RML/
+RCSS assets are preserved by Fix Project.
