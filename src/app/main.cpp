@@ -9,6 +9,7 @@
 #include "engine_version.hpp"
 #include "memory/budget.hpp"
 #include "platform/application_lifecycle.hpp"
+#include "platform/debug_build_overlay.hpp"
 #include "platform/desktop_open.hpp"
 #include "project/discord_settings.hpp"
 #include "project/project_creation.hpp"
@@ -2488,7 +2489,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 const auto& document = *documentOwner;
                 struct Part {
                     std::string name, mesh, material;
+                    bool inheritsBundleScale = false;
                 };
+                const float bundleScale = modelImportScale(document);
                 std::vector<Part> parts;
                 if (document.at("version") == 2) {
                     if (!document.at("parts").is_array() || document.at("parts").empty() ||
@@ -2497,12 +2500,17 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     }
                     for (const auto& part : document.at("parts")) {
                         const auto mesh = part.at("mesh").get<std::string>();
+                        const auto childDocument = modelMetadata(browser.assets, mesh);
                         parts.push_back({part.at("name").get<std::string>(),
                                          mesh,
-                                         part.at("material").get<std::string>()});
+                                         part.at("material").get<std::string>(),
+                                         modelSettingsReference(*childDocument, path)});
                     }
                 } else {
-                    parts.push_back({"Mesh", path, ""});
+                    // A single-mesh document applies its own scale in the mesh
+                    // loader; only detached version-2 parts need a Transform
+                    // fallback when they do not point back to this bundle.
+                    parts.push_back({"Mesh", path, "", true});
                 }
                 ModelDocumentCache documents;
                 documents.emplace(
@@ -2587,9 +2595,12 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                     const auto child = world.create();
                     created.push_back(child);
                     world.add(child, ObjectName{part.name});
-                    world.add(child,
-                              Transform{camera.position() +
-                                        normalize(camera.target - camera.position()) * 3.f});
+                    Transform childTransform{camera.position() +
+                                             normalize(camera.target - camera.position()) * 3.f};
+                    if (!part.inheritsBundleScale) {
+                        childTransform.scale = {bundleScale, bundleScale, bundleScale};
+                    }
+                    world.add(child, childTransform);
                     setParent(world, child, root);
                     MeshRenderer mesh{cubeMesh};
                     mesh.model = part.mesh;
@@ -3147,6 +3158,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::SetWindowFocus("Assets");
         }
         ProjectDialog::drawAll();
+#ifndef NDEBUG
+        drawDebugBuildOverlay(ImGui::GetForegroundDrawList(), ImGui::GetIO().Framerate);
+#endif
         ImGui::Render();
         profiler.checkpoint(ProfilePart::Editor);
 
@@ -3231,7 +3245,6 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 scripting.fixedUpdate(dt);
                 input.endFixedInput();
             }
-            updateCharacterControllers(world, physics);
             updateHierarchy(world);
             BoneAttachments::update(world, browser.assets);
             updateHierarchy(world);
@@ -3548,7 +3561,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                       h,
                                       GL_COLOR_BUFFER_BIT,
                                       GL_LINEAR);
-                    if (showFPS || browser.settings.gizmosInGame) {
+                    if (showFPS || browser.settings.gizmosInGame || legacyDebugBuild) {
                         glBindFramebuffer(GL_FRAMEBUFFER, 0);
                         ImDrawList overlay(ImGui::GetDrawListSharedData());
                         overlay._ResetForNewFrame();
@@ -3583,6 +3596,10 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                                                   IM_COL32(0, 0, 0, 180));
                             overlay.AddText(ImVec2(8, 8), IM_COL32_WHITE, label);
                         }
+                        drawDebugBuildOverlay(&overlay,
+                                              ImGui::GetIO().Framerate,
+                                              ImVec2(0, 0),
+                                              ImVec2(float(w), float(h)));
                         overlay.PopTexture();
                         overlay.PopClipRect();
                         ImDrawData data;

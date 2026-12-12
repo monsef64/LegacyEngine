@@ -2,6 +2,7 @@
 #include "project/project_io.hpp"
 #include "terrain/terrain_tools.hpp"
 #include "terrain/tree_prefabs.hpp"
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -40,6 +41,44 @@ int main() {
     assert(Terrains::intersect(data, {corner.x, 100.f, corner.z}, {0.f, -1.f, 0.f}, hit));
     assert(std::abs(hit.x - corner.x) < 1e-4f && std::abs(hit.z - corner.z) < 1e-4f);
     assert(std::abs(hit.y - data.heights.front()) < 1e-3f);
+
+    // A brush in the middle of the stretched corner cell must edit its hit
+    // triangle even when unrelated perimeter samples fall inside the brush.
+    Terrain stretched;
+    stretched.data = Terrains::makeData();
+    Terrains::moveCorner(stretched, 0, -8.f, -6.f);
+    const auto stretchedCorner = Terrains::point(*stretched.data, 0, 0);
+    const auto firstInterior = Terrains::point(*stretched.data, 1, 1);
+    const Vec3 stretchedCenter{(stretchedCorner.x + firstInterior.x) * .5f,
+                               0.f,
+                               (stretchedCorner.z + firstInterior.z) * .5f};
+    Vec3 stretchedHit{};
+    assert(Terrains::intersect(*stretched.data,
+                               {stretchedCenter.x, 100.f, stretchedCenter.z},
+                               {0.f, -1.f, 0.f},
+                               stretchedHit));
+    const float heightBeforeBrush =
+        Terrains::height(*stretched.data, stretchedHit.x, stretchedHit.z);
+    for (const auto vertex : {Terrains::point(*stretched.data, 1, 0),
+                              Terrains::point(*stretched.data, 0, 1),
+                              Terrains::point(*stretched.data, 1, 1)}) {
+        const float dx = vertex.x - stretchedHit.x, dz = vertex.z - stretchedHit.z;
+        assert(dx * dx + dz * dz > 16.f);
+    }
+    const auto unrelatedPerimeterSample = Terrains::point(*stretched.data, 3, 0);
+    const float unrelatedX = unrelatedPerimeterSample.x - stretchedHit.x;
+    const float unrelatedZ = unrelatedPerimeterSample.z - stretchedHit.z;
+    assert(unrelatedX * unrelatedX + unrelatedZ * unrelatedZ < 16.f);
+    Terrains::brush(stretched, stretchedHit, 0, 4.f, 2.f, .5f, 0.f, 0, .5f);
+    assert(std::any_of(stretched.data->heights.begin(),
+                       stretched.data->heights.end(),
+                       [](float value) { return value > 0.f; }));
+    assert(Terrains::height(*stretched.data, stretchedHit.x, stretchedHit.z) > heightBeforeBrush);
+    Terrains::brush(stretched, stretchedHit, 4, 4.f, 1.f, .5f, 0.f, 1, .5f);
+    // The picked cell is the second triangle in the top-left corner quad; its
+    // nearest contributing vertex is (x=1, z=0), index 1. It lies outside the
+    // brush disk, so the paint must reach it through the same surface fallback.
+    assert(stretched.data->weights[1][1] > 0.f);
 
     const auto serialized = Terrains::document(data);
     const auto roundTrip = Terrains::parse(serialized);

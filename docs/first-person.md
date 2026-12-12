@@ -2,16 +2,20 @@
 
 ## Scene setup
 
-1. Create a Character Controller in the editor. Its owner needs **Transform**,
-   **CharacterController**, an upright **capsule Collider**, and a positive-mass,
-   nonkinematic **RigidBody** with gravity enabled. Use uniform positive scale and
-   place the capsule above a collidable floor. Check collision layers.
-2. Add a **child** object at eye height. Give it **Camera** (Active) and **FPSCamera**.
+1. Create a Character Controller in the editor. Its owner needs **Transform** and
+   **CharacterController**. An upright capsule **Collider** is added if none exists;
+   a positive, uniform Transform scale is recommended. A **RigidBody is not
+   required**: the controller is simulated as a Jolt `CharacterVirtual`.
+2. Place the capsule above a collidable floor and check collision layers. If the
+   owner already had a RigidBody, attaching CharacterController removes it; old
+   saved scenes that still contain both use the virtual controller and ignore the
+   legacy RigidBody.
+3. Add a **child** object at eye height. Give it **Camera** (Active) and **FPSCamera**.
    Parent it to the character through Hierarchy. Disable Is freecam and enable Mouse
    look on FPSCamera. Native look rotates the character's yaw and camera's pitch.
    Do not rotate the capsule with pitch or translate it from the movement script.
-3. Add an AudioListener to the camera if scene audio is needed.
-4. Attach [CharacterFPS.luau](../data/examples/luau/CharacterFPS.luau) to the
+4. Add an AudioListener to the camera if scene audio is needed.
+5. Attach [CharacterFPS.luau](../data/examples/luau/CharacterFPS.luau) to the
    **character owner**, not the camera. No components are automatically created by
    `self:getComponent(CharacterController)`; a missing component returns `nil`.
 
@@ -77,52 +81,33 @@ end
 ```
 
 `move` supplies **owner-local unit intent**, not metres/frame. Each axis must be
-finite within -1..1. Y intent is ignored. The native controller rotates into world
-space, normalizes diagonals, applies speed/sprint and sets horizontal body velocity
-at fixed physics steps. **Do not multiply by dt.** Continue submitting zero intent
-when no movement actions are held; the last command otherwise persists. Do not use
-`self.translate` for character walking. CharacterController and Vehicle should not
-drive the same owner.
+finite within -1..1. Y intent is ignored. The native controller rotates intent into
+world space, normalizes diagonals, applies speed/sprint and advances its virtual
+capsule at fixed physics steps. **Do not multiply by dt.** Continue submitting zero
+intent when no movement actions are held; the last command otherwise persists. Do
+not use `self.translate` for character walking. CharacterController and Vehicle
+should not drive the same owner.
 
 `jump()` queues one jump attempt. Native grounded/canJump checks decide whether it
-fires; repeated airborne requests do not create flight. Vertical gravity remains
-under physics. `isGrounded`, `isJumping`, `isMoving`, `isSprinting` are read-only
-results from the previous controller step when read inside FixedUpdate.
+fires; repeated airborne requests do not create flight. The virtual character owns
+gravity, collision response, slope handling and stair stepping. `isGrounded`,
+`isJumping`, `isMoving` and `isSprinting` are read-only results from the previous
+controller step when read inside FixedUpdate.
 
 ## Tuning and limitations
 
-Tune speed, sprintMultiplier, jumpSpeed, groundProbe and canMove/canJump/canSprint
-in Inspector or through the component properties. Keep the body upright and avoid
-another script/native driver overwriting its velocities each step. Native ground
-probing checks a downward ray, surface normal and vertical velocity; narrow ledges
-can report airborne. No stairs, crouching or moving-platform attachment is supplied.
+Tune speed, sprintMultiplier, jumpSpeed and canMove/canJump/canSprint in Inspector
+or through the component properties. `groundProbe` is persisted and available through
+component properties; it controls how far the character sticks down to nearby support.
+The virtual controller supports walkable slopes up to 50 degrees and steps up to 0.4
+metres. Keep the character upright and avoid
+another script/native driver moving its Transform each step. Tall risers can block
+movement; crouching and moving-platform attachment are not provided.
 
-This change bridges existing native behavior; native graphical movement/feel still
-needs Play verification on the target platform. See the [component API catalog](components-scripting.md),
-[base API reference](scripting-reference.md) and [Learn Luau](learn-luau.md).
+CharacterVirtual has no inner RigidBody, so the character is advanced directly by
+Physics at each fixed step. It does not appear in ordinary rigid-body ray/overlap
+queries or body contact events. Terrain, walls and other colliders remain part of
+those queries as usual.
 
-
-## Small contact hops on raised surfaces
-
-Character-controlled rigid bodies now use zero restitution. While the capsule
-remains within two centimetres of walkable support, small upward contact lift
-(up to 0.75 m/s relative to the supporting body) is suppressed unless a commanded
-jump is ascending. Downward motion and larger external impulses are preserved;
-commanded jumps track ascent separately from solver-generated lift. This is a
-conservative anti-bounce adjustment, not a new stair-stepping/teleport controller.
-It has not been compiled or runtime-verified against stair fixtures.
-
-### Foot support and slope ascent
-
-Ground detection now combines a slightly inset foot-sphere sweep with five
-centre/offset rays. Rounded foot offsets account for capsule/sphere curvature;
-wall/riser contacts steeper than 50 degrees are not walkable ground. Contact
-micro-lift correction uses moving-support Y velocity and expected slope ascent,
-while commanded jumps and larger launches remain exempt. Runtime-only remembered
-slope ascent is removed when leaving a crest so it is not carried into a ballistic
-hop. This remains a rigid-body controller, not a CharacterVirtual/teleporting
-step-up solver; tall risers can still block movement.
-
-These changes have only been statically inspected and formatted. Stair traversal,
-slope transitions, jump arcs and moving platforms require runtime verification;
-no builds or tests were run here.
+See the [component API catalog](components-scripting.md), [base API reference](scripting-reference.md)
+and [Learn Luau](learn-luau.md).

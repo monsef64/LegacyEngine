@@ -241,6 +241,74 @@ inline bool intersect(const Data& d, Vec3 origin, Vec3 direction, Vec3& hit) {
     hit = origin + direction * nearest;
     return true;
 }
+inline int nearestSurfaceSample(const Data& d, float x, float z) {
+    if (d.resolution < 2 || !contains(d, x, z)) {
+        return -1;
+    }
+    const int last = d.resolution - 1;
+    const float cell = d.size / last;
+    const Vec3 query{x, 0, z};
+    auto nearest = [&](const std::array<int, 3>& indices, const std::array<float, 3>& weights) {
+        int result = -1;
+        float distanceSquared = std::numeric_limits<float>::infinity();
+        for (int i = 0; i < 3; ++i) {
+            if (weights[i] <= 1e-5f) {
+                continue;
+            }
+            const auto sample = point(d, indices[i] % d.resolution, indices[i] / d.resolution);
+            const float dx = sample.x - x, dz = sample.z - z;
+            const float candidate = dx * dx + dz * dz;
+            if (candidate < distanceSquared) {
+                distanceSquared = candidate;
+                result = indices[i];
+            }
+        }
+        return result;
+    };
+    auto triangle = [&](Vec3 a, Vec3 b, Vec3 c, int ia, int ib, int ic, int& result) {
+        float wa = 0, wb = 0, wc = 0;
+        if (!barycentricXZ(query, a, b, c, wa, wb, wc)) {
+            return false;
+        }
+        result = nearest({ia, ib, ic}, {wa, wb, wc});
+        return true;
+    };
+    auto sampleCell = [&](int ix, int iz) {
+        const auto a = point(d, ix, iz), b = point(d, ix + 1, iz), c = point(d, ix, iz + 1),
+                   e = point(d, ix + 1, iz + 1);
+        const int ia = iz * d.resolution + ix, ib = ia + 1, ic = ia + d.resolution,
+                  ie = ic + 1;
+        int result = -1;
+        if (triangle(a, c, b, ia, ic, ib, result) || triangle(b, c, e, ib, ic, ie, result)) {
+            return result;
+        }
+        return -1;
+    };
+    // Match intersect(): test the warped perimeter strips before the regular
+    // interior, so a hit on a stretched corner maps to that same surface cell.
+    for (int ix = 0; ix < last; ++ix) {
+        for (int iz : {0, last - 1}) {
+            const int sample = sampleCell(ix, iz);
+            if (sample >= 0) {
+                return sample;
+            }
+        }
+    }
+    for (int iz = 1; iz < last - 1; ++iz) {
+        for (int ix : {0, last - 1}) {
+            const int sample = sampleCell(ix, iz);
+            if (sample >= 0) {
+                return sample;
+            }
+        }
+    }
+    if (last <= 2 || x < cell || x > d.size - cell || z < cell || z > d.size - cell) {
+        return -1;
+    }
+    const int ix = std::clamp(int(x / cell), 1, last - 2);
+    const int iz = std::clamp(int(z / cell), 1, last - 2);
+    return sampleCell(ix, iz);
+}
 inline void brush(Terrain& terrain,
                   Vec3 center,
                   int tool,
@@ -263,55 +331,81 @@ inline void brush(Terrain& terrain,
         original = d.heights;
     }
     bool changed = false;
-    int minX = n, minZ = n, maxX = -1, maxZ = -1;
-    // Boundary vertices can move far from their original grid coordinates, so
-    // visit the bounded 65/129/257 grid and test each vertex in world footprint
-    // coordinates. Interior terrain still remains stationary during corner edits.
+    int minX = n, minZ = n, maxX = -1, maxZ = -1, nearestIndex = -1;
+    float nearestDistanceSquared = std::numeric_limits<float>::infinity();
+    auto applySample = [&](int x, int z, float weight) {
+        const float amount = strength * dt * weight;
+        const int i = z * n + x;
+        bool sampleChanged = false;
+        if (tool == 4) {
+            const auto old = d.weights[i];
+            for (int k = 0; k < 4; ++k) {
+                d.weights[i][k] +=
+                    ((k == layer ? 1.f : 0.f) - d.weights[i][k]) * std::clamp(amount, 0.f, 1.f);
+            }
+            sampleChanged = old != d.weights[i];
+        } else {
+            const float old = d.heights[i];
+            float value = old;
+            if (tool < 2) {
+                value += amount * (tool == 0 ? 1 : -1);
+            } else if (tool == 3) {
+                value += (height - old) * std::clamp(amount, 0.f, 1.f);
+            } else {
+                float sum = 0;
+                for (int rz = std::max(0, z - 1); rz <= std::min(n - 1, z + 1); ++rz) {
+                    for (int rx = std::max(0, x - 1); rx <= std::min(n - 1, x + 1); ++rx) {
+                        sum += original[rz * n + rx];
+                    }
+                }
+                const int count = (std::min(n - 1, z + 1) - std::max(0, z - 1) + 1) *
+                                  (std::min(n - 1, x + 1) - std::max(0, x - 1) + 1);
+                value += (sum / count - old) * std::clamp(amount, 0.f, 1.f);
+            }
+            d.heights[i] = std::clamp(value, -10000.f, 10000.f);
+            sampleChanged = old != d.heights[i];
+        }
+        if (sampleChanged) {
+            changed = true;
+            minX = std::min(minX, x);
+            minZ = std::min(minZ, z);
+            maxX = std::max(maxX, x);
+            maxZ = std::max(maxZ, z);
+        }
+    };
+    // Corner extensions can stretch the outer cells well beyond the unwarped
+    // grid spacing. Scan mapped samples, and remember the closest one so a brush
+    // centered in a stretched cell still edits its underlying terrain data.
     for (int z = 0; z < n; ++z) {
         for (int x = 0; x < n; ++x) {
             const auto sample = point(d, x, z);
-            float dx = sample.x - center.x, dz = sample.z - center.z,
-                  r2 = (dx * dx + dz * dz) / (radius * radius);
+            const float dx = sample.x - center.x, dz = sample.z - center.z;
+            const float distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared < nearestDistanceSquared) {
+                nearestDistanceSquared = distanceSquared;
+                nearestIndex = z * n + x;
+            }
+            const float r2 = distanceSquared / (radius * radius);
             if (r2 > 1) {
                 continue;
             }
-            float weight = brushWeight(shape, dx / radius, dz / radius, falloff),
-                  amount = strength * dt * weight;
-            auto i = z * n + x;
-            bool sampleChanged = false;
-            if (tool == 4) {
-                auto old = d.weights[i];
-                for (int k = 0; k < 4; ++k) {
-                    d.weights[i][k] +=
-                        ((k == layer ? 1.f : 0.f) - d.weights[i][k]) * std::clamp(amount, 0.f, 1.f);
-                }
-                sampleChanged = old != d.weights[i];
-            } else {
-                float old = d.heights[i], value = old;
-                if (tool < 2) {
-                    value += amount * (tool == 0 ? 1 : -1);
-                } else if (tool == 3) {
-                    value += (height - old) * std::clamp(amount, 0.f, 1.f);
-                } else {
-                    float sum = 0;
-                    for (int rz = std::max(0, z - 1); rz <= std::min(n - 1, z + 1); ++rz) {
-                        for (int rx = std::max(0, x - 1); rx <= std::min(n - 1, x + 1); ++rx) {
-                            sum += original[rz * n + rx];
-                        }
-                    }
-                    int count = (std::min(n - 1, z + 1) - std::max(0, z - 1) + 1) *
-                                (std::min(n - 1, x + 1) - std::max(0, x - 1) + 1);
-                    value += (sum / count - old) * std::clamp(amount, 0.f, 1.f);
-                }
-                d.heights[i] = std::clamp(value, -10000.f, 10000.f);
-                sampleChanged = old != d.heights[i];
-            }
-            if (sampleChanged) {
-                changed = true;
-                minX = std::min(minX, x);
-                minZ = std::min(minZ, z);
-                maxX = std::max(maxX, x);
-                maxZ = std::max(maxZ, z);
+            applySample(x, z, brushWeight(shape, dx / radius, dz / radius, falloff));
+        }
+    }
+    if (nearestIndex >= 0 && contains(d, center.x, center.z)) {
+        // A stretched corner cell can have unrelated grid vertices within the
+        // brush disk while none of the vertices on the hit surface is close
+        // enough to edit it. Fall back to a sample from the actual hit triangle.
+        int fallbackIndex = nearestSurfaceSample(d, center.x, center.z);
+        if (fallbackIndex < 0) {
+            fallbackIndex = nearestIndex;
+        }
+        const auto sample = point(d, fallbackIndex % n, fallbackIndex / n);
+        const float dx = sample.x - center.x, dz = sample.z - center.z;
+        if (dx * dx + dz * dz > radius * radius) {
+            const float weight = brushWeight(shape, 0, 0, falloff);
+            if (weight > 0) {
+                applySample(fallbackIndex % n, fallbackIndex / n, weight);
             }
         }
     }

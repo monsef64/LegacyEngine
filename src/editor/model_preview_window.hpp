@@ -63,12 +63,19 @@ class ModelPreviewWindow {
             world->add(owner, Transform{});
             world->add(owner, Animation{});
             if (doc.at("version") == 2) {
+                const float bundleScale = modelImportScale(doc);
                 for (const auto& p : doc.at("parts")) {
+                    const auto meshPath = p.at("mesh").get<std::string>();
+                    const auto childDocument = modelMetadata(assets, meshPath);
+                    Transform partTransform;
+                    if (!modelSettingsReference(*childDocument, path)) {
+                        partTransform.scale = {bundleScale, bundleScale, bundleScale};
+                    }
                     auto e = world->create();
-                    world->add(e, Transform{});
+                    world->add(e, partTransform);
                     world->add(e, Parent{owner});
                     MeshRenderer mesh;
-                    mesh.model = p.at("mesh");
+                    mesh.model = meshPath;
                     mesh.material = p.at("material");
                     world->add(e, mesh);
                 }

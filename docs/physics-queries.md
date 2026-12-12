@@ -8,7 +8,8 @@ body is stationary. Collider shape and owning Transform determine its geometry;
 concave mesh collision should be used for appropriate static environment geometry.
 
 Luau uses `self:getComponent(RigidBody)` for velocities/settings plus addForce and
-addImpulse. `self:getComponent(CharacterController)` supplies native move/jump commands.
+addImpulse. `self:getComponent(CharacterController)` supplies body-independent
+virtual-character move/jump commands; it does not require a RigidBody component.
 See [component bindings](components-scripting.md) and the [FPS example](first-person.md).
 Direct `self.position`/`self.translate` edits move the Transform; they do not
 constitute a force-based or collision-aware movement controller.

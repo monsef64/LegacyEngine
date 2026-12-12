@@ -1,13 +1,15 @@
 # Manual verification: terrain jumping, materials, exports and Scene tools
 
-No automated tests are added or run for these changes. Use a desktop OpenGL build;
-repeat exported-player checks on Linux and Windows MinGW-w64.
+CPU validation covers rigidbody-free CharacterVirtual movement on test floors,
+stairs and ramps, commanded jumping, and the stretched-corner terrain-brush regression.
+Use a desktop OpenGL build for terrain chunk-edge and remaining editor checks; repeat
+exported-player checks on Linux and Windows MinGW-w64.
 
 ## Terrain grounding
 
-- Place a CharacterController with a dynamic capsule Collider on a flat terrain
-  with no explicit Collider component. Walk, stop and jump repeatedly. Repeat on
-  moderate hills and at terrain chunk edges, in editor Play and exported player.
+- Place a CharacterController with its default capsule Collider on flat terrain.
+  Walk, stop, sprint and jump repeatedly. Repeat on moderate hills and at terrain
+  chunk edges in editor Play and the exported player.
 - Check ordinary box/mesh grounds still permit jumping. Triggers, excluded
   collision layers, steep slopes and airborne jump requests must not act as ground.
 - Stop Play and verify authored transforms and controller settings are restored.

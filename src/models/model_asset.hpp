@@ -42,6 +42,32 @@ inline float modelImportScale(const Json& json) {
     }
     return value;
 }
+inline std::string normalizedModelReference(std::string path) {
+    std::replace(path.begin(), path.end(), '\\', '/');
+    path = std::filesystem::path(path).lexically_normal().generic_string();
+#ifdef _WIN32
+    std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) {
+        return char(std::tolower(c));
+    });
+#endif
+    return path;
+}
+inline bool modelSettingsReference(const Json& document, const std::string& path) {
+    return document.contains("settings") && document.at("settings").is_string() &&
+           normalizedModelReference(document.at("settings").get<std::string>()) ==
+               normalizedModelReference(path);
+}
+inline void scaleModelVertices(MeshData& mesh, float scale) {
+    if (scale == 1.f) {
+        return;
+    }
+    for (auto& vertex : mesh.vertices) {
+        vertex.position = vertex.position * scale;
+        if (!validModelVertex(vertex)) {
+            throw std::runtime_error("Invalid scaled model coordinates");
+        }
+    }
+}
 using ModelDocumentCache = std::map<std::string, std::shared_ptr<const Json>>;
 inline std::shared_ptr<const Json> sharedModelDocument(const AssetManager& assets,
                                                        const std::string& path) {
@@ -104,12 +130,31 @@ inline bool modelMetadataBounds(const AssetManager& assets,
         if (!parts.is_array() || parts.empty() || parts.size() > 1024) {
             throw std::runtime_error("Invalid model parts");
         }
+        const float scale = modelImportScale(doc);
         Vec3 allLow{}, allHigh{};
         bool first = true;
         for (const auto& part : parts) {
+            const auto meshPath = part.at("mesh").get<std::string>();
             Vec3 a{}, b{};
-            if (!modelMetadataBounds(assets, part.at("mesh").get<std::string>(), a, b, depth + 1)) {
+            if (!modelMetadataBounds(assets, meshPath, a, b, depth + 1)) {
                 return false;
+            }
+            // Source bundles store the root path in each part's settings; their
+            // bounds already include the root scale. Older .model containers
+            // often point at independent .mesh files without that back-reference,
+            // so the container scale must be applied here instead.
+            const auto child = modelMetadata(assets, meshPath);
+            if (scale != 1.f && !modelSettingsReference(*child, path)) {
+                a = a * scale;
+                b = b * scale;
+                for (unsigned axis = 0; axis < 3; ++axis) {
+                    const float lo = axis == 0 ? a.x : axis == 1 ? a.y : a.z;
+                    const float hi = axis == 0 ? b.x : axis == 1 ? b.y : b.z;
+                    if (!std::isfinite(lo) || !std::isfinite(hi) || lo > hi ||
+                        std::abs(lo) > 1e6f || std::abs(hi) > 1e6f) {
+                        throw std::runtime_error("Invalid scaled model bounds");
+                    }
+                }
             }
             if (first) {
                 allLow = a;
@@ -195,9 +240,18 @@ inline MeshData loadModelAsset(const AssetManager& assets,
         if (!parts.is_array() || parts.empty() || parts.size() > 1024) {
             throw std::runtime_error("Invalid model parts");
         }
+        const float scale = modelImportScale(json);
         for (const auto& part : parts) {
-            auto data = loadModelAsset(
-                assets, part.at("mesh").get<std::string>(), depth + 1, animation, time, cache);
+            const auto partPath = part.at("mesh").get<std::string>();
+            const auto& child = cachedModelDocument(assets, partPath, cache);
+            auto data = loadModelAsset(assets, partPath, depth + 1, animation, time, cache);
+            // Source-model/converted bundles keep their import settings in each
+            // part's settings reference. Standalone legacy model containers may
+            // instead own the scale only on the version-2 root; apply it once
+            // unless the child already inherited that same root setting.
+            if (!modelSettingsReference(child, path)) {
+                scaleModelVertices(data, scale);
+            }
             if (mesh.vertices.size() + data.vertices.size() > maxModelVertices) {
                 throw std::runtime_error("Model vertex limit exceeded");
             }

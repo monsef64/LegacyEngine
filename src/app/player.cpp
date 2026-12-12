@@ -19,6 +19,7 @@
 #include "physics/physics.hpp"
 #include "physics/vehicle_visuals.hpp"
 #include "platform/application_lifecycle.hpp"
+#include "platform/debug_build_overlay.hpp"
 #include "platform/engine_log.hpp"
 #include "platform/player_debug_console.hpp"
 #include "platform/resident_memory.hpp"
@@ -325,7 +326,6 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
             input.beginFixedInput();
             scripting.fixedUpdate(fixed);
             input.endFixedInput();
-            updateCharacterControllers(world, physics);
             updateHierarchy(world);
             BoneAttachments::update(world, assets);
             updateHierarchy(world);
@@ -414,7 +414,12 @@ void play(SDL_Window* window, Renderer& renderer, const GameExport::Mounted& pac
                             float(std::max(1, logicalW)),
                             float(std::max(1, logicalH)),
                             input.enabled && input.mouseEnabled && !input.mouseLocked);
+#ifndef NDEBUG
+        debugConsole.draw(
+            [](ImDrawList* overlay) { drawDebugBuildOverlay(overlay, ImGui::GetIO().Framerate); });
+#else
         debugConsole.draw();
+#endif
 
         glDisable(GL_SCISSOR_TEST);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, surface.framebuffer);

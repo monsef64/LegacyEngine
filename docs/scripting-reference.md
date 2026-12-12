@@ -386,7 +386,7 @@ onTriggerExit(collider) - overlap ends; collider may be nil if destroyed
 
 ### 80. `CharacterController`
 
-CharacterController - upright capsule movement, grounded jumping and sprinting
+CharacterController - body-independent virtual capsule movement, grounded jumping and sprinting
 
 ### 81. `FPSCamera`
 

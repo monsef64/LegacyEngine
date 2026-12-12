@@ -1116,6 +1116,9 @@ int LuauScene::api(lua_State* L) {
             self.world_.add(h.entity, Transform{});
             break;
         case 1:
+            if (self.world_.has<CharacterController>(h.entity)) {
+                return luaL_error(L, "CharacterController uses virtual physics, not a RigidBody");
+            }
             self.world_.add(h.entity, RigidBody{});
             break;
         case 2:
