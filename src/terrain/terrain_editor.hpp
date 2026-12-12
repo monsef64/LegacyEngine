@@ -484,7 +484,7 @@ class Editor {
                             footprint.maxX - footprint.minX,
                             footprint.maxZ - footprint.minZ);
                 editorHelp(
-                    "Drag a cyan corner handle to move that corner independently. Its displacement interpolates along the two adjacent boundaries while the other corners stay fixed. The new perimeter strips remain sculptable, and corner movement stops before cells fold. Apply terrain size is a separate whole-terrain scaling operation.");
+                    "Drag a cyan corner handle to move that corner independently. Its displacement interpolates along the two adjacent boundaries while the other corners stay fixed. The new perimeter strips remain sculptable, and corner movement stops before cells fold. Raise and Lower keep their full gradual height change at the cursor even when a stretched or resized cell is wider than the brush radius. Apply terrain size is a separate whole-terrain scaling operation.");
                 for (int i = 0; i < 4; ++i) {
                     ImGui::PushID(i);
                     std::string title = "Material layer " + std::to_string(i);

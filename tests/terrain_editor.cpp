@@ -69,16 +69,36 @@ int main() {
     const float unrelatedX = unrelatedPerimeterSample.x - stretchedHit.x;
     const float unrelatedZ = unrelatedPerimeterSample.z - stretchedHit.z;
     assert(unrelatedX * unrelatedX + unrelatedZ * unrelatedZ < 16.f);
+    constexpr float expectedRaise = 1.f; // strength 2 * dt .5 at the brush center.
     Terrains::brush(stretched, stretchedHit, 0, 4.f, 2.f, .5f, 0.f, 0, .5f);
     assert(std::any_of(stretched.data->heights.begin(),
                        stretched.data->heights.end(),
                        [](float value) { return value > 0.f; }));
-    assert(Terrains::height(*stretched.data, stretchedHit.x, stretchedHit.z) > heightBeforeBrush);
+    assert(std::abs(Terrains::height(*stretched.data, stretchedHit.x, stretchedHit.z) -
+                    heightBeforeBrush - expectedRaise) < 1e-4f);
     Terrains::brush(stretched, stretchedHit, 4, 4.f, 1.f, .5f, 0.f, 1, .5f);
     // The picked cell is the second triangle in the top-left corner quad; its
     // nearest contributing vertex is (x=1, z=0), index 1. It lies outside the
     // brush disk, so the paint must reach it through the same surface fallback.
     assert(stretched.data->weights[1][1] > 0.f);
+
+    // Resizing preserves the height samples but can make their world spacing
+    // wider than a small brush. The surface point under the cursor must still
+    // receive the full gradual Raise delta, not a fraction from one vertex.
+    Terrain resized;
+    resized.data = Terrains::makeData();
+    resized.data->heights.assign(resized.data->heights.size(), 5.f);
+    Terrains::invalidate(*resized.data);
+    Terrains::resize(resized, 256.f);
+    const float resizedCell = resized.data->size / (resized.data->resolution - 1);
+    const Vec3 resizedHit{64.5f * resizedCell, 0.f, 64.5f * resizedCell};
+    const float resizedHeightBefore = Terrains::height(*resized.data, resizedHit.x, resizedHit.z);
+    Terrains::brush(resized, resizedHit, 0, .25f, 2.f, .5f, 0.f, 0, .5f);
+    assert(std::abs(Terrains::height(*resized.data, resizedHit.x, resizedHit.z) -
+                    resizedHeightBefore - expectedRaise) < 1e-4f);
+    Terrains::brush(resized, resizedHit, 1, .25f, 2.f, .5f, 0.f, 0, .5f);
+    assert(std::abs(Terrains::height(*resized.data, resizedHit.x, resizedHit.z) -
+                    resizedHeightBefore) < 1e-4f);
 
     const auto serialized = Terrains::document(data);
     const auto roundTrip = Terrains::parse(serialized);
