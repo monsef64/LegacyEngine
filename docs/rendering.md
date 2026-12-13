@@ -7,7 +7,7 @@ player. Toggle editor views in **Editor Settings → GPU instancing**. It is a
 per-user editor preference, shared across projects, not project data or an exported
 option. Standalone players keep automatic batching enabled. Older project rendering
 files remain readable, but their obsolete instancing option is ignored. New
-`Settings/Rendering.json` files use version 8 and omit that option. Instancing does
+`Settings/Rendering.json` files use version 12 and omit that option. Instancing does
 not change, merge or rewrite scene geometry.
 
 The opaque mesh pass groups compatible visible draws by:
@@ -46,9 +46,10 @@ a promised FPS increase; benchmark your scene and target driver.
 ## Backface culling
 
 Backface culling is always enabled; its project checkbox has been removed.
-Legacy stored values are ignored. New `Settings/Rendering.json` files use version 8,
+Legacy stored values are ignored. New `Settings/Rendering.json` files use version 12,
 without the obsolete backfaceCulling or gpuInstancing properties. Project rendering
-controls are under **Project → Rendering Settings**; GPU instancing remains a
+controls are under **Project → Engine Settings**; the editor camera far distance is
+stored with project settings, while GPU instancing remains a
 per-user **Editor Settings** option.
 
 ## Verification

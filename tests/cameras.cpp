@@ -11,6 +11,19 @@
 
 static bool close(float a,float b,float tolerance=.002f){return std::abs(a-b)<tolerance;}
 int main() {
+    OrbitCamera projectionCamera;
+    const auto perspective200 = projectionCamera.projection(1.5f);
+    projectionCamera.farDistance = 500.f;
+    const auto perspective500 = projectionCamera.projection(1.5f);
+    assert(!close(perspective200.m[10], perspective500.m[10], .00001f));
+    assert(!close(perspective200.m[14], perspective500.m[14], .00001f));
+    projectionCamera.orthographic = true;
+    const auto orthographic500 = projectionCamera.projection(1.5f);
+    projectionCamera.farDistance = 1000.f;
+    const auto orthographic1000 = projectionCamera.projection(1.5f);
+    assert(!close(orthographic500.m[10], orthographic1000.m[10], .00001f));
+    assert(!close(orthographic500.m[14], orthographic1000.m[14], .00001f));
+
     OrbitCamera sceneCamera;const float initialYaw=sceneCamera.yaw,initialPitch=sceneCamera.pitch;
     sceneCamera.focus({20,4,-7},2,1.5f);
     assert(close(sceneCamera.target.x,20) && close(sceneCamera.target.y,4) && close(sceneCamera.target.z,-7));

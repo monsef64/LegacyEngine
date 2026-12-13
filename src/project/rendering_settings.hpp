@@ -12,6 +12,7 @@ struct RenderingSettings {
     int textureQuality = 0;
     bool textureCompression = false;
     bool animationThrottling = false;
+    float editorCameraFar = 200.f;
     int cacheCpuMiB = 512, cacheGpuMiB = 512;
     std::string error;
     std::filesystem::path root;
@@ -45,6 +46,7 @@ struct RenderingSettings {
         applyBudget();
         shadows = {};
         textureQuality = 0;
+        editorCameraFar = 200.f;
         TextureQuality::project = 0;
         textureCompression = TextureQuality::compression = false;
         error.clear();
@@ -57,7 +59,7 @@ struct RenderingSettings {
                      json.at("version") != 5 && json.at("version") != 6 &&
                      json.at("version") != 7 && json.at("version") != 8 &&
                      json.at("version") != 9 && json.at("version") != 10 &&
-                     json.at("version") != 11) ||
+                     json.at("version") != 11 && json.at("version") != 12) ||
                     !json.at("vsync").is_boolean()) {
                     throw std::runtime_error("Invalid rendering settings");
                 }
@@ -83,6 +85,16 @@ struct RenderingSettings {
                         throw std::runtime_error("Invalid texture compression setting");
                     }
                     textureCompression = json.at("textureCompression").get<bool>();
+                }
+                if (json.at("version") >= 12) {
+                    if (!json.at("editorCameraFar").is_number()) {
+                        throw std::runtime_error("Invalid editor camera far distance");
+                    }
+                    editorCameraFar = json.at("editorCameraFar").get<float>();
+                    if (!std::isfinite(editorCameraFar) || editorCameraFar < .101f ||
+                        editorCameraFar > 1000000.f) {
+                        throw std::runtime_error("Invalid editor camera far distance");
+                    }
                 }
                 TextureQuality::compression = textureCompression;
                 TextureQuality::project = textureQuality;
@@ -117,7 +129,11 @@ struct RenderingSettings {
     }
     void save(const AssetManager& assets) const {
         writeJsonFile(file(assets),
-                      Json{{"version", 11},
+                      Json{{"version", 12},
+                           {"editorCameraFar",
+                            std::clamp(std::isfinite(editorCameraFar) ? editorCameraFar : 200.f,
+                                       .101f,
+                                       1000000.f)},
                            {"animationThrottling", animationThrottling},
                            {"cacheCpuMiB", cacheCpuMiB},
                            {"cacheGpuMiB", cacheGpuMiB},

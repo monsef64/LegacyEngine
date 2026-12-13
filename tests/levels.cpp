@@ -7,12 +7,12 @@
 int main(){
     auto root=std::filesystem::temp_directory_path()/("legacy-levels-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     for(const char* file:{"lit.vert","lit.frag","unlit.vert","unlit.frag","skybox.vert","skybox.frag"})assert(loadShaderData(file).find("#version 330 core")!=std::string::npos);
-    AssetManager assets;assets.root=root/"Assets";RenderingSettings settings;settings.vsync=false;settings.save(assets);
-    assert(RenderingSettings::file(assets)==root/"Settings/Rendering.json");assert(readJsonFile(RenderingSettings::file(assets),4096)["vsync"]==false);
+    AssetManager assets;assets.root=root/"Assets";RenderingSettings settings;settings.vsync=false;settings.editorCameraFar=500;settings.save(assets);
+    assert(RenderingSettings::file(assets)==root/"Settings/Rendering.json");auto settingsJson=readJsonFile(RenderingSettings::file(assets),4096);assert(settingsJson["vsync"]==false && settingsJson["editorCameraFar"]==500);
     settings.shadows={1,2048};settings.save(assets);
-    RenderingSettings loaded;loaded.load(assets);assert(loaded.shadows.mode==1 && loaded.shadows.resolution==2048);
+    RenderingSettings loaded;loaded.load(assets);assert(loaded.shadows.mode==1 && loaded.shadows.resolution==2048 && loaded.editorCameraFar==500);
     writeJsonFile(RenderingSettings::file(assets),Json{{"version",1},{"vsync",true}});
-    loaded.root.clear();loaded.load(assets);assert(loaded.shadows.mode==0 && loaded.shadows.resolution==1024);
+    loaded.root.clear();loaded.load(assets);assert(loaded.shadows.mode==0 && loaded.shadows.resolution==1024 && loaded.editorCameraFar==200);
     writeJsonFile(RenderingSettings::file(assets),Json{{"version",2},{"vsync",true},{"shadowMode",0},{"shadowResolution",999}});
     loaded.root.clear();loaded.load(assets);assert(!loaded.error.empty() && loaded.shadows.valid());
     ProjectIO::Meshes meshes{};LevelSystem levels(meshes);levels.setRoot(root);LevelSystem::active=&levels;

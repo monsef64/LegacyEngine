@@ -2,43 +2,32 @@
 #include "editor/editor_history.hpp"
 #include "editor/editor_layout.hpp"
 #include "scene/camera.hpp"
-#include "terrain/terrain_tools.hpp"
+#include "terrain/terrain_placement.hpp"
 #include <imgui.h>
+#include <array>
 
-// Each corner can be dragged independently. Its displacement is interpolated
-// along the two adjacent boundaries; the other three corners remain fixed.
-inline bool drawTerrainCorners(World& world,
-                               Entity selected,
+// Click a perimeter marker to add a standard flat neighbor: corners add
+// diagonally and edge centers add toward the marked side.
+inline bool drawTerrainTileHandles(World& world,
+                               Entity& selected,
                                const OrbitCamera& camera,
                                const EditorRect& rect,
                                EditorHistory& history,
                                bool enabled) {
-    static Entity owner{};
-    static int active = -1;
-    static Vec3 planeOrigin{}, planeNormal{0, 1, 0}, initialPointerLocal{};
-    static Terrains::CornerOffset initialCorner{};
-    static std::shared_ptr<Terrains::Data> initialData;
-
     auto* terrain = world.tryGet<Terrain>(selected);
     auto* pose = world.tryGet<Transform>(selected);
-    if (owner != selected || !enabled || !terrain || !terrain->data || !pose) {
-        if (active >= 0 && world.alive(owner)) {
-            history.commit(world, owner);
-        }
-        active = -1;
-        initialData.reset();
-        owner = selected;
-    }
-    if (!enabled || !terrain || !terrain->data || !pose || rect.width <= 0 || rect.height <= 0 ||
-        std::abs(pose->scale.x * pose->scale.y * pose->scale.z) < 1e-8f) {
+    if (!enabled || !terrain || !terrain->data || !pose || rect.width <= 0 || rect.height <= 0) {
         return false;
     }
 
+    const auto& data = *terrain->data;
+    if (data.resolution < 2 ||
+        data.heights.size() != std::size_t(data.resolution) * std::size_t(data.resolution)) {
+        return false;
+    }
+    const int last = data.resolution - 1, middle = last / 2;
     const auto vp = camera.viewProjection(rect.width / rect.height);
     const auto mouse = ImGui::GetIO().MousePos;
-    const auto ray = camera.rayThrough((mouse.x - rect.x) / rect.width,
-                                       (mouse.y - rect.y) / rect.height,
-                                       rect.width / rect.height);
     auto screen = [&](Vec3 p, ImVec2& out) {
         const float w = vp.m[3] * p.x + vp.m[7] * p.y + vp.m[11] * p.z + vp.m[15];
         if (w <= .001f) {
@@ -50,102 +39,95 @@ inline bool drawTerrainCorners(World& world,
                             rect.height * .5f};
         return true;
     };
-    auto localPoint = [&](Vec3 p) {
-        const Quat inverse{-pose->rotation.x, -pose->rotation.y, -pose->rotation.z, pose->rotation.w};
-        const auto local = rotateVector(inverse, p - pose->position);
-        return Vec3{local.x / pose->scale.x, local.y / pose->scale.y, local.z / pose->scale.z};
-    };
-    auto intersectPlane = [&](Vec3 point, Vec3 normal, Vec3& result) {
-        const float denominator = dot(ray.direction, normal);
-        if (std::abs(denominator) < 1e-7f) {
-            return false;
-        }
-        const float distance = dot(point - ray.origin, normal) / denominator;
-        if (!std::isfinite(distance) || distance < 0) {
-            return false;
-        }
-        result = ray.origin + ray.direction * distance;
-        return std::isfinite(result.x) && std::isfinite(result.y) && std::isfinite(result.z);
+    auto worldPoint = [&](int x, int z) {
+        const auto local = Terrains::point(data, x, z);
+        return pose->position + rotateVector(pose->rotation, local * pose->scale);
     };
 
-    const auto& data = *terrain->data;
-    const int last = data.resolution - 1;
-    auto edgePoint = [&](int side, int index) {
-        const int x = side == 1 ? last : side == 3 ? 0 : side == 0 ? index : last - index;
-        const int z = side == 0 ? 0 : side == 2 ? last : side == 1 ? index : last - index;
-        return pose->position + rotateVector(pose->rotation, Terrains::point(data, x, z) * pose->scale);
-    };
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect({rect.x, rect.y}, {rect.x + rect.width, rect.y + rect.height}, true);
-    bool hovered = false;
     for (int side = 0; side < 4; ++side) {
         ImVec2 previous{}, current{};
         bool previousVisible = false;
         for (int i = 0; i <= last; ++i) {
-            const auto worldPoint = edgePoint(side, i);
-            const bool visible = screen(worldPoint, current);
+            const int x = side == 1 ? last : side == 3 ? 0 : side == 0 ? i : last - i;
+            const int z = side == 0 ? 0 : side == 2 ? last : side == 1 ? i : last - i;
+            const bool visible = screen(worldPoint(x, z), current);
             if (i > 0 && previousVisible && visible) {
-                draw->AddLine(previous, current, IM_COL32(70, 215, 255, 200), 2);
+                draw->AddLine(previous, current, IM_COL32(70, 215, 255, 190), 2);
             }
             previous = current;
             previousVisible = visible;
         }
     }
 
-    static constexpr const char* names[]{"Top-left", "Top-right", "Bottom-right", "Bottom-left"};
-    bool captured = false;
-    for (int corner = 0; corner < 4; ++corner) {
-        const int x = corner == 0 || corner == 3 ? 0 : last;
-        const int z = corner == 0 || corner == 1 ? 0 : last;
-        const Vec3 local = Terrains::point(data, x, z);
-        const Vec3 worldPoint = pose->position + rotateVector(pose->rotation, local * pose->scale);
-        ImVec2 screenPoint;
-        if (!screen(worldPoint, screenPoint)) {
+    struct Handle {
+        int x, z;
+        Terrains::TileHandle placement;
+        const char* label;
+        bool corner;
+    };
+    const Handle handles[]{{0, 0, Terrains::TileHandle::TopLeft, "top-left corner", true},
+                            {last, 0, Terrains::TileHandle::TopRight, "top-right corner", true},
+                            {last,
+                             last,
+                             Terrains::TileHandle::BottomRight,
+                             "bottom-right corner",
+                             true},
+                            {0, last, Terrains::TileHandle::BottomLeft, "bottom-left corner", true},
+                            {middle, 0, Terrains::TileHandle::Top, "top-side center", false},
+                            {last, middle, Terrains::TileHandle::Right, "right-side center", false},
+                            {middle, last, Terrains::TileHandle::Bottom, "bottom-side center", false},
+                            {0, middle, Terrains::TileHandle::Left, "left-side center", false}};
+    constexpr std::size_t handleCount = sizeof(handles) / sizeof(handles[0]);
+    std::array<ImVec2, handleCount> handlePoints{};
+    std::array<bool, handleCount> handleVisible{};
+    int hovered = -1;
+    float closest = 100.f;
+    for (std::size_t i = 0; i < handleCount; ++i) {
+        if (!screen(worldPoint(handles[i].x, handles[i].z), handlePoints[i])) {
             continue;
         }
-        const bool over = rect.contains(mouse.x, mouse.y) &&
-                          std::abs(mouse.x - screenPoint.x) < 10 &&
-                          std::abs(mouse.y - screenPoint.y) < 10;
-        hovered |= over;
-        draw->AddCircleFilled(screenPoint,
-                              over || active == corner ? 7.f : 5.f,
-                              IM_COL32(70, 215, 255, 255));
-        if (over) {
-            ImGui::SetTooltip("Drag the %s corner; adjacent boundaries interpolate, the other corners stay fixed, and folded cells are prevented",
-                              names[corner]);
+        handleVisible[i] = true;
+        const float dx = mouse.x - handlePoints[i].x, dy = mouse.y - handlePoints[i].y;
+        const float distanceSquared = dx * dx + dy * dy;
+        if (rect.contains(mouse.x, mouse.y) && distanceSquared <= closest) {
+            closest = distanceSquared;
+            hovered = int(i);
         }
-        if (over && ImGui::IsMouseClicked(0) && active < 0) {
-            const Vec3 normal = rotateVector(pose->rotation, Vec3{0, 1, 0});
-            Vec3 pointer;
-            if (!intersectPlane(worldPoint, normal, pointer)) {
-                continue;
+    }
+    for (std::size_t i = 0; i < handleCount; ++i) {
+        if (!handleVisible[i]) {
+            continue;
+        }
+        const bool over = int(i) == hovered;
+        const auto& handle = handles[i];
+        const ImU32 color = over ? IM_COL32(255, 225, 125, 255)
+                                 : handle.corner ? IM_COL32(70, 215, 255, 255)
+                                                 : IM_COL32(255, 180, 70, 255);
+        draw->AddCircleFilled(
+            handlePoints[i], over ? 7.f : handle.corner ? 5.f : 6.f, color);
+    }
+    const bool captured = hovered >= 0;
+    if (captured) {
+        const auto& handle = handles[hovered];
+        ImGui::SetTooltip(handle.corner
+                              ? "Click to add a flat 128 x 128 terrain tile diagonally out from the %s"
+                              : "Click to add a flat 128 x 128 terrain tile beside the %s",
+                          handle.label);
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            try {
+                history.commit(world, selected);
+                const Entity added = Terrains::addAdjacentTile(world, selected, handle.placement);
+                if (world.alive(added)) {
+                    selected = added;
+                    syncHierarchySelection(world, selected);
+                    history.commit(world, selected);
+                }
+            } catch (const std::exception& error) {
+                ImGui::SetTooltip("Cannot add terrain tile: %s", error.what());
             }
-            history.commit(world, selected);
-            active = corner;
-            initialData = terrain->data;
-            initialCorner = data.corners[corner];
-            initialPointerLocal = localPoint(pointer);
-            planeOrigin = worldPoint;
-            planeNormal = normal;
         }
-    }
-
-    if (active >= 0 && ImGui::IsMouseDown(0)) {
-        Vec3 pointer;
-        if (intersectPlane(planeOrigin, planeNormal, pointer)) {
-            const auto local = localPoint(pointer);
-            terrain->data = initialData;
-            Terrains::moveCorner(*terrain,
-                                 active,
-                                 initialCorner.x + local.x - initialPointerLocal.x,
-                                 initialCorner.z + local.z - initialPointerLocal.z);
-        }
-    }
-    captured = hovered || active >= 0;
-    if (active >= 0 && !ImGui::IsMouseDown(0)) {
-        history.commit(world, selected);
-        active = -1;
-        initialData.reset();
     }
     draw->PopClipRect();
     return captured;

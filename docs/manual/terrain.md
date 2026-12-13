@@ -9,14 +9,16 @@ CPU validation covers corner geometry, old edge-format migration, terrain pickin
 3. Left-drag in Scene using Raise, Lower, Smooth, Flatten or Paint. Brush radius,
    strength and falloff control the stroke. Flatten uses the entered local height;
    Paint blends toward the selected layer (0–3). Alt navigation/right-drag still
-   control the editor camera. Disable the brush to select/transform terrain or drag
-   a cyan perimeter corner; each corner moves independently and interpolates its
-   displacement along its two adjacent boundaries. The other corners stay fixed,
-   folded cells are prevented, and all created perimeter strips remain sculptable.
-   Raise/Lower preserve their full gradual height change at the cursor when resize
-   or a corner move makes sample spacing wider than the brush radius; they start
-   from the current height rather than snapping to a baseline. Other brushes still
-   map stretched-cell fallback edits to a sample on the hit triangle.
+   control the editor camera. Disable the brush to select/transform terrain. Four
+   cyan corner points and four amber edge-center points are click-to-add handles:
+   a corner adds a flat 128×128 tile diagonally outward, while an edge-center point
+   adds one beside that side. Added tiles use default terrain settings and align at
+   the clicked corner/edge-center anchor; the new tile is selected for editing.
+   These handles do not move the existing terrain. Raise/Lower preserve their full
+   gradual height change at the cursor after resizing or when sculpting an older
+   corner-adjusted terrain, even if sample spacing is wider than the brush radius.
+   Other brushes still map stretched-cell fallback edits to a sample on the hit
+   triangle.
 4. Configure four material layers with `.mat` assets, or direct albedo/normal-map
    images. Each layer has tint, tiling and normal strength. When a material is
    selected, its albedo, normal map, color, strength and X/Y tiling are used;
@@ -69,13 +71,18 @@ vertical walls and caves require separate meshes.
 
 ## Checks
 
+- With the Scene brush disabled, click each of the four cyan corners and four
+  amber edge centers. Verify that each adds one flat 128×128 tile at the diagonal
+  or side indicated by the handle, with default terrain data and the new tile
+  selected. Dragging a handle must not move the existing terrain. Undo/redo each
+  addition, then save/reopen and verify the added tiles persist.
 - Make hills and valleys; smooth a ridge; flatten to a known height. Check all
   four paint layers and brush controls, including strokes at grid/chunk edges.
-  Move a corner far enough to stretch the outer cells, then use a small Raise and
-  Paint brush midway through the added area; both strokes must change terrain data.
-  Raise at a known point and verify its height changes by the configured strength
-  times the frame delta, starting from the current height. Repeat after resizing
-  until grid spacing is wider than the brush radius.
+  On a resized or previously corner-adjusted terrain, use a small Raise and Paint
+  brush in stretched cells; both strokes must change terrain data. Raise at a known
+  point and verify its height changes by the configured strength times the frame
+  delta, starting from the current height. Repeat after resizing until grid spacing
+  is wider than the brush radius.
 - Release each stroke, undo and redo. Each drag should be one history step.
   Undo/redo imports, flat replacement and material edits. Save again after undo
   to persist the restored data; history does not undo filesystem writes.
