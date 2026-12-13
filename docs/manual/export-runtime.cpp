@@ -46,8 +46,7 @@ int main(int argc, char** argv) {
         std::ofstream out(assets.root / "Models/SourceScale.obj");
         out << "o SourceScale\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     }
-    writeJsonFile(assets.resolve("Models/SourceScale.obj.import.json"),
-                  Json{{"format", "LegacyModelImport"}, {"version", 1}, {"importScale", 2.f}});
+    saveModelImportScale(assets, "Models/SourceScale.obj", 2.f);
     {
         std::ofstream out(assets.root / "Scripts/ping.luau");
         out << "print('export probe')\n"
@@ -214,14 +213,26 @@ int main(int argc, char** argv) {
                                loadError,
                                &exportedAssets));
         bool preservedTransformScale = false;
+        Transform runtimeScale;
         exportedWorld.each<Transform, MeshRenderer>(
             [&](Entity, const Transform& transform, const MeshRenderer& renderer) {
                 if (renderer.model == "Models/Scale.model") {
                     preservedTransformScale = transform.scale.x == 2.f &&
                                               transform.scale.y == 3.f && transform.scale.z == 4.f;
+                    runtimeScale = transform;
                 }
             });
         assert(preservedTransformScale);
+        const auto modelMatrix =
+            transformMatrix(runtimeScale.position, runtimeScale.rotation, runtimeScale.scale);
+        float worldMaximumX = 0, worldMaximumY = 0;
+        for (const auto& vertex : scaled.vertices) {
+            const auto position = modelPoint(modelMatrix, vertex.position);
+            worldMaximumX = std::max(worldMaximumX, position.x);
+            worldMaximumY = std::max(worldMaximumY, position.y);
+        }
+        assert(std::abs(worldMaximumX - 6.f) < .001f);
+        assert(std::abs(worldMaximumY - 9.f) < .001f);
         const auto path = runtime.resolve("Data/large.bin");
         assert(std::filesystem::file_size(path) == 1024 * 1024 + 79);
         std::ifstream in(path, std::ios::binary);

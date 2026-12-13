@@ -1,7 +1,83 @@
 #pragma once
+#include "../../third_party/stb/stb_image.h"
 #include "assets/texture_preview.hpp"
 #include "models/model_asset.hpp"
+#include "rendering/shader_data.hpp"
+#include <SDL3/SDL.h>
+#include <glad/gl.h>
 #include <imgui.h>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+inline GLuint folderAssetTexture() {
+    static GLuint texture = 0;
+    static bool attempted = false;
+    if (attempted) {
+        return texture;
+    }
+    attempted = true;
+    try {
+        const char* base = SDL_GetBasePath();
+        const auto root = engineDataRoot.empty()
+                              ? std::filesystem::path(base ? base : ".") / "data"
+                              : engineDataRoot;
+        const auto path = root / "editor/folder-icon.png";
+        const auto bytes = std::filesystem::file_size(path);
+        if (!bytes || bytes > 4 * 1024 * 1024) {
+            throw std::runtime_error("Invalid folder icon size");
+        }
+        std::vector<unsigned char> data(static_cast<std::size_t>(bytes));
+        std::ifstream input(path, std::ios::binary);
+        input.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size()));
+        int width = 0, height = 0, channels = 0;
+        if (!input || !stbi_info_from_memory(data.data(), int(data.size()), &width, &height,
+                                             &channels) ||
+            width <= 0 || height <= 0 || width > 512 || height > 512) {
+            throw std::runtime_error("Invalid folder icon dimensions");
+        }
+        std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
+            stbi_load_from_memory(data.data(), int(data.size()), &width, &height, &channels, 4),
+            stbi_image_free);
+        if (!pixels) {
+            throw std::runtime_error("Cannot decode folder icon");
+        }
+        GLint active, binding, pbo, alignment, row, rows, columns;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &pbo);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row);
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &rows);
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &columns);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     pixels.get());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, GLuint(binding));
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, GLuint(pbo));
+        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, row);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, rows);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, columns);
+        glActiveTexture(GLenum(active));
+    } catch (const std::exception& error) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Folder icon: %s", error.what());
+    }
+    return texture;
+}
 
 // Font Awesome Free Solid glyphs, merged into the embedded editor font.
 inline const char* assetIcon(const std::string& path, bool folder = false) {
@@ -58,6 +134,19 @@ inline void fileBadge(const std::string& path,
         return;
     }
     draw->AddRectFilled(pos, ImVec2(pos.x + size, pos.y + size), IM_COL32(35, 45, 60, 255), 4);
+    if (folder) {
+        if (const auto texture = folderAssetTexture()) {
+            auto tint = ImGui::GetStyle().Colors[ImGuiCol_CheckMark];
+            tint.w = 1;
+            draw->AddImage(static_cast<ImTextureID>(texture),
+                           pos,
+                           ImVec2(pos.x + size, pos.y + size),
+                           ImVec2(0, 0),
+                           ImVec2(1, 1),
+                           ImGui::ColorConvertFloat4ToU32(tint));
+            return;
+        }
+    }
     const char* icon = assetIcon(path, folder);
     const float fontSize = ImGui::GetFontSize() * size / 32;
     const float width = ImGui::CalcTextSize(icon).x * size / 32;

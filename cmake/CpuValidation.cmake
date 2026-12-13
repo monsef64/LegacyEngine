@@ -56,6 +56,22 @@ add_custom_target(legacy_terrain_editor_validation
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   USES_TERMINAL)
 
+add_executable(legacy_validate_editor_camera_settings EXCLUDE_FROM_ALL
+  tests/editor_camera_settings.cpp)
+target_include_directories(legacy_validate_editor_camera_settings PRIVATE src)
+if(MSVC)
+  target_compile_options(legacy_validate_editor_camera_settings PRIVATE /UNDEBUG)
+else()
+  target_compile_options(legacy_validate_editor_camera_settings PRIVATE -UNDEBUG)
+endif()
+target_link_libraries(legacy_validate_editor_camera_settings PRIVATE
+  legacy_json legacy_models legacy_low_memory SDL3::SDL3)
+add_custom_target(legacy_editor_camera_settings_validation
+  COMMAND $<TARGET_FILE:legacy_validate_editor_camera_settings>
+  DEPENDS legacy_validate_editor_camera_settings
+  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+  USES_TERMINAL)
+
 foreach(check chunked-upload buffer-upload texture-upload path-validation allocator-pressure)
   string(REPLACE "-" "_" target "legacy_validate_${check}")
   add_executable(${target} EXCLUDE_FROM_ALL docs/manual/${check}.cpp)

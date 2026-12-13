@@ -1,5 +1,6 @@
 #include "project/project_document.hpp"
 #include "project/project_io.hpp"
+#include "terrain/terrain_placement.hpp"
 #include "terrain/terrain_tools.hpp"
 #include "terrain/tree_prefabs.hpp"
 #include <algorithm>
@@ -11,6 +12,89 @@
 #include <thread>
 
 int main() {
+    // Corner clicks add diagonal neighbors; edge-center clicks add on their
+    // selected side. Every addition is a fresh, flat 128 m tile with default data.
+    World tileWorld;
+    const Entity tileSource = tileWorld.create();
+    Transform tileSourcePose;
+    tileSourcePose.position = {14.f, 3.f, -9.f};
+    tileSourcePose.rotation = axisAngle({0, 1, 0}, radians(27.f));
+    tileWorld.add(tileSource, tileSourcePose);
+    tileWorld.add(tileSource, Terrain{});
+    auto& tileSourceData = *tileWorld.get<Terrain>(tileSource).data;
+    constexpr int tileLast = 128;
+    for (int z = 0; z <= tileLast; ++z) {
+        for (int x = 0; x <= tileLast; ++x) {
+            tileSourceData.heights[z * (tileLast + 1) + x] = .1f * x + .2f * z;
+        }
+    }
+    Terrains::invalidate(tileSourceData);
+    const std::array<Terrains::TileHandle, 8> tileHandles{
+        Terrains::TileHandle::TopLeft,
+        Terrains::TileHandle::TopRight,
+        Terrains::TileHandle::BottomRight,
+        Terrains::TileHandle::BottomLeft,
+        Terrains::TileHandle::Top,
+        Terrains::TileHandle::Right,
+        Terrains::TileHandle::Bottom,
+        Terrains::TileHandle::Left};
+    const std::array<Terrains::TileAttachment, 8> expectedAttachments{{
+        {0, 0, 128.f, 128.f},
+        {128, 0, 0.f, 128.f},
+        {128, 128, 0.f, 0.f},
+        {0, 128, 128.f, 0.f},
+        {64, 0, 64.f, 128.f},
+        {128, 64, 0.f, 64.f},
+        {64, 128, 64.f, 0.f},
+        {0, 64, 128.f, 64.f}}};
+    for (std::size_t i = 0; i < tileHandles.size(); ++i) {
+        const auto handle = tileHandles[i];
+        const auto attachment = Terrains::tileAttachment(handle, tileLast, 128.f);
+        const auto& expectedAttachment = expectedAttachments[i];
+        assert(attachment.sourceX == expectedAttachment.sourceX &&
+               attachment.sourceZ == expectedAttachment.sourceZ &&
+               attachment.tileX == expectedAttachment.tileX &&
+               attachment.tileZ == expectedAttachment.tileZ);
+        const auto sourceLocal =
+            Terrains::point(tileSourceData, attachment.sourceX, attachment.sourceZ);
+        const auto expectedWorld = tileSourcePose.position +
+                                   rotateVector(tileSourcePose.rotation,
+                                                sourceLocal * tileSourcePose.scale);
+        const Entity added = Terrains::addAdjacentTile(tileWorld, tileSource, handle);
+        assert(tileWorld.alive(added) && added != tileSource);
+        assert(tileWorld.get<ObjectName>(added).value == "Terrain");
+        const auto& addedTerrain = tileWorld.get<Terrain>(added);
+        const auto& addedData = *addedTerrain.data;
+        assert(addedData.size == 128.f && addedData.resolution == 129);
+        assert(std::all_of(addedData.heights.begin(),
+                           addedData.heights.end(),
+                           [](float value) { return value == 0.f; }));
+        assert(addedData.grass.empty() && addedData.trees.empty());
+        assert(addedData.layers[0].texture.empty() && addedData.layers[0].tiling == 8.f);
+        const auto& addedPose = tileWorld.get<Transform>(added);
+        assert(addedPose.rotation == tileSourcePose.rotation &&
+               addedPose.scale == (Vec3{1.f, 1.f, 1.f}));
+        const auto actualWorld = addedPose.position +
+                                 rotateVector(addedPose.rotation,
+                                              Vec3{attachment.tileX, 0, attachment.tileZ} *
+                                                  addedPose.scale);
+        assert(std::abs(expectedWorld.x - actualWorld.x) < 1e-4f &&
+               std::abs(expectedWorld.y - actualWorld.y) < 1e-4f &&
+               std::abs(expectedWorld.z - actualWorld.z) < 1e-4f);
+    }
+    syncHierarchySelection(tileWorld, tileSource);
+    EditorHistory tileHistory(tileWorld, tileSource);
+    const Entity undoTile =
+        Terrains::addAdjacentTile(tileWorld, tileSource, Terrains::TileHandle::Right);
+    syncHierarchySelection(tileWorld, undoTile);
+    tileHistory.commit(tileWorld, undoTile);
+    Entity tileSelection = undoTile;
+    assert(tileHistory.undo(tileWorld, tileSelection));
+    assert(tileSelection == tileSource && !tileWorld.alive(undoTile));
+    assert(tileHistory.redo(tileWorld, tileSelection));
+    assert(tileSelection == undoTile && tileWorld.alive(tileSelection) &&
+           tileWorld.has<Terrain>(tileSelection));
+
     Terrain terrain;
     terrain.data = Terrains::makeData();
     auto& data = *terrain.data;

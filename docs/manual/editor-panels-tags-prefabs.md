@@ -14,8 +14,9 @@ Desktop checks still required:
   Suggestions must not escape the source area; test bottom/right edges and resizing.
 - Right-click enabled/disabled component headers, Script and Camera. Toggle state,
   Undo/Redo and save/reopen; no header checkbox. Object Active/Static remain.
-- Project has Rendering Settings and Tags, not Engine Settings or Levels submenu.
-  Backface checkbox is absent; old disabled settings cannot disable culling.
+- Project has Engine Settings and Tags, not a Levels submenu. Engine Settings
+  includes editor camera far distance; Backface checkbox is absent and old disabled
+  settings cannot disable culling.
 - Layer rows show no Remove button. Right-click/Delete opens confirmation; Cancel
   changes nothing. Confirm reassigns scene objects and clears query mask bits.
 - Add/rename/delete tags, choose in Inspector, duplicate, save/reopen, prefab save/

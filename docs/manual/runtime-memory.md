@@ -51,7 +51,7 @@ animation throttling must not skip gameplay tracks or Bone Attachments.
 
 ## Stage 2 — optional BC3 and typed Bone Attachments
 
-Project > Rendering Settings now offers **GPU texture compression (BC3)**,
+Project > Engine Settings now offers **GPU texture compression (BC3)**,
 defaulting off for existing and new projects. Rendering.json version 9 stores the
 setting, with backward reading of versions 1–8. Changes use editor history and
 are disabled during Play. Exported players load the same project setting.

@@ -607,6 +607,9 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
 
         inputSettings.load(browser.assets, input);
         renderingSettings.load(browser.assets);
+        camera.farDistance = renderingSettings.editorCameraFar;
+        editCamera.farDistance = renderingSettings.editorCameraFar;
+        prefabLevelCamera.farDistance = renderingSettings.editorCameraFar;
         TextureQuality::lifecycle(playMode.active());
         layerSettings.load(browser.assets);
         tagSettings.load(browser.assets);
@@ -1500,7 +1503,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (ImGui::MenuItem("Discord RPC")) {
                     discordSettings.visible = true;
                 }
-                if (ImGui::MenuItem("Rendering Settings")) {
+                if (ImGui::MenuItem("Engine Settings")) {
                     renderingSettings.visible = true;
                 }
                 ImGui::EndMenu();
@@ -1628,8 +1631,24 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             ImGui::SetNextWindowSize(ImVec2(540, 320), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowSizeConstraints(ImVec2(360, 220),
                                                 ImGui::GetMainViewport()->WorkSize);
-            if (ImGui::Begin("Rendering Settings", &renderingSettings.visible)) {
+            if (ImGui::Begin("Engine Settings", &renderingSettings.visible)) {
                 ImGui::BeginDisabled(browser.deleting());
+                ImGui::SeparatorText("Editor Camera");
+                float editorCameraFar = renderingSettings.editorCameraFar;
+                if (ImGui::DragFloat("Far distance", &editorCameraFar, 1.f, .101f, 1000000.f,
+                                     "%.1f m")) {
+                    const float previous = renderingSettings.editorCameraFar;
+                    const float updated = std::clamp(editorCameraFar, .101f, 1000000.f);
+                    if (updated != previous) {
+                        renderingSettings.editorCameraFar = updated;
+                        camera.farDistance = updated;
+                        editCamera.farDistance = updated;
+                        prefabLevelCamera.farDistance = updated;
+                        renderingSettings.save(browser.assets);
+                    }
+                }
+                ImGui::TextDisabled(
+                    "Applies to the Scene, level and prefab editor views; gameplay Camera components are unchanged.");
                 ImGui::SeparatorText("Rendering");
                 if (ImGui::Checkbox("Enable VSync", &renderingSettings.vsync)) {
                     const bool after = renderingSettings.vsync;
@@ -2268,7 +2287,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
         const MeshHandle meshOptions[]{cubeMesh, sphereMesh, capsuleMesh, coneMesh, planeMesh};
         Entity savePrefabRequest;
         bool terrainControlsDrawn = false;
-        bool terrainEdgeInteracting = false;
+        bool terrainTileInteracting = false;
         inspectorTerrainControls = [&] {
             terrainControlsDrawn = true;
             terrainEditor.draw(world,
@@ -2930,15 +2949,16 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                 if (curveInteracting) {
                     clicking = false;
                 }
-                terrainEdgeInteracting = drawTerrainCorners(
+                terrainTileInteracting = drawTerrainTileHandles(
                     world,
                     selectedEntity,
                     camera,
                     sceneRect,
                     history,
-                    editAllowed && !cameraLooking && !orientationInteracting && !curveInteracting &&
-                        !editor.dragging() && !terrainEditor.active(world, selectedEntity));
-                if (terrainEdgeInteracting) {
+                    editAllowed && !playMode.active() && !cameraLooking &&
+                        !orientationInteracting && !curveInteracting && !editor.dragging() &&
+                        !terrainEditor.active(world, selectedEntity));
+                if (terrainTileInteracting) {
                     clicking = false;
                 }
                 const bool lightInteracting =
@@ -2957,7 +2977,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
                             selectedEntity,
                             !projectDialog.pending() && !browser.dialog.pending() &&
                                 HierarchyProperty::pending.owner != &world &&
-                                !terrainEdgeInteracting && !lightInteracting &&
+                                !terrainTileInteracting && !lightInteracting &&
                                 !orientationInteracting && !playbackHovered && !cameraLooking &&
                                 !terrainEditor.active(world, selectedEntity) && !curveEditing &&
                                 (!world.has<BoneAttachment>(selectedEntity) ||
@@ -2980,7 +3000,7 @@ static bool run(SDL_Window* window, Renderer& renderer, bool smokeTest) {
             Ray terrainRay;
             const auto mouse = ImGui::GetIO().MousePos;
             const auto* curveRiver = world.tryGet<River>(selectedEntity);
-            const bool brushHover = !browser.deleting() && !terrainEdgeInteracting &&
+            const bool brushHover = !browser.deleting() && !terrainTileInteracting &&
                                     !(curveRiver && curveRiver->editCurve) && editAllowed &&
                                     sceneHovered && !cameraLooking &&
                                     !(SDL_GetModState() & SDL_KMOD_ALT);

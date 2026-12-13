@@ -10,6 +10,7 @@ struct OrbitCamera {
     float pitch = radians(35.0f);       // height above the horizon
     float distance = 13.0f;             // metres from the target
     float fieldOfView = radians(45.0f); // the angle it sees from bottom to top
+    float farDistance = 200.0f;          // editor view clipping distance in metres
 
     bool orthographic = false; // Editor navigation only; never changes scene Camera components.
 
@@ -106,14 +107,18 @@ struct OrbitCamera {
         return distance * std::tan(fieldOfView * .5f);
     }
     Mat4 projection(float aspect) const {
+        constexpr float nearDistance = .1f;
+        const float far = std::clamp(std::isfinite(farDistance) ? farDistance : 200.f,
+                                     nearDistance + .001f,
+                                     1000000.f);
         if (!orthographic) {
-            return perspective(fieldOfView, aspect, .1f, 200.f);
+            return perspective(fieldOfView, aspect, nearDistance, far);
         }
         Mat4 result{};
         result.m[0] = 1 / (halfHeight() * aspect);
         result.m[5] = 1 / halfHeight();
-        result.m[10] = -2 / (200.f - .1f);
-        result.m[14] = -(200.f + .1f) / (200.f - .1f);
+        result.m[10] = -2 / (far - nearDistance);
+        result.m[14] = -(far + nearDistance) / (far - nearDistance);
         result.m[15] = 1;
         return result;
     }

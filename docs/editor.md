@@ -763,9 +763,12 @@ and select **Disable** or **Enable**; camera activation uses the same menu while
 preserving the single-active-camera rule. Script has the same context action.
 The GameObject active checkbox and Static control remain in the object header.
 
-Project now offers **Rendering Settings** and **Tags**; the Levels submenu was
-removed (level assets and runtime level APIs remain). Backface culling is always
-on. In the Layers window right-click a named layer and choose Delete, then confirm
+Project now offers **Engine Settings** and **Tags**; the Levels submenu was
+removed (level assets and runtime level APIs remain). Engine Settings includes the
+editor camera far distance for Scene, level and prefab views (default 200 m, range
+0.101–1,000,000 m); it is saved per project and does not change gameplay cameras.
+Backface culling is always on. In the Layers window right-click a named
+layer and choose Delete, then confirm
 or cancel in the modal. No per-row Remove buttons are shown. Deletion reassigns
 active-scene objects to Default and clears that bit in their raycast masks.
 
@@ -889,7 +892,7 @@ overlines use the corresponding selected-tab color.
 
 ### Optional GPU texture compression
 
-**Project > Rendering Settings > GPU texture compression (BC3)** opts into lossy
+**Project > Engine Settings > GPU texture compression (BC3)** opts into lossy
 GPU block compression for supported color textures. It defaults off. Unsupported
 GPUs retain RGBA8; normal maps, baked lightmaps and full-resolution previews remain
 uncompressed. Source images stay unchanged. Changing this setting invalidates the
@@ -907,7 +910,7 @@ entries with the existing per-stack memory ceiling.
 
 ### Shared resource cache budgets
 
-**Project > Rendering Settings > Cache budgets CPU/GPU (MiB)** configures shared
+**Project > Engine Settings > Cache budgets CPU/GPU (MiB)** configures shared
 resident-cache admission limits, default **512 MiB CPU / 512 MiB GPU**. Each value
 must be 64–8192 MiB; press Enter to apply. The setting is disabled during Play,
 supports Undo/Redo and is saved in Rendering.json for exported players. Older
@@ -935,7 +938,7 @@ use conservative admission estimates. Actual RSS/VRAM still needs profiling.
 
 ### Distance-based animation pose throttling
 
-Enable **Project > Rendering Settings > Distance-based animation pose throttling**
+Enable **Project > Engine Settings > Distance-based animation pose throttling**
 to reduce distant skeletal pose/skinning work. Default is off, including for older
 projects. It is saved for exported players, supports Undo/Redo and cannot be changed
 from this panel during Play. Rates are full rendering rate below 30 world units,
@@ -1563,16 +1566,15 @@ execution, or runtime runs performed.
 All terrain sculpt/paint, grass/tree, asset save/load, heightmap import and resize
 controls now live directly in the Terrain component. There is no Terrain tools
 window or dock tab. Collapsing the component stops its brush. With the brush off,
-four cyan corner handles move the terrain's perimeter corners independently.
-Each corner displacement interpolates along its two adjacent boundaries while
-the other three corners remain fixed. Movement stops before boundary cells fold;
-perimeter strips remain sculptable. Corner geometry persists with the terrain,
-participates in Undo/Redo, updates collision and picking, and invalidates stale
-lightmaps. Nonuniform perimeter geometry uses the chunked terrain renderer
-rather than the uniform-grid CDLOD path. Terrain-editor tool choices and
-parameters are saved in the main project document and mark the project dirty;
-they are not stored in `Settings/ProjectSettings.json`. The numeric **Apply
-terrain size** control remains a separate whole-terrain scaling operation.
+the Scene overlay shows cyan corner points and amber edge-center points. Click a
+corner to add a flat 128×128 terrain tile diagonally beyond it; click an edge-center
+point to add a tile next to that side. Added tiles use default terrain settings and
+are selected for further editing. These points add tiles; they do not move or resize
+the existing perimeter. Previously saved corner offsets remain loadable and are
+still rendered and sculptable. Terrain-editor tool choices and parameters are saved
+in the main project document and mark the project dirty; they are not stored in
+`Settings/ProjectSettings.json`. The numeric **Apply terrain size** control remains
+a separate whole-terrain scaling operation.
 
 River curve points are under a collapsed **Curve points** dropdown. Expand it to
 show/edit all points and add/remove points.
